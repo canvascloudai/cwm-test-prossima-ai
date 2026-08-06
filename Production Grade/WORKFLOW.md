@@ -47,6 +47,15 @@ Rules:
   issue = one branch = one PR.
 - Lowercase, kebab-case, no issue title in the branch — just the ticket id and
   a 2–4 word slug.
+
+> **⚠ Temporary exception (until the feat branch merges to main):**
+> As of V2 (2026-08-06), `origin/main` holds only the initial commit. All real
+> work (Bedrock/DeepSeek providers, RDS cutover, V1 plan, Phase A) lives on
+> `feat/bedrock-litellm-and-deepseek-providers` and has not been merged to main.
+> **Branch new work off `feat/bedrock-litellm-and-deepseek-providers` until that
+> branch is merged to main** — branching off bare main would not compile (the
+> code depends on feat-branch changes). Once the feat branch merges to main,
+> delete this exception and return to the "off main" rule above.
 - If an issue needs multiple PRs (rare), suffix: `…-part2`.
 
 ---
