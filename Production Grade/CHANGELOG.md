@@ -9,6 +9,27 @@ are kept for history (they show *why* later decisions changed).
 
 ---
 
+## V2.1 — 2026-08-06 · Document rename
+
+**No content change.** All planning artifacts renamed to a consistent
+`YYYY-MM-DD_V<n>-<kebab-desc>.md` scheme so they sort chronologically and read
+descriptively. All cross-references (in-repo docs + GitHub epic #1 and the 30
+issue bodies) updated to the new names.
+
+| Old name | New name |
+|---|---|
+| `AWS-Production-Migration-Plan.md` | `2026-08-04_V1-aws-migration-plan.md` |
+| `Production-Ready-AWS-Plan.md` | `2026-08-05_V2a-aws-deployment-plan-draft.md` |
+| `PRODUCTION-DEPLOYMENT-PLAN.md` | `2026-08-06_V2b-aws-deployment-plan-grilled.md` |
+| `TICKETS.md` | `2026-08-06_V2-aws-tickets.md` |
+| `WORKFLOW.md` | `2026-08-06_V2-github-workflow.md` |
+| `CHANGELOG.md` | `CHANGELOG.md` (unchanged — it IS the version log) |
+
+H1 titles in the two deployment-plan variants were made distinct (`V2a draft`
+vs `V2b grilled`) since both previously carried the same generic title.
+
+---
+
 ## V2 — 2026-08-06 · Grilled + Phase A landed
 
 **The audited plan.** Built by stress-testing V1 (a full grilling pass that
@@ -16,11 +37,11 @@ verified every citation against the live code) and folding in the corrections.
 Phase A (storage abstraction) was implemented in the same pass.
 
 ### Artifacts (this version)
-- `PRODUCTION-DEPLOYMENT-PLAN.md` — the plan (supersedes V1's
-  `AWS-Production-Migration-Plan.md` for facts; V1 is kept for history).
-- `TICKETS.md` — per-ticket detail, one subagent-assignable ticket per item.
-- `WORKFLOW.md` — branch naming, issue→PR→close loop, premise-gate handling.
-- `Production-Ready-AWS-Plan.md` — earlier variant, folded into the above.
+- `2026-08-06_V2b-aws-deployment-plan-grilled.md` — the plan (supersedes V1's
+  `2026-08-04_V1-aws-migration-plan.md` for facts; V1 is kept for history).
+- `2026-08-06_V2-aws-tickets.md` — per-ticket detail, one subagent-assignable ticket per item.
+- `2026-08-06_V2-github-workflow.md` — branch naming, issue→PR→close loop, premise-gate handling.
+- `2026-08-05_V2a-aws-deployment-plan-draft.md` — earlier variant, folded into the above.
 
 ### Architectural decisions locked in (V2)
 - **Cloud:** AWS ap-southeast-2. GCP kept warm during cutover, then decommissioned.
@@ -64,7 +85,7 @@ work-history entry "Storage abstraction — Phase A (WS-3) complete".
 
 ## V1 — 2026-08-04 · Initial GCP→AWS migration plan
 
-**Artifact:** `AWS-Production-Migration-Plan.md` (kept for history; superseded
+**Artifact:** `2026-08-04_V1-aws-migration-plan.md` (kept for history; superseded
 by V2 for facts).
 
 The first cut: a full WS-0 → WS-7 breakdown of moving the platform from GCP to

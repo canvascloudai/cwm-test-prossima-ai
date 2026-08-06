@@ -4,8 +4,8 @@ This is the operating manual for working the AWS cutover one issue at a time.
 It defines the branch convention, the issue → PR → close loop, and how the two
 **premise gates** (B2, E0) are handled. Read this before starting any ticket.
 
-> **Source of truth:** `Production Grade/PRODUCTION-DEPLOYMENT-PLAN.md` (the
-> plan) and `Production Grade/TICKETS.md` (per-ticket detail). This doc only
+> **Source of truth:** `Production Grade/2026-08-06_V2b-aws-deployment-plan-grilled.md` (the
+> plan) and `Production Grade/2026-08-06_V2-aws-tickets.md` (per-ticket detail). This doc only
 > covers *how to work* an issue; the *what and why* live in those two files.
 
 ---
@@ -156,9 +156,9 @@ epic.
 
 | Artifact | Location |
 |---|---|
-| The plan (what/why) | `Production Grade/PRODUCTION-DEPLOYMENT-PLAN.md` |
-| Per-ticket detail | `Production Grade/TICKETS.md` |
-| This workflow (how) | `Production Grade/WORKFLOW.md` |
+| The plan (what/why) | `Production Grade/2026-08-06_V2b-aws-deployment-plan-grilled.md` |
+| Per-ticket detail | `Production Grade/2026-08-06_V2-aws-tickets.md` |
+| This workflow (how) | `Production Grade/2026-08-06_V2-github-workflow.md` |
 | Work history (what's been done) | `AGENTS.md` (top section, newest first) |
 | Root tracking issue | the `epic`-labeled issue (see AGENTS.md for its number) |
 

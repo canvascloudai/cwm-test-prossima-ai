@@ -1,4 +1,4 @@
-# Production-Ready AWS Deployment — Full Plan (WS-3 through WS-7)
+# AWS Deployment Plan — V2a (draft, 2026-08-05)
 
 > **Decisions locked in from the audit + your answers:**
 > - Cloud: **AWS** (ap-southeast-2), GCP kept warm during cutover then decommissioned.
@@ -121,7 +121,7 @@ Add provider-neutral aliases: `getPrivateUploadsBucket()` → `getGcsPrivateUplo
 - Keep `signed_url_cache.test.ts` green.
 - **Gate:** `cd front && npx tsgo --noEmit` must be clean across front, front-api, connectors. Manual smoke: `STORAGE_BACKEND=s3` upload + download round-trip against a real test S3 bucket; `STORAGE_BACKEND=gcs` (default) unchanged.
 
-### A9. Doc fix (audit corrections) — `Production Grade/AWS-Production-Migration-Plan.md`
+### A9. Doc fix (audit corrections) — `Production Grade/2026-08-04_V1-aws-migration-plan.md`
 
 Apply the audit's corrections in place so there's one canonical doc:
 1. **Delete WS-1 step 2** (connectors migrate.js patch) — `connectors/esbuild.config.ts:28-29` already builds `dist/migrate.js`.

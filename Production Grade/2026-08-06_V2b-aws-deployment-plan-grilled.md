@@ -1,6 +1,6 @@
-# Production-Ready AWS Deployment — Full Plan (WS-3 through WS-7)
+# AWS Deployment Plan — V2b (grilled, 2026-08-06)
 
-> **Source:** Built from the audited `AWS-Production-Migration-Plan.md` (audit corrections folded in) + a live-code investigation of the storage layer, migration runner, Temporal wiring, CI build shape, LiteLLM config, and region config.
+> **Source:** Built from the audited `2026-08-04_V1-aws-migration-plan.md` (audit corrections folded in) + a live-code investigation of the storage layer, migration runner, Temporal wiring, CI build shape, LiteLLM config, and region config.
 >
 > **Decisions locked in:**
 > - Cloud: **AWS** (ap-southeast-2), GCP kept warm during cutover then decommissioned.
@@ -101,7 +101,7 @@ Only **2 of the 4 sites needed real rewrites**; the other 2 were *type-only* imp
 - **Gate MET:** `npx tsgo --noEmit` clean across front, front-api, connectors (exit 0, 0 errors).
 - **S3 smoke deferred:** no real bucket in this phase — operator runs the live contract path before flipping `STORAGE_BACKEND=s3`.
 
-### A9. Doc fix — fold audit corrections into `AWS-Production-Migration-Plan.md`
+### A9. Doc fix — fold audit corrections into `2026-08-04_V1-aws-migration-plan.md`
 1. Delete WS-1 step 2 (connectors migrate.js — `connectors/esbuild.config.ts:28-29` already builds it).
 2. Fix "37 consumers" → "~26–32".
 3. `types.ts:127-128` → `:126-127`.

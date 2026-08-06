@@ -1,6 +1,6 @@
 # Production Deployment — Subagent Tickets
 
-> **Source of truth:** `Production Grade/PRODUCTION-DEPLOYMENT-PLAN.md`.
+> **Source of truth:** `Production Grade/2026-08-06_V2b-aws-deployment-plan-grilled.md`.
 > Each ticket is scoped for a single subagent: self-contained inputs, files to touch, definition-of-done, and dependencies.
 > **Legend:** `[P]` = parallelizable (no blocking dep); `[SEQ]` = must wait on listed deps; `[CODE]` = in-repo code; `[IaC]` = Terraform / AWS; `[OPS]` = operator-run commands.
 
@@ -13,7 +13,7 @@
 > **STATUS: all of Phase A is implemented.** `StorageBackend` interface + `GCSFileHandle`/`S3FileHandle` + `S3StorageBackend` + neutral error model landed in `front/`. `tsgo` clean across front/front-api/connectors. The 4 bypass sites are clean of runtime `@google-cloud/storage` imports. S3 live round-trip deferred to operator (run `lib/file_storage/backend.test.ts` with `DUST_TEST_STORAGE_BACKEND=s3`). Tickets below kept for reference with the as-built corrections folded in.
 
 ## TICKET-A1 · Author the `StorageBackend` interface  [CODE] [SEQ: none] ✅
-**Subagent prompt seed:** "Read `front/lib/file_storage/index.ts`, `config.ts`, `types.ts`. Create `front/lib/file_storage/backend.ts` with the `StorageBackend`, `StorageFile`, `FileMetadata`, `StorageFileHandle`, `StorageFileMetadata` interfaces exactly per `PRODUCTION-DEPLOYMENT-PLAN.md` §A1. Export `RawContentUpload` type if not already exported. Do not implement anything."
+**Subagent prompt seed:** "Read `front/lib/file_storage/index.ts`, `config.ts`, `types.ts`. Create `front/lib/file_storage/backend.ts` with the `StorageBackend`, `StorageFile`, `FileMetadata`, `StorageFileHandle`, `StorageFileMetadata` interfaces exactly per `2026-08-06_V2b-aws-deployment-plan-grilled.md` §A1. Export `RawContentUpload` type if not already exported. Do not implement anything."
 - **Touch:** `front/lib/file_storage/backend.ts` (new).
 - **DoD:** file exists; interfaces exported; `tsgo --noEmit` clean (no consumers yet).
 - **As-built:** `file(name): StorageFileHandle` is ON the interface (9-method polymorphic handle, not "minimal"). This resolves the earlier §A1/TICKET-A1 contradiction — the handle approach won because the ~42 callers use ≥6 distinct methods on the handle.
@@ -60,8 +60,8 @@ Split into 4 mini-tickets (one per site) so they can run in parallel and fail in
 - **Gate:** this ticket closes Phase A. No Phase B+ work until it's green.
 
 ## TICKET-A9 · Fold audit corrections into the AWS plan doc  [CODE/DOC] [SEQ: none]  [P]
-**Prompt seed:** "Edit `Production Grade/AWS-Production-Migration-Plan.md`: (1) delete WS-1 step 2 (connectors migrate.js patch — already exists at `connectors/esbuild.config.ts:28-29`); (2) replace '37 non-test consumers' with '~26–32'; (3) fix `types.ts:127-128` → `types.ts:126-127` (Appendix B item 15 + security checklist); (4) add a VERIFIED GOTCHA box listing: Temporal `.tmprl.cloud:7233` hardcode (`front/lib/temporal.ts:79`, `connectors/src/lib/temporal.ts:74`), `init_db.rs:12` silent no-op, `psql`-on-PATH requirement, DeepSeek R1 placeholder (`litellm/config.yaml:82-98`)."
-- **DoD:** doc edited; no contradiction with `PRODUCTION-DEPLOYMENT-PLAN.md`.
+**Prompt seed:** "Edit `Production Grade/2026-08-04_V1-aws-migration-plan.md`: (1) delete WS-1 step 2 (connectors migrate.js patch — already exists at `connectors/esbuild.config.ts:28-29`); (2) replace '37 non-test consumers' with '~26–32'; (3) fix `types.ts:127-128` → `types.ts:126-127` (Appendix B item 15 + security checklist); (4) add a VERIFIED GOTCHA box listing: Temporal `.tmprl.cloud:7233` hardcode (`front/lib/temporal.ts:79`, `connectors/src/lib/temporal.ts:74`), `init_db.rs:12` silent no-op, `psql`-on-PATH requirement, DeepSeek R1 placeholder (`litellm/config.yaml:82-98`)."
+- **DoD:** doc edited; no contradiction with `2026-08-06_V2b-aws-deployment-plan-grilled.md`.
 
 ---
 
