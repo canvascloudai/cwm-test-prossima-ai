@@ -60,3 +60,10 @@ variable "cloudtrail_s3_retention_days" {
   description = "CloudTrail S3 lifecycle retention in days."
   default     = 365
 }
+
+variable "github_repo" {
+  type        = string
+  description = "GitHub repo in owner/name form allowed to assume the build OIDC role (B3/B4). Lowercased."
+  default     = "prossima-ai/Beta-App-ProssimaAI"
+}
+
