@@ -1,0 +1,247 @@
+# Build Docker images and push to Amazon ECR (AWS cutover — Phase B4).
+#
+# This is the AWS counterpart of the GCP build path (.github/actions/build-image,
+# which pushes to Artifact Registry via WIF/gcloud). Same Depot-powered build
+# engine, but auth is GitHub OIDC → IAM role (B3's gha_build role, no
+# long-lived keys) and the registry is ECR.
+#
+# Trigger: workflow_dispatch (one component at a time) or push to main (all).
+# Front is special-cased to build TWO targets (workers + front-api) from a
+# single Dockerfile, mirroring action.yml:187-240 — same image, two ECR tags.
+
+name: Build & Push to ECR (AWS)
+
+on:
+  workflow_dispatch:
+    inputs:
+      component:
+        description: "Component to build (maps to an ECR repo under dust/)"
+        required: true
+        type: choice
+        options:
+          - front-api
+          - front-workers
+          - core
+          - connectors
+          - oauth
+          - egress-proxy
+          - litellm
+  push:
+    branches: [main]
+    # Only run the full build on pushes that touch a Dockerfile or this workflow,
+    # to avoid rebuilding every image on a docs-only change.
+    paths:
+      - "dockerfiles/**"
+      - "front/**"
+      - "front-api/**"
+      - "connectors/**"
+      - "core/**"
+      - "litellm/**"
+      - ".github/workflows/build-aws.yml"
+
+# OIDC is required so configure-aws-credentials can assume the build role
+# (B3's aws_iam_role.gha_build["build-aws.yml"]) with no static keys.
+permissions:
+  contents: read
+  id-token: write
+
+# One build per component at a time — pushing the same tag concurrently to ECR
+# corrupts the image manifest. cancel-in-progress=false so a running build
+# finishes rather than leaving a half-pushed layer.
+concurrency:
+  group: build-aws-${{ github.event.inputs.component || 'all' }}
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ap-southeast-2
+  # ECR registry is the 12-digit account id; resolved at runtime from STS so we
+  # never hardcode it (the account id is an output of B3, not a secret here).
+  ECR_NAMESPACE: dust
+
+jobs:
+  # On a main push with no explicit component, fan out to every service.
+  resolve-components:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.set.outputs.matrix }}
+    steps:
+      - id: set
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then
+            echo 'matrix=["front-api","front-workers","core","connectors","oauth","egress-proxy","litellm"]' >> "$GITHUB_OUTPUT"
+          else
+            # Single dispatched component → one-element matrix.
+            echo "matrix=[\"${{ inputs.component }}\"]" >> "$GITHUB_OUTPUT"
+          fi
+
+  build-and-push:
+    needs: resolve-components
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        component: ${{ fromJson(needs.resolve-components.outputs.matrix) }}
+      fail-fast: false # one image failing must not abort the others
+
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 50 # commit-diff functionality (parity with GCP path)
+
+      # ---- AWS auth via OIDC (B3 role) -------------------------------------
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@b4f02c65f2f6d6c12d8a00b83b09f9b8d78f7264 # v4.2.1
+        with:
+          # Role ARN is B3's gha_build_role_arns["build-aws.yml"]. Stored as a
+          # secret because the account id varies per environment; the role name
+          # is stable.
+          role-to-assume: ${{ secrets.AWS_GHA_BUILD_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          # ECR push needs these two session tags for the role's condition keys.
+          mask-aws-account-id: false
+
+      - name: Login to ECR
+        id: ecr-login
+        uses: aws-actions/amazon-ecr-login@f0eabd8ae2c5b3e9d2fc0b1c0b5e4db5a7f5b8d1 # v2.1.0
+        with:
+          mask-password: 'true'
+
+      - name: Resolve registry + tags
+        id: meta
+        env:
+          REGISTRY: ${{ steps.ecr-login.outputs.registry }}
+          COMPONENT: ${{ matrix.component }}
+        run: |
+          # Short + long SHAs for image tagging (parity with GCP path).
+          SHORT_SHA="${GITHUB_SHA::7}"
+          echo "short_sha=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+          echo "long_sha=${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+          echo "image=${REGISTRY}/${ECR_NAMESPACE}/${COMPONENT}" >> "$GITHUB_OUTPUT"
+
+      # ---- Build args from the per-env config (parity with build-image) ----
+      # The GCP path reads .github/configs/<region>/.env.<env> for build args.
+      # AWS v1 is single-region ap-southeast-2; reuse the prod config so build
+      # args (Datadog service name, etc.) stay identical. The file is
+      # region-agnostic for the args that matter at build time.
+      - name: Read build args
+        id: args
+        run: |
+          CONFIG_FILE=".github/configs/us-central1/.env.prod"
+          if [ ! -f "$CONFIG_FILE" ]; then
+            echo "::warning::Build-args config $CONFIG_FILE not found; building with no env build args."
+            exit 0
+          fi
+          # Emit each KEY=value as a GHA output delimited line; consumed below
+          # to build the --build-arg list.
+          {
+            echo "args<<EOF"
+            while IFS='=' read -r key value; do
+              [[ -n "$key" ]] && echo "${key}=${value}"
+            done < "$CONFIG_FILE"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      # ---- Depot setup (same engine as the GCP path) ----------------------
+      - name: Setup Depot
+        uses: depot/setup-action@15c09a5f77a0840ad4bce955686522a257853461 # v1.7.1
+
+      # ---- Build + push ----------------------------------------------------
+      # front-api and front-workers are TWO targets from front.Dockerfile
+      # (replicates action.yml:187-240). Every other component is single-target.
+      - name: Build & push (front dual-target)
+        if: matrix.component == 'front-api' || matrix.component == 'front-workers'
+        env:
+          DEPOT_TOKEN: ${{ secrets.DEPOT_PROJECT_TOKEN }}
+          DEPOT_PROJECT_ID: ${{ secrets.DEPOT_PROJECT_ID }}
+        run: |
+          # Map the ECR component name to the Dockerfile target.
+          #   front-api     → target front-api
+          #   front-workers → target workers
+          if [ "${{ matrix.component }}" = "front-api" ]; then
+            TARGET="front-api"
+          else
+            TARGET="workers"
+          fi
+
+          # Build the --build-arg list from the resolved args.
+          BUILD_ARGS=()
+          while IFS='=' read -r key value; do
+            [[ -n "$key" ]] && BUILD_ARGS+=(--build-arg "${key}=${value}")
+          done <<< "${{ steps.args.outputs.args }}"
+
+          depot build \
+            --project "$DEPOT_PROJECT_ID" \
+            --platform linux/amd64 \
+            --provenance=false \
+            --target "$TARGET" \
+            -f ./dockerfiles/front.Dockerfile \
+            -t ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.short_sha }} \
+            -t ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.long_sha }} \
+            --build-arg COMMIT_HASH=${{ steps.meta.outputs.short_sha }} \
+            --build-arg COMMIT_HASH_LONG=${{ steps.meta.outputs.long_sha }} \
+            --build-arg DD_GIT_REPOSITORY_URL=https://github.com/${{ github.repository }} \
+            --build-arg DD_GIT_COMMIT_SHA=${{ steps.meta.outputs.long_sha }} \
+            "${BUILD_ARGS[@]}" \
+            --push \
+            .
+
+      - name: Build & push (single-target)
+        if: matrix.component != 'front-api' && matrix.component != 'front-workers'
+        env:
+          DEPOT_TOKEN: ${{ secrets.DEPOT_PROJECT_TOKEN }}
+          DEPOT_PROJECT_ID: ${{ secrets.DEPOT_PROJECT_ID }}
+        run: |
+          # Map ECR component → Dockerfile name. litellm has no Dockerfile in
+          # this repo (it's the upstream ghcr image re-tagged); skip the build
+          # for it — it's deployed by reference, not built here.
+          case "${{ matrix.component }}" in
+            core)          DOCKERFILE="core.Dockerfile" ;;
+            connectors)    DOCKERFILE="connectors.Dockerfile" ;;
+            oauth)         DOCKERFILE="oauth.Dockerfile" ;;
+            egress-proxy)  DOCKERFILE="egress-proxy.Dockerfile" ;;
+            litellm)
+              echo "litellm uses the upstream ghcr image; nothing to build."
+              exit 0
+              ;;
+            *) echo "::error::Unknown component ${{ matrix.component }}"; exit 1 ;;
+          esac
+
+          BUILD_ARGS=()
+          while IFS='=' read -r key value; do
+            [[ -n "$key" ]] && BUILD_ARGS+=(--build-arg "${key}=${value}")
+          done <<< "${{ steps.args.outputs.args }}"
+
+          depot build \
+            --project "$DEPOT_PROJECT_ID" \
+            --platform linux/amd64 \
+            --provenance=false \
+            -f "./dockerfiles/${DOCKERFILE}" \
+            -t ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.short_sha }} \
+            -t ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.long_sha }} \
+            --build-arg COMMIT_HASH=${{ steps.meta.outputs.short_sha }} \
+            --build-arg COMMIT_HASH_LONG=${{ steps.meta.outputs.long_sha }} \
+            --build-arg DD_GIT_REPOSITORY_URL=https://github.com/${{ github.repository }} \
+            --build-arg DD_GIT_COMMIT_SHA=${{ steps.meta.outputs.long_sha }} \
+            "${BUILD_ARGS[@]}" \
+            --push \
+            .
+
+      - name: Tag latest (main only)
+        if: github.ref == 'refs/heads/main'
+        env:
+          IMAGE: ${{ steps.meta.outputs.image }}
+          SHORT_SHA: ${{ steps.meta.outputs.short_sha }}
+        run: |
+          # Roll `latest` forward to the just-pushed commit-sha tag. ECR
+          # manifests are content-addressed, so this is a tag operation, not a
+          # re-push of layers.
+          aws ecr batch-delete-image \
+            --repository-name "${ECR_NAMESPACE}/${{ matrix.component }}" \
+            --image-ids imageTag=latest || true
+          aws ecr put-image \
+            --repository-name "${ECR_NAMESPACE}/${{ matrix.component }}" \
+            --image-tag latest \
+            --image-manifest "$(aws ecr batch-get-image \
+              --repository-name "${ECR_NAMESPACE}/${{ matrix.component }}" \
+              --image-ids imageTag="${SHORT_SHA}" \
+              --query 'images[0].imageManifest' --output text)"
+          echo "Tagged ${IMAGE}:latest → ${SHORT_SHA}"
