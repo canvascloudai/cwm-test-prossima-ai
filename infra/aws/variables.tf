@@ -63,7 +63,17 @@ variable "cloudtrail_s3_retention_days" {
 
 variable "github_repo" {
   type        = string
-  description = "GitHub repo in owner/name form allowed to assume the build OIDC role (B3/B4). Lowercased."
+  description = "GitHub repo in owner/name form allowed to assume the build OIDC role (B3/B4). Used for the job_workflow_ref claim path (names, not IDs)."
   default     = "prossima-ai/Beta-App-ProssimaAI"
+}
+
+variable "github_owner_id" {
+  type        = string
+  description = "Numeric, immutable GitHub org/user ID (used in the OIDC subject claim). Find via: gh api repos/prossima-ai/Beta-App-ProssimaAI --jq .owner.id"
+}
+
+variable "github_repo_id" {
+  type        = string
+  description = "Numeric, immutable GitHub repo ID (used in the OIDC subject claim). Find via: gh api repos/prossima-ai/Beta-App-ProssimaAI --jq .id"
 }
 

@@ -24,9 +24,17 @@ locals {
 resource "aws_ecr_repository" "main" {
   for_each = toset(local.ecr_repositories)
 
-  name                 = each.value
-  image_tag_mutability = "MUTABLE" # commit-sha tags are immutable enough; `latest` is the rolling prod tag.
-  force_delete         = false     # never silently drop prod images; operator deletes explicitly.
+  name = each.value
+  # All tags immutable except the rolling `latest` (re-pushed each main build).
+  # Requires AWS provider v6 (IMMUTABLE_WITH_EXCLUSION, added Jul 2025).
+  image_tag_mutability = "IMMUTABLE_WITH_EXCLUSION"
+  force_delete         = false # never silently drop prod images; operator deletes explicitly.
+
+  # Only the `latest` tag is overwritable; every SHA/semver tag is tamper-proof.
+  image_tag_mutability_exclusion_filter {
+    filter      = "latest"
+    filter_type = "WILDCARD"
+  }
 
   # NOTE (AWS provider v6): the per-repo `image_scanning { scan_on_push }` block
   # was removed. Scan-on-push is now configured account-wide via
@@ -62,7 +70,7 @@ resource "aws_ecr_registry_scanning_configuration" "main" {
   }
 }
 
-# Lifecycle policy: keep the last 30 tagged images + expire untagged (>7d).
+# Lifecycle policy: keep the last 30 images + expire untagged (>7d).
 # `latest` is re-pushed every main build so it is always under the 30-tag floor.
 locals {
   ecr_lifecycle_policy = jsonencode({
@@ -81,13 +89,15 @@ locals {
         }
       },
       {
+        # tagStatus="any" + tagPrefixList is mutually exclusive — AWS rejects it
+        # on apply. A true catch-all on image count gives the 30-image floor
+        # regardless of tag shape (semver, `sha-…`, or bare SHA).
         rulePriority = 2
-        description  = "Keep the 30 most recent tagged images."
+        description  = "Keep the 30 most recent images (any tag)."
         selection = {
-          tagStatus     = "any"
-          countType     = "imageCountMoreThan"
-          countNumber   = 30
-          tagPrefixList = ["v", "sha-"] # convention: semantic-version + commit-sha tags
+          tagStatus   = "any"
+          countType   = "imageCountMoreThan"
+          countNumber = 30
         }
         action = {
           type = "expire"
@@ -129,14 +139,27 @@ resource "aws_iam_openid_connect_provider" "github" {
 }
 
 locals {
-  # GitHub repo in owner/name form, lowercase. Overridable for forks.
-  github_repo = lower(var.github_repo)
+  # job_workflow_ref uses owner/repo names (classic format), not IDs.
+  github_repo = var.github_repo
 
-  # Map workflow filename → list of ECR repo ARNs that workflow may push to.
-  # One role per workflow keeps blast radius tight (a frontend build cannot
-  # overwrite the core image).
+  # Trust subject uses the new immutable-ID format (default for repos created
+  # after 2026-07-15). Robust against repo rename/transfer — the numeric IDs
+  # never change, whereas owner/name would silently break trust on a move.
+  # Verified by capturing a live token — see README "ECR & GitHub OIDC".
+  github_oidc_sub = "repo:${var.github_owner_id}@${var.github_repo_id}:ref:refs/heads/main"
+
+  # job_workflow_ref is the reusable-workflow path; pinning it means only
+  # build-aws.yml can assume this role, not any other workflow on main. The
+  # repo's OIDC subject template must include the claim (operator step).
+  github_job_workflow_ref = "${var.github_repo}/.github/workflows/build-aws.yml@refs/heads/main"
+
+  # Map workflow filename → {repos, job_workflow_ref}. One role per workflow
+  # keeps blast radius tight (a frontend build cannot overwrite the core image).
   github_workflows = {
-    "build-aws.yml" = [for r in local.ecr_repositories : aws_ecr_repository.main[r].arn]
+    "build-aws.yml" = {
+      repos            = [for r in local.ecr_repositories : aws_ecr_repository.main[r].arn]
+      job_workflow_ref = local.github_job_workflow_ref
+    }
   }
 }
 
@@ -157,10 +180,15 @@ resource "aws_iam_role" "gha_build" {
       Condition = {
         StringEquals = {
           "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
+          # Exact match on the immutable-ID subject (repo + main ref). Exact,
+          # not StringLike, so no wildcard drift.
+          "token.actions.githubusercontent.com:sub" = local.github_oidc_sub
         }
         StringLike = {
-          # repo + ref restriction: only the configured repo, only main pushes.
-          "token.actions.githubusercontent.com:sub" = "repo:${local.github_repo}:ref:refs/heads/main"
+          # job_workflow_ref is only present if the repo's OIDC subject template
+          # includes it (operator step in README). With it, only build-aws.yml
+          # can assume this role — not any other workflow on main.
+          "token.actions.githubusercontent.com:job_workflow_ref" = each.value.job_workflow_ref
         }
       }
     }]
@@ -207,19 +235,11 @@ resource "aws_iam_role_policy" "gha_build_push" {
           "ecr:ListImages",
           "ecr:StartLifecyclePolicyPreview",
         ]
-        Resource = each.value # only this workflow's repos
+        Resource = each.value.repos # only this workflow's repos
       },
-      {
-        Sid    = "KmsDecryptForECR"
-        Effect = "Allow"
-        Action = [
-          "kms:Decrypt",
-          "kms:GenerateDataKey",
-        ]
-        # ECR uses the foundation CMK for SSE-KMS; the build role must use it
-        # to encrypt/decrypt layers.
-        Resource = aws_kms_key.foundation.arn
-      },
+      # No kms:Decrypt grant: ECR SSE-KMS uses ECR's own internal KMS grants,
+      # so the push principal needs no direct decrypt on the shared foundation
+      # key (which also protects CloudTrail — keeping it least-privilege).
     ]
   })
 }
