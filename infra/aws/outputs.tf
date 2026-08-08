@@ -46,25 +46,3 @@ output "vpc_endpoints_security_group_id" {
   description = "SG ID attached to interface VPC endpoints (reusable by app SGs that must reach endpoints)."
   value       = aws_security_group.vpc_endpoints.id
 }
-
-# ---- ECR (B3) -------------------------------------------------------------
-output "ecr_repository_arns" {
-  description = "Map of ECR repo name → ARN. ECS task roles (D2) are scoped to these."
-  value       = { for name, repo in aws_ecr_repository.main : name => repo.arn }
-}
-
-output "ecr_repository_urls" {
-  description = "Map of ECR repo name → URL. Used by build-aws.yml (B4) push tags + ECS task image URIs."
-  value       = { for name, repo in aws_ecr_repository.main : name => repo.repository_url }
-}
-
-output "gha_build_role_arns" {
-  description = "Map of workflow filename → IAM role ARN the GitHub Action assumes (B4 configure-aws-credentials role-to-assume)."
-  value       = { for wf, role in aws_iam_role.gha_build : wf => role.arn }
-}
-
-output "ecr_registry_id" {
-  description = "Account ID that owns the ECR registry (the AWS account)."
-  value       = data.aws_caller_identity.current.account_id
-}
-

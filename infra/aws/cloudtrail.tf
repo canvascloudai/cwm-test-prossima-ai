@@ -1,7 +1,13 @@
-# CloudTrail — org-wide API audit trail. Single trail to an S3 bucket encrypted
-# with the foundation CMK; the bucket is the trail's own (not the tfstate
-# bucket). Logs Insights + management events (data events added in Phase F if
-# needed for S3 access auditing).
+# CloudTrail — organization-wide API audit trail. A single organization trail
+# (is_organization_trail = true) owned by the management account delivers logs
+# for every member account into one bucket encrypted with the foundation CMK.
+# Logs Insights + management events (data events added in Phase F if needed for
+# S3 access auditing).
+#
+# Org-trail requirement: Terraform MUST run in the AWS Organizations management
+# (or CloudTrail delegated-administrator) account — only that account can own an
+# organization trail. organization_id and organization_management_account_id are
+# required inputs (no default) so a plan can't silently run against the wrong Org.
 
 resource "aws_cloudtrail" "main" {
   name                          = "${local.name_prefix}-trail"
@@ -9,6 +15,7 @@ resource "aws_cloudtrail" "main" {
   s3_key_prefix                 = "cloudtrail"
   include_global_service_events = true
   is_multi_region_trail         = true
+  is_organization_trail         = true
   enable_logging                = true
   kms_key_id                    = aws_kms_key.foundation.arn
 
@@ -70,7 +77,12 @@ resource "aws_s3_bucket_public_access_block" "cloudtrail" {
 }
 
 # CloudTrail requires the bucket policy to grant it s3:GetBucketAcl +
-# s3:PutObject with the aws:SourceArn condition (the modern recommended shape).
+# s3:PutObject. For an organization trail the AWS-recommended shape scopes
+# delivery by the trail ARN (aws:SourceArn), the Org ID (aws:SourceOrgID), and
+# the management account (aws:SourceAccount), and the PutObject resource uses
+# the org-id prefix so member-account logs land under
+# .../AWSLogs/<org-id>/* (not a single account). Verified against the
+# CloudTrail organization-trail docs.
 resource "aws_s3_bucket_policy" "cloudtrail" {
   bucket = aws_s3_bucket.cloudtrail.id
 
@@ -85,7 +97,9 @@ resource "aws_s3_bucket_policy" "cloudtrail" {
         Resource  = aws_s3_bucket.cloudtrail.arn
         Condition = {
           StringEquals = {
-            "AWS:SourceArn" = "arn:aws:cloudtrail:${var.region}:${data.aws_caller_identity.current.account_id}:trail/${local.name_prefix}-trail"
+            "aws:SourceArn"     = local.cloudtrail_arn
+            "aws:SourceAccount" = var.organization_management_account_id
+            "aws:SourceOrgID"   = var.organization_id
           }
         }
       },
@@ -94,11 +108,13 @@ resource "aws_s3_bucket_policy" "cloudtrail" {
         Effect    = "Allow"
         Principal = { Service = "cloudtrail.amazonaws.com" }
         Action    = "s3:PutObject"
-        Resource  = "${aws_s3_bucket.cloudtrail.arn}/cloudtrail/AWSLogs/${data.aws_caller_identity.current.account_id}/*"
+        Resource  = "${aws_s3_bucket.cloudtrail.arn}/cloudtrail/AWSLogs/${var.organization_id}/*"
         Condition = {
           StringEquals = {
-            "s3:x-amz-acl"  = "bucket-owner-full-control"
-            "AWS:SourceArn" = "arn:aws:cloudtrail:${var.region}:${data.aws_caller_identity.current.account_id}:trail/${local.name_prefix}-trail"
+            "s3:x-amz-acl"      = "bucket-owner-full-control"
+            "aws:SourceArn"     = local.cloudtrail_arn
+            "aws:SourceAccount" = var.organization_management_account_id
+            "aws:SourceOrgID"   = var.organization_id
           }
         }
       },
@@ -124,6 +140,14 @@ resource "aws_s3_bucket_lifecycle_configuration" "cloudtrail" {
 
     expiration {
       days = var.cloudtrail_s3_retention_days
+    }
+
+    # Bound noncurrent (prior) versions too. The bucket is versioned, so
+    # expiring only the current version leaves delete markers / superseded
+    # versions behind indefinitely. noncurrent_version_expiration retires them
+    # on the same cadence (B2 — bounded retention).
+    noncurrent_version_expiration {
+      noncurrent_days = var.cloudtrail_s3_retention_days
     }
   }
 }

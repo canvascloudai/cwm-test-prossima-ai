@@ -57,9 +57,52 @@ variable "allowed_admin_cidr_blocks" {
 
 variable "cloudtrail_s3_retention_days" {
   type        = number
-  description = "CloudTrail S3 lifecycle retention in days."
+  description = "CloudTrail S3 lifecycle retention in days (applied to both current and noncurrent object versions)."
   default     = 365
 }
+
+# ---------------------------------------------------------------------------
+# AWS Organizations inputs (organization trail — B1)
+# ---------------------------------------------------------------------------
+# These are required (no default) so a plan cannot silently run against the
+# wrong Org. The CloudTrail is an organization trail owned by the management
+# account; Terraform MUST run in that account (or a CloudTrail delegated-admin
+# account) or the apply will fail.
+
+variable "organization_id" {
+  type        = string
+  description = <<EOF
+AWS Organizations organization ID (e.g. o-xxxxxxxxxx). Required because the
+CloudTrail is an organization trail: the bucket policy scopes PutObject by the
+org-id prefix (.../AWSLogs/<org-id>/*) and by aws:SourceOrgID. Find it with
+`aws organizations describe-organization --query Organization.Id`.
+EOF
+  validation {
+    condition     = can(regex("^o-[a-z0-9]{4,32}$", var.organization_id))
+    error_message = "organization_id must look like 'o-xxxxxxxxxx' (the AWS Organizations org ID)."
+  }
+}
+
+variable "organization_management_account_id" {
+  type        = string
+  description = <<EOF
+12-digit ID of the AWS Organizations management (or CloudTrail delegated-admin)
+account that owns the organization trail. The bucket policy scopes delivery by
+aws:SourceAccount = this ID. Terraform must run in this account.
+EOF
+  validation {
+    condition     = can(regex("^[0-9]{12}$", var.organization_management_account_id))
+    error_message = "organization_management_account_id must be a 12-digit AWS account ID."
+  }
+}
+
+# ---------------------------------------------------------------------------
+# GitHub OIDC inputs (build role — B3)
+# ---------------------------------------------------------------------------
+# github_owner_id / github_repo_id are required (no default) so a plan cannot
+# silently trust the wrong repo; the OIDC subject uses the immutable-ID format
+# (repo:<owner_id>@<repo_id>:ref:...). Find with:
+#   gh api repos/prossima-ai/Beta-App-ProssimaAI --jq '{owner:.owner.id, repo:.id}'
 
 variable "github_repo" {
   type        = string
@@ -76,4 +119,3 @@ variable "github_repo_id" {
   type        = string
   description = "Numeric, immutable GitHub repo ID (used in the OIDC subject claim). Find via: gh api repos/prossima-ai/Beta-App-ProssimaAI --jq .id"
 }
-

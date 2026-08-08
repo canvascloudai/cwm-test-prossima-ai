@@ -90,8 +90,89 @@ resource "aws_iam_role" "config" {
 }
 
 resource "aws_iam_role_policy_attachment" "config" {
-  role       = aws_iam_role.config.name
-  policy_arn = "arn:aws:iam::aws:policy/service-role/AWSConfigRole"
+  role = aws_iam_role.config.name
+  # Correct managed-policy ARN (verified against AWS managed policies for AWS
+  # Config). The previous `AWSConfigRole` form does not resolve.
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AWS_ConfigRole"
+}
+
+# Inline delivery policy on the Config role: least-privilege S3 write into the
+# Config bucket (PutObject scoped to the account's AWSLogs prefix) + KMS
+# GenerateDataKey/Decrypt on the foundation CMK so SSE-KMS objects can be
+# written. The AWS_ConfigRole managed policy alone grants neither.
+resource "aws_iam_role_policy" "config_delivery" {
+  name = "${local.name_prefix}-config-delivery"
+  role = aws_iam_role.config.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid    = "ConfigBucketReadAndWrite"
+        Effect = "Allow"
+        Action = [
+          "s3:GetBucketAcl",
+          "s3:ListBucket",
+        ]
+        Resource = aws_s3_bucket.config.arn
+      },
+      {
+        Sid    = "ConfigBucketObjectWrite"
+        Effect = "Allow"
+        Action = [
+          "s3:PutObject",
+        ]
+        # PutObject scoped to this account's AWSLogs prefix under the config
+        # key prefix (config/), matching the delivery_channel s3_key_prefix.
+        Resource = "${aws_s3_bucket.config.arn}/config/AWSLogs/${data.aws_caller_identity.current.account_id}/*"
+      },
+      {
+        Sid    = "ConfigKmsDataKey"
+        Effect = "Allow"
+        Action = [
+          "kms:GenerateDataKey*",
+          "kms:Decrypt",
+        ]
+        Resource = aws_kms_key.foundation.arn
+      },
+    ]
+  })
+}
+
+# Bucket policy so the Config service principal can deliver into the bucket.
+# Required: without it the delivery channel creates but Config cannot write
+# objects. Scoped by aws:SourceAccount (the recommended least-privilege
+# condition) to prevent the confused-deputy pattern.
+resource "aws_s3_bucket_policy" "config" {
+  bucket = aws_s3_bucket.config.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid       = "AWSConfigBucketDelivery"
+        Effect    = "Allow"
+        Principal = { Service = "config.amazonaws.com" }
+        Action = [
+          "s3:GetBucketAcl",
+          "s3:PutObject",
+        ]
+        Resource = [
+          aws_s3_bucket.config.arn,
+          "${aws_s3_bucket.config.arn}/config/AWSLogs/${data.aws_caller_identity.current.account_id}/*",
+        ]
+        Condition = {
+          StringEquals = {
+            "aws:SourceAccount" = data.aws_caller_identity.current.account_id
+          }
+        }
+      },
+    ]
+  })
+
+  # Ensure the public-access block (which enables `restrict_public_buckets`)
+  # is in place before the policy, otherwise AWS rejects the policy apply.
+  depends_on = [aws_s3_bucket_public_access_block.config]
 }
 
 # Managed rule: root MFA must be enabled. This is the closest Terraform-native

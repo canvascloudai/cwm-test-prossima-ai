@@ -9,16 +9,25 @@ Tracks Phase B (WS-0 foundation) onward of the AWS cutover.
 infra/aws/
 ├── backend.tf        # S3 backend + DynamoDB lock (bootstrap separately — see below)
 ├── versions.tf       # provider pins + terraform version
-├── variables.tf      # all inputs (region, project, az count, cidr, github ids, ...)
+├── variables.tf      # all inputs (region, project, az count, cidr, org ids, github ids, ...)
 ├── locals.tf         # derived names/tags
 ├── kms.tf            # CMK used for S3, CloudTrail, ECR, logs
 ├── vpc.tf            # VPC, 3-AZ pub/private subnets, IGW, NAT, VPC endpoints
 ├── cloudtrail.tf     # org trail → S3
-├── account.tf        # root MFA enforce + account password policy
+├── account.tf        # root MFA detection (Config) + account password policy
 ├── ecr.tf            # 7 ECR repos + lifecycle + registry scanning + GitHub OIDC build role
 ├── outputs.tf        # exported ids (vpc, subnets, kms, etc.)
 └── terraform.tfvars  # per-env values (gitignored in prod; committed here for v1)
 ```
+
+## Why in-repo
+
+The AWS Terraform lives in this app monorepo (`infra/aws/`) rather than a
+separate `dust-aws-infra` workspace. The decision, rationale, and revisit
+trigger are recorded in [ADR-001](../../Production%20Grade/ADR-001-aws-infra-in-monorepo.md).
+Short version: the downstream phases (B2/B3/B4) already stack on `infra/aws/`,
+and one repo gives a single CI/PR flow; separation is deferred until
+multi-account or regulated-environment isolation forces it.
 
 ## ECR & GitHub OIDC (B3)
 
@@ -60,6 +69,7 @@ These live outside Terraform and must be done once before `terraform apply`:
    `StringLike` condition in the trust policy never matches and the role
    becomes unassumable. This is the known dependency on B4's workflow existing.
 
+
 ## Bootstrap (one-time, operator-run)
 
 The S3 backend + DynamoDB lock must exist *before* `terraform init` can use them.
@@ -98,6 +108,41 @@ terraform apply
 - `terraform fmt -check -recursive` — formatting
 - `terraform validate` — syntax + provider schema (no AWS creds needed for init-free validate of pure-HCL, but `terraform init` downloads providers)
 - `terraform plan` — operator-run in the real account; DoD is *clean, no unexpected diff*
+
+### Pre-production gate: root MFA
+
+There is no first-class Terraform resource that *enforces* MFA on the root
+account — root credentials are not accessible to the provider, so Terraform
+can only **detect** (via the `AWS Config` `iam-root-mfa-enabled` rule, see
+`account.tf`), not enforce. Enablement is an operator step that must run
+before production go-live:
+
+```bash
+# 1. Enable root MFA (virtual MFA) via the AWS console root account, then verify:
+aws iam get-account-summary --query SummaryMap.AccountMFAEnabled
+# Expected: 1   (anything else = not compliant; the Config rule will flag it)
+```
+
+This is a hard pre-production gate: do not promote until `AccountMFAEnabled = 1`.
+
+## Cost
+
+Ballpark monthly spend for v1 (ap-southeast-2, single account). Marked **(added)**
+where this PR goes beyond issue #2's original scope.
+
+| Item | Estimate | Note |
+|---|---|---|
+| S3 VPC interface endpoints (6) | ~$7/mo each ≈ **$42/mo** | `ecr.api`, `ecr.dkr`, `sts`, `secretsmanager`, `logs`, `monitoring` **(added: monitoring endpoint)** |
+| AWS Config | **~$2/region + $0.003/configuration-item** | Recorder + managed rules **(added beyond issue #2)** |
+| CloudTrail Insights | metered on anomalous API volume | **(added)**; base management-event trail is free |
+| CloudTrail S3 storage | trivial for v1 | lifecycle expires at `cloudtrail_s3_retention_days` (365d default) |
+| Foundation KMS CMK | **$1/mo** + negligible per-request | one key, shared across services |
+| NAT Gateways (3) | **~$32/mo each ≈ $96/mo** + $0.045/GB | set `enable_nat_gateway = false` to skip in scratch accounts |
+
+**Added scope beyond issue #2:** AWS Config, the `monitoring` VPC endpoint, and
+CloudTrail Insights. The dominant fixed cost is the 6 interface endpoints (~$42)
++ 3 NAT gateways (~$96); Config and Insights are small unless the account is
+noisy. The full estimate is also summarized in the PR description.
 
 ## Region
 
