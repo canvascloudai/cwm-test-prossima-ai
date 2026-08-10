@@ -125,7 +125,7 @@ Only **2 of the 4 sites needed real rewrites**; the other 2 were *type-only* imp
 
 ## Phase C — Managed Stateful Infra (WS-2) · ~4 days · blast radius HIGH
 
-- **RDS:** `terraform import` the live instance, reconcile, add Multi-AZ + replica + PITR. `*_READ_REPLICA_URI` currently = primary (`.env:206-209`) — wire a real replica.
+- **RDS (corrected 2026-08-10):** **greenfield `aws_db_instance` create in the B1 foundation VPC** — NOT a `terraform import`. The existing `reminder-agent-prod` instance is a throwaway test DB in the *default* VPC (`PubliclyAccessible=true`); RDS cannot move VPCs in-place, so an import would have forced a snapshot/restore window. Greenfield has no live data to corrupt, no drift to reconcile, a clean `schema_migrations` ledger, and a safe `terraform destroy` pre-traffic. PostgreSQL 16.x (match the live test DB, not local Docker's 14.1); Multi-AZ + storage-encrypted (reuse the foundation KMS key) + PITR 30-day + `publicly_accessible=false`; read replica in a different AZ. Wire the 4 real `*_READ_REPLICA_URI` (currently = primary, `.env:206-209`). Operator steps (provision / `.env` swap / fresh-migrate / verify / rollback) in `MANUAL_STEPS.md` → "Phase C — Greenfield production RDS".
 - **ElastiCache Redis** (Multi-AZ).
 - **OpenSearch Service** — **UNVERIFIED** ES version/features; confirm before creating.
 - **Qdrant on EC2** (primary + secondary, EBS, snapshots). Ports 6333/6334.

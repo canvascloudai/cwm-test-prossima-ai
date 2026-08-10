@@ -95,9 +95,20 @@ Split into 4 mini-tickets (one per site) so they can run in parallel and fail in
 
 > Each ticket is `[OPS]` + `[IaC]`. Data-loss risk — never `terraform destroy` on imported RDS.
 
-## TICKET-C1 · Adopt RDS into Terraform + Multi-AZ + replica + PITR  [SEQ: B1]
-**Scope:** `terraform import aws_db_instance.primary <id>`; reconcile config; enable Multi-AZ; add read replica; enable PITR / 30-day backups. Wire real `*_READ_REPLICA_URI` (currently = primary, `.env:206-209`).
-- **DoD:** `terraform plan` clean post-import; replica reachable; `SHOW ssl` on RDS = `on`.
+## TICKET-C1 · Create production RDS in the foundation VPC (greenfield) + Multi-AZ + replica + PITR  [SEQ: B1]
+> **Corrected 2026-08-10:** `reminder-agent-prod` (the current ap-southeast-2
+> instance) is a **throwaway test DB** in the *default* VPC, `PubliclyAccessible=true`.
+> The production RDS is a **greenfield `aws_db_instance` create in the B1
+> foundation VPC**, NOT a `terraform import`. This supersedes the earlier
+> "import + reconcile" wording. RDS cannot change VPCs in-place, so an import
+> would have forced a snapshot/restore maintenance window anyway; greenfield
+> avoids that, carries no live data, has no drift, and starts a clean
+> `schema_migrations` ledger. Operator steps (RDS provision, `.env` swap,
+> fresh-migrate, verify, rollback) live in `MANUAL_STEPS.md` → "Phase C —
+> Greenfield production RDS". `terraform destroy` is safe pre-traffic, so the
+> Phase C "blast radius HIGH" warning does **not** apply to this C1.
+**Scope:** `aws_db_subnet_group` (B1 private subnets) + `aws_db_instance.primary` (PostgreSQL 16.x, Multi-AZ, storage-encrypted w/ foundation KMS, PITR 30-day, `publicly_accessible=false`) + `aws_db_instance.replica` (read replica, different AZ). SG inbound 5432 scoped to the app task role SG (lands D2; `var.vpc_cidr` until then). Wire the 4 real `*_READ_REPLICA_URI` (currently = primary, `.env:206-209`).
+- **DoD:** `terraform plan` clean post-apply (no import drift); replica reachable (`pg_stat_replication`); `SHOW ssl` on RDS = `on`; fresh migration run → `migration:status` 0 pending.
 
 ## TICKET-C2 · ElastiCache Redis (Multi-AZ)  [SEQ: B1]  [P]
 **Scope:** `aws_elasticache_replication_group` for cache + queues. Wire `REDIS_URI`/`REDIS_CACHE_URI`.
