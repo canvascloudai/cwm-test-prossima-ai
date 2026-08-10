@@ -70,8 +70,14 @@ async function getConnectionOptions(): Promise<
   const cert = await fs.readFile(TEMPORAL_CERT_PATH);
   const key = await fs.readFile(TEMPORAL_CERT_KEY_PATH);
 
+  // Self-hosted Temporal (e.g. on ECS, TICKET-C5) sets TEMPORAL_ADDRESS to its
+  // own endpoint. When unset, keep deriving the address from the namespace so
+  // Temporal Cloud (`.tmprl.cloud`) keeps working unchanged.
+  const TEMPORAL_ADDRESS = process.env.TEMPORAL_ADDRESS;
+  const address = TEMPORAL_ADDRESS || `${TEMPORAL_NAMESPACE}.tmprl.cloud:7233`;
+
   return {
-    address: `${TEMPORAL_NAMESPACE}.tmprl.cloud:7233`,
+    address,
     tls: {
       clientCertPair: {
         crt: cert,
