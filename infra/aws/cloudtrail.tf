@@ -1,13 +1,17 @@
-# CloudTrail — organization-wide API audit trail. A single organization trail
-# (is_organization_trail = true) owned by the management account delivers logs
-# for every member account into one bucket encrypted with the foundation CMK.
+# CloudTrail — single-account API audit trail. A multi-region trail owned by the
+# deploy account delivers logs into one bucket encrypted with the foundation CMK.
 # Logs Insights + management events (data events added in Phase F if needed for
 # S3 access auditing).
 #
-# Org-trail requirement: Terraform MUST run in the AWS Organizations management
-# (or CloudTrail delegated-administrator) account — only that account can own an
-# organization trail. organization_id and organization_management_account_id are
-# required inputs (no default) so a plan can't silently run against the wrong Org.
+# Single-account deploy (account 266735844563 — the member account where we
+# have AdministratorAccess, not the org management account 372303522230): the
+# trail is NOT an organization trail, so Terraform does NOT have to run in the
+# management account. This is the pragmatic path while the cross-account role
+# in the management account is not yet available.
+#
+# Migrating back to an org-wide trail is a documented, ~1-hour procedure — see
+# 2026-08-10_aws-migration-manual-steps.md → "Phase M — Migrate to org-wide
+# trail (Path A)" for the exact steps.
 
 resource "aws_cloudtrail" "main" {
   name                          = "${local.name_prefix}-trail"
@@ -15,7 +19,7 @@ resource "aws_cloudtrail" "main" {
   s3_key_prefix                 = "cloudtrail"
   include_global_service_events = true
   is_multi_region_trail         = true
-  is_organization_trail         = true
+  is_organization_trail         = false
   enable_logging                = true
   kms_key_id                    = aws_kms_key.foundation.arn
 
@@ -77,12 +81,11 @@ resource "aws_s3_bucket_public_access_block" "cloudtrail" {
 }
 
 # CloudTrail requires the bucket policy to grant it s3:GetBucketAcl +
-# s3:PutObject. For an organization trail the AWS-recommended shape scopes
-# delivery by the trail ARN (aws:SourceArn), the Org ID (aws:SourceOrgID), and
-# the management account (aws:SourceAccount), and the PutObject resource uses
-# the org-id prefix so member-account logs land under
-# .../AWSLogs/<org-id>/* (not a single account). Verified against the
-# CloudTrail organization-trail docs.
+# s3:PutObject. For a single-account (non-org) trail, delivery is scoped by
+# the trail ARN (aws:SourceArn) and the owning account (aws:SourceAccount),
+# and the PutObject resource uses the account-id prefix so logs land under
+# .../AWSLogs/<account-id>/*. Verified against the CloudTrail single-account
+# trail docs.
 resource "aws_s3_bucket_policy" "cloudtrail" {
   bucket = aws_s3_bucket.cloudtrail.id
 
@@ -98,8 +101,7 @@ resource "aws_s3_bucket_policy" "cloudtrail" {
         Condition = {
           StringEquals = {
             "aws:SourceArn"     = local.cloudtrail_arn
-            "aws:SourceAccount" = var.organization_management_account_id
-            "aws:SourceOrgID"   = var.organization_id
+            "aws:SourceAccount" = data.aws_caller_identity.current.account_id
           }
         }
       },
@@ -108,13 +110,12 @@ resource "aws_s3_bucket_policy" "cloudtrail" {
         Effect    = "Allow"
         Principal = { Service = "cloudtrail.amazonaws.com" }
         Action    = "s3:PutObject"
-        Resource  = "${aws_s3_bucket.cloudtrail.arn}/cloudtrail/AWSLogs/${var.organization_id}/*"
+        Resource  = "${aws_s3_bucket.cloudtrail.arn}/cloudtrail/AWSLogs/${data.aws_caller_identity.current.account_id}/*"
         Condition = {
           StringEquals = {
             "s3:x-amz-acl"      = "bucket-owner-full-control"
             "aws:SourceArn"     = local.cloudtrail_arn
-            "aws:SourceAccount" = var.organization_management_account_id
-            "aws:SourceOrgID"   = var.organization_id
+            "aws:SourceAccount" = data.aws_caller_identity.current.account_id
           }
         }
       },

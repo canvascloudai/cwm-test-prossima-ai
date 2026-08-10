@@ -71,28 +71,32 @@ variable "cloudtrail_s3_retention_days" {
 
 variable "organization_id" {
   type        = string
+  default     = null
   description = <<EOF
-AWS Organizations organization ID (e.g. o-xxxxxxxxxx). Required because the
-CloudTrail is an organization trail: the bucket policy scopes PutObject by the
-org-id prefix (.../AWSLogs/<org-id>/*) and by aws:SourceOrgID. Find it with
+AWS Organizations organization ID (e.g. o-xxxxxxxxxx). REQUIRED only when the
+CloudTrail is an organization trail (Path A — org-wide deploy). Unused in the
+single-account deploy (Path B — the default on this branch). Find it with
 `aws organizations describe-organization --query Organization.Id`.
 EOF
   validation {
-    condition     = can(regex("^o-[a-z0-9]{4,32}$", var.organization_id))
-    error_message = "organization_id must look like 'o-xxxxxxxxxx' (the AWS Organizations org ID)."
+    # null (Path B, unused) OR a valid o-xxx id (Path A).
+    condition     = var.organization_id == null || can(regex("^o-[a-z0-9]{4,32}$", var.organization_id))
+    error_message = "organization_id must look like 'o-xxxxxxxxxx' (the AWS Organizations org ID), or be null for the single-account deploy."
   }
 }
 
 variable "organization_management_account_id" {
   type        = string
+  default     = null
   description = <<EOF
 12-digit ID of the AWS Organizations management (or CloudTrail delegated-admin)
-account that owns the organization trail. The bucket policy scopes delivery by
-aws:SourceAccount = this ID. Terraform must run in this account.
+account that owns the organization trail. REQUIRED only for Path A (org-wide
+deploy) — Terraform must run in that account. Unused in Path B (single-account
+deploy, the default on this branch).
 EOF
   validation {
-    condition     = can(regex("^[0-9]{12}$", var.organization_management_account_id))
-    error_message = "organization_management_account_id must be a 12-digit AWS account ID."
+    condition     = var.organization_management_account_id == null || can(regex("^[0-9]{12}$", var.organization_management_account_id))
+    error_message = "organization_management_account_id must be a 12-digit AWS account ID, or null for the single-account deploy."
   }
 }
 
