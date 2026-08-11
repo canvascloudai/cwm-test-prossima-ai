@@ -114,17 +114,38 @@ Split into 4 mini-tickets (one per site) so they can run in parallel and fail in
 **Scope:** `aws_elasticache_replication_group` for cache + queues. Wire `REDIS_URI`/`REDIS_CACHE_URI`.
 - **DoD:** app pings both; `redis-cli` from a private-subnet ECS task connects.
 
-## TICKET-C3 · OpenSearch Service domain  [SEQ: B1]  [P]  ⚠ UNVERIFIED
-**Scope:** first verify the exact ES version/features the app uses (grep `front/` for ES API surface), then create `aws_opensearch_domain` matching. Wire `ELASTICSEARCH_URL`/`USERNAME`/`PASSWORD`.
-- **DoD:** version parity verified; app indexing works against the new domain.
+## TICKET-C3 · OpenSearch Service domain  [SEQ: B1]  [P]  ✓ DE-RISKED (2026-08-10)
+> **De-risked 2026-08-10 (code investigation):** the app's ES client is
+> `^8.15.0`, but the **entire API surface in use is 7.x-compatible** — no
+> kNN/dense_vector, no runtime fields, no 8.x-only DSL. The only non-default
+> dependency, the **`analysis-icu`** plugin (used by `user_search`), is
+> **bundled** on OpenSearch Service 2.x. **No code change needed.**
+**Scope:** create `aws_opensearch_domain`, engine **OpenSearch 2.13+**, in the B1
+private subnets; reuse the foundation KMS key; master-user auth. Wire
+`ELASTICSEARCH_URL`/`USERNAME`/`PASSWORD` to the domain's master-user creds.
+- **Operator step (after apply):** create the 3 live indices via
+  `scripts/create_elasticsearch_index.ts` — `agent_message_analytics`,
+  `user_search`, `agent_document_outputs`.
+- **DoD:** engine = OpenSearch 2.13+; `analysis-icu` present; app indexing works against the new domain.
 
 ## TICKET-C4 · Qdrant on EC2 (primary + secondary)  [SEQ: B1]  [P]
 **Scope:** 2 × `aws_instance` + EBS + `aws_backup_plan`. Ports 6333/6334. Snapshot schedule.
 - **DoD:** both nodes reachable; collection migration from docker qdrant succeeds; snapshots scheduled.
 
-## TICKET-C5 · Temporal self-hosted on ECS (CODE + IaC)  [SEQ: C1, C3]  ⚠ needs code change
-**Scope:** ECS deployment of `temporalio/auto-setup` + its own RDS + OpenSearch. **Code change (plan missed):** add `TEMPORAL_ADDRESS` env override to `front/lib/temporal.ts:79` and `connectors/src/lib/temporal.ts:74` so the address isn't derived from the `.tmprl.cloud` namespace suffix. Post-boot, register search attributes: `temporal operator search-attribute create --name connectorId --type Int --name conversationId --type Text --name workspaceId --type Text`.
-- **DoD:** workers connect; workflows execute; `temporal operator search-attribute list` shows all 3.
+## TICKET-C5 · Temporal self-hosted on ECS (CODE + IaC)  [SEQ: C1, C3]
+**Code half — ✅ DONE (PR #42, branch `ws-2/c5-temporal-address-override`):**
+`TEMPORAL_ADDRESS` env override added to `front/lib/temporal.ts` and
+`connectors/src/lib/temporal.ts`. Unset → existing
+`${TEMPORAL_NAMESPACE}.tmprl.cloud:7233` derivation (Temporal Cloud keeps
+working); set → self-hosted endpoint. `tsgo --noEmit` clean; no missed call sites
+(the only `tmprl.cloud` references in the repo are these two).
+**IaC half — ❌ NOT started (blocked on C1 + C3):** ECS deployment of
+`temporalio/auto-setup` + its own RDS (reuse the C1 pattern, *separate* DB from
+the app RDS) + its own OpenSearch (reuse the C3 domain, or a dedicated one).
+- **Post-boot (operator):** register the 3 search attributes —
+  `temporal operator search-attribute create --name connectorId --type Int --name conversationId --type Text --name workspaceId --type Text` —
+  then set `TEMPORAL_ADDRESS` to the self-hosted endpoint (private DNS from D5).
+- **DoD (3 of 3 to close #11):** `tsgo` clean (✅); workers connect & workflows execute (needs IaC); `temporal operator search-attribute list` shows all 3 (needs server up).
 
 ## TICKET-C6 · 9 S3 buckets (versioned, SSE-KMS, TLS-only)  [SEQ: B1]  [P]
 **Scope:** `aws_s3_bucket` × 9 + versioning + public-access-block + TLS-only bucket policy. Buckets: data-sources, upsert-queue, webhook-requests, llm-traces, poke-user-config, tables, private-uploads, public-uploads, egress-policy. IAM policy granting front task role access scoped to the 9.
