@@ -1,6 +1,7 @@
 # Production Deployment — Subagent Tickets
 
 > **Source of truth:** `Production Grade/2026-08-06_V2b-aws-deployment-plan-grilled.md`.
+> **Phase C authority (newer):** `Production Grade/2026-08-10_Phase-C-Status-and-Remaining-Work.md` — read it before working any C ticket; it pins current state, the apply-gating prerequisites (P-1 B2 verdict, P-2 tfstate), the wave ordering, and the Phase-D readiness checklist. Where the two differ on Phase C, the status doc wins.
 > Each ticket is scoped for a single subagent: self-contained inputs, files to touch, definition-of-done, and dependencies.
 > **Legend:** `[P]` = parallelizable (no blocking dep); `[SEQ]` = must wait on listed deps; `[CODE]` = in-repo code; `[IaC]` = Terraform / AWS; `[OPS]` = operator-run commands.
 
@@ -93,7 +94,32 @@ Split into 4 mini-tickets (one per site) so they can run in parallel and fail in
 
 # Phase C — Managed Stateful Infra (WS-2)  · blast radius HIGH
 
-> Each ticket is `[OPS]` + `[IaC]`. Data-loss risk — never `terraform destroy` on imported RDS.
+> Each ticket is `[OPS]` + `[IaC]`. **Read
+> `2026-08-10_Phase-C-Status-and-Remaining-Work.md` first** — it is the per-ticket
+> authority (current state, prerequisites, waves, Phase-D readiness). The notes
+> here are kept in sync with it; where they differ, the status doc wins.
+>
+> **C1 is greenfield (decided 2026-08-10), NOT an import.** The "blast radius
+> HIGH / never `terraform destroy`" warning does **not** apply to C1 — the new
+> RDS carries no live data and is safe to destroy pre-traffic. (It still applies
+> in spirit to any resource you later `import`.)
+>
+> **Two things gate every `terraform apply` (authoring `.tf` needs neither):**
+> - **P-1 — B2 Bedrock-availability verdict (issue #3, OPEN):** operator runs
+>   `scripts/bedrock/check-bedrock-availability.sh` with real AWS creds → pastes
+>   `VERDICT: PASS|FAIL` into #3 → close or reopen the region decision. **This is
+>   the only real apply gate.**
+> - **P-2 — tfstate backend:** effectively done (S3 bucket + DynamoDB lock
+>   bootstrapped; Phase B already applied).
+>
+> **Ordering:** C1/C2/C3/C4/C6 depend only on B1 (✅ merged). **C5 IaC depends on
+> C1 + C3** (it gets its own RDS + OpenSearch). Author all off `feat`.
+>
+> **IAM/SG-convergence rule:** C6 creates the S3 access policy and C1/C4 SGs are
+> scoped to "the ECS task SG" — both land in **D2**. Author these references
+> **by name/variable now** (e.g. `var.vpc_cidr` for SG ingress, a broad S3
+> policy); they resolve at apply once D2 exists, then tighten. Expected — not a
+> defect.
 
 ## TICKET-C1 · Create production RDS in the foundation VPC (greenfield) + Multi-AZ + replica + PITR  [SEQ: B1]
 > **Corrected 2026-08-10:** `reminder-agent-prod` (the current ap-southeast-2
@@ -129,8 +155,20 @@ private subnets; reuse the foundation KMS key; master-user auth. Wire
 - **DoD:** engine = OpenSearch 2.13+; `analysis-icu` present; app indexing works against the new domain.
 
 ## TICKET-C4 · Qdrant on EC2 (primary + secondary)  [SEQ: B1]  [P]
-**Scope:** 2 × `aws_instance` + EBS + `aws_backup_plan`. Ports 6333/6334. Snapshot schedule.
-- **DoD:** both nodes reachable; collection migration from docker qdrant succeeds; snapshots scheduled.
+> **Topology note (verified 2026-08-10):** the "secondary" is a **Qdrant-native
+> cluster peer**, NOT an app-level read-replica. The app talks to **one**
+> endpoint — `QDRANT_CLUSTER_0_URL`, gRPC **6334**, in `core/` (Rust).
+> `create_collection.rs` already sets `replication_factor=2`, so the second node
+> is a replication peer. **No app-side fanout to wire.**
+**Scope:** 2 × `aws_instance` in B1 private subnets replicating the
+`docker-compose.yml:12-44` topology: image `qdrant/qdrant:v1.18.3`, ports
+**6333 (REST) / 6334 (gRPC) / 6335 (gossip)**; secondary joins the primary via
+`--bootstrap`; EBS for `/qdrant/storage`; `aws_backup_plan` for snapshots; SG
+scoped to the ECS task SG (D2; `var.vpc_cidr` until then). Point
+`QDRANT_CLUSTER_0_URL` at the primary's 6334.
+- **Operator step:** migrate collections from the docker Qdrant (snapshot/restore
+  or re-embed). Vectors are 1536-dim Cosine, int8-quantized, on-disk.
+- **DoD:** both nodes reachable + cluster healthy; collection migration succeeds; snapshots scheduled.
 
 ## TICKET-C5 · Temporal self-hosted on ECS (CODE + IaC)  [SEQ: C1, C3]
 **Code half — ✅ DONE (PR #42, branch `ws-2/c5-temporal-address-override`):**
@@ -148,8 +186,23 @@ the app RDS) + its own OpenSearch (reuse the C3 domain, or a dedicated one).
 - **DoD (3 of 3 to close #11):** `tsgo` clean (✅); workers connect & workflows execute (needs IaC); `temporal operator search-attribute list` shows all 3 (needs server up).
 
 ## TICKET-C6 · 9 S3 buckets (versioned, SSE-KMS, TLS-only)  [SEQ: B1]  [P]
-**Scope:** `aws_s3_bucket` × 9 + versioning + public-access-block + TLS-only bucket policy. Buckets: data-sources, upsert-queue, webhook-requests, llm-traces, poke-user-config, tables, private-uploads, public-uploads, egress-policy. IAM policy granting front task role access scoped to the 9.
-- **DoD:** `aws s3api` confirms versioning + policy; app writes/reads with `STORAGE_BACKEND=s3`.
+**Scope:** `aws_s3_bucket` × 9 + versioning + public-access-block + SSE-KMS
+(reuse the foundation CMK) + TLS-only (`aws:SecureTransport`) bucket policy. The
+9, by the env var that consumes them:
+- **8 consumed by `front/lib/file_storage/config.ts`:** `DUST_UPLOAD_BUCKET`
+  (public), `DUST_PRIVATE_UPLOADS_BUCKET`, `DUST_UPSERT_QUEUE_BUCKET`,
+  `DUST_DATA_SOURCES_BUCKET`, `DUST_WEBHOOK_REQUESTS_BUCKET`,
+  `DUST_LLM_TRACES_BUCKET`, `DUST_POKE_USER_CONFIG_BUCKET`, `DUST_TABLES_BUCKET`.
+- **1 consumed by egress-proxy (Rust):** `EGRESS_PROXY_POLICY_BUCKET` — **not
+  exercised until E6**, but create now for parity.
+**IAM:** policy granting the front task role access scoped to the 9. **Create the
+policy now; the task role itself lands in D2 — attach then** (IAM/SG-convergence
+rule, see Phase C header).
+- **Operator step (after apply):** set the 8 `DUST_*_BUCKET` env vars + flip
+  `STORAGE_BACKEND=s3`; smoke the 8 via `lib/file_storage/backend.test.ts` with
+  `DUST_TEST_STORAGE_BACKEND=s3` + bucket creds before flipping in any env. S3
+  buckets MUST be versioned for `getSortedFileVersions` parity.
+- **DoD:** versioning + public-access-block + TLS-only policy confirmed (`aws s3api`); app writes/reads with `STORAGE_BACKEND=s3`.
 
 ---
 
@@ -251,13 +304,22 @@ the app RDS) + its own OpenSearch (reuse the C3 domain, or a dedicated one).
 
 # Suggested subagent assignment order
 
-**Wave 1 (now, all parallel, no deps):** A1, A6, A5, B1, B5, A9, D3, D6, F4, F6.
-**Wave 2 (after A1):** A2, A4.
-**Wave 3 (after A2/A4/A6):** A3, then A7a–d (parallel), then A8. **← Phase A gate.**
-**Wave 4 (after B1):** B2 (premise gate), B3, C1–C6 (parallel), D1.
+> **Status (2026-08-10):** Phase A ✅ done. Phase B ✅ merged (#36–#40; issues
+> #2–#5 still OPEN — auto-close didn't fire, close manually). Open PRs: #41 (Phase
+> B work-history), #42 (C5 code, clean), #43 (this doc). Phase C infra: 0 of 6
+> IaC authored. See `2026-08-10_Phase-C-Status-and-Remaining-Work.md` §4.
+
+**Wave 1 (now, all parallel, no deps):** A1, A6, A5, B1, B5, A9, D3, D6, F4, F6. *(Phase A + B items DONE.)*
+**Wave 2 (after A1):** A2, A4. *(DONE.)*
+**Wave 3 (after A2/A4/A6):** A3, then A7a–d (parallel), then A8. **← Phase A gate.** *(DONE.)*
+**Wave 4 — Phase C (see status doc §4 for detail):**
+- **Wave 0 (prereqs, gate all `apply`):** operator runs the **B2** verdict (#3) + reviews/rebases open PRs (#41↔#43 conflict on shared docs; #43 is the superset). No auto-merge.
+- **Wave 1 (author, no spend, parallel, off `feat`):** C1, C2, C3, C4, C6 — consume B1 outputs; author IAM/SG by name (resolve in D2).
+- **Wave 2 (apply, after B2 = PASS):** `terraform apply` C1 → (C2, C3, C4, C6 parallel) → **C5 IaC last** (needs C1 + C3 outputs).
+- **Wave 3 (operator, per apply):** `.env`/Secrets swaps + fresh migrations + per-ticket smoke.
 **Wave 5 (after Phase A + B4 + C*):** D2, then D4, D5, D7, B4, F1, F2, F3.
 **Wave 6 (after WS-3 done):** E0 (premise gate) → E1 → E2 → E3 → E4 → E5; E6 parallel with E2.
 **Wave 7:** F5 (cutover) — last.
 
-**Critical path:** A1 → A2 → A3 → A8 → E0 → E1 → E2 → E4 → E5 → F5.
+**Critical path:** A1 → A2 → A3 → A8 → E0 → E1 → E2 → E4 → E5 → F5. **For Phase C specifically:** P-1 (B2 verdict) → C1 → C5 (the long pole).
 **Two premise gates that can change everything:** B2 (Bedrock availability) and E0 (Mountpoint + betaPause). Run both early.
