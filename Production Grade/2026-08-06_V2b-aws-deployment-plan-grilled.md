@@ -8,7 +8,7 @@
 > - Storage abstraction: **shallow now** (interface + bucket-level methods + 4 bypass-site fixes + S3 backend), **deep neutral-StorageFile refactor deferred** to a follow-up.
 > - Plan scope: **full path** WS-3 → WS-7.
 >
-> **Phase A (WS-3) — STATUS: IMPLEMENTED (2026-08-06).** Storage abstraction landed in `front/`: `StorageBackend` interface + `GCSFileHandle`/`S3FileHandle` polymorphic handles + `S3StorageBackend` + neutral error model. `tsgo --noEmit` clean across front / front-api / connectors. All 4 bypass sites free of runtime `@google-cloud/storage` imports. S3 live round-trip deferred to operator (contract test in `front/lib/file_storage/backend.test.ts` — run with `DUST_TEST_STORAGE_BACKEND=s3` + a real bucket).
+> **Phase A (WS-3) — STATUS: IMPLEMENTED (2026-08-06).** Storage abstraction landed in `front/`: `StorageBackend` interface + `GCSFileHandle`/`S3FileHandle` polymorphic handles + `S3StorageBackend` + neutral error model. `tsgo --noEmit` clean across front / front-api / connectors. All 4 bypass sites free of runtime `@google-cloud/storage` imports. S3 live round-trip deferred to operator (contract test in `front/lib/file_storage/backend.test.ts` — run with `DUST_TEST_STORAGE_BACKEND=s3` + a real bucket). **Scope note:** this ports `front/` only — `connectors/` still has 4 runtime `@google-cloud/storage` sites (webhook router, Notion, Microsoft, GitHub code storage); those are ported by ticket **D0** (blocking D2/F5).
 >
 > **Honest timeline:** 6–10 weeks, one engineer. WS-3 first because it's the only dual-cloud-safe work and the prerequisite for WS-5.
 >
@@ -140,13 +140,15 @@ Add `init_db` to `dockerfiles/core.Dockerfile`; `psql` on PATH in the **front + 
   - **GOTCHA (plan missed):** `front/lib/temporal.ts:79` + `connectors/src/lib/temporal.ts:74` hardcode `${TEMPORAL_NAMESPACE}.tmprl.cloud:7233`. Self-hosting needs a code change — add `TEMPORAL_ADDRESS` env override.
   - Re-run search-attribute registration post-boot: `temporal operator search-attribute create --name connectorId --type Int --name conversationId --type Text --name workspaceId --type Text`.
 - **9 S3 buckets** (versioned, SSE-KMS, public-access-block, TLS-only policy): data-sources, upsert-queue, webhook-requests, llm-traces, poke-user-config, tables, private-uploads, public-uploads, egress-policy.
+- **Public S3 file delivery (C7):** with every bucket private (public-access-block), public files need a CloudFront distribution + **Origin Access Control** on the private `public-uploads` origin, a scoped bucket policy, DNS+TLS, and `S3_PUBLIC_BASE_URL` in the front-api task — without it `S3FileHandle.publicUrl()` throws.
 
 ---
 
 ## Phase D — Stateless Services on ECS (WS-4) · ~4 days · chat goes live
 
+- **Connectors storage port (D0, blocking D2/F5):** port the 4 runtime `@google-cloud/storage` sites in `connectors/` to the neutral backend — Phase A only did `front/`.
 - ALB (public, ACM cert) + target groups + 443 TLS. WAF in WS-6.
-- ECS Fargate cluster, 6 task definitions (front-api, front-workers, core-api, oauth, connectors, litellm) in private subnets.
+- ECS Fargate cluster, 6 task definitions (front-api, front-workers, core-api, oauth, connectors, litellm) in private subnets. (egress-proxy is **not** an ECS task — it runs on EC2/ASG via **E7** for dedicated, whitelisted static egress IPs.)
 - **Health probes (audit-corrected):** front-api uses `/api/healthz/ready` + `/startup` (real checks). Others have only trivial `GET /` → use as **liveness**; add substantive readiness if you want honest gating (core-api `core/bin/core_api.rs:329`, oauth `core/src/oauth/app.rs:652`, connectors `connectors/src/api_server.ts:56`, egress-proxy `egress-proxy/src/health.rs:38`).
 - Secrets Manager → task `secrets`. ~100 distinct env keys; ~5 secrets × ~20 keys.
 - **Migration pre-deploy gate:** front/connectors `node dist/migrate.js --command pre-deploy --execute`. **`init_db` GOTCHA:** `core/bin/init_db.rs:12` silently no-ops if `CORE_DATABASE_URI` missing — assert non-empty.
@@ -167,6 +169,7 @@ Decision point: **Mountpoint-for-S3 vs goofys** (recommend Mountpoint). **UNVERI
 - **E4 Bedrock image rebuild** (separate repo): `gcsfuse` → Mountpoint; bake `dust-s3-*`; push to ECR. The template is at `front/lib/api/sandbox/providers/e2b_template.ts` (not `image/…`); only `fromGCPRegistry` exists today, so add an AWS/ECR registry factory and reference it from the template.
 - **E5 Pod-state durability (deepest):** litestream → native S3 replica (`litestream.yml`); restore via **native Litestream S3** through absolute `/opt/bin/litestream` called only via `execRoot` + `rootCommand.exec(...)` (temp-file/atomic-move/integrity flow preserved) — **not** a bare `aws s3 cp` (PATH-resolved root exec is disallowed and unnecessary). `deletePodStatePrefix` (`db.ts:708`) is **not** rewritten — it already calls the provider-neutral `deleteByPrefix()`, which selects S3 at `STORAGE_BACKEND=s3`. Test cold-start restore exhaustively.
 - **E6 Egress-proxy:** `egress-proxy/src/gcs.rs` → `s3.rs` (`aws-sdk-s3`); `gcp_auth` → AWS default creds. GCP IPs `104.199.4.80`/`104.154.146.142` at `front/lib/api/sandbox/image/types.ts:126-127` → AWS egress + new IPs; update `PROXY_ONLY_NETWORK_POLICY` + `regions/config.ts`.
+- **E7 Egress-proxy runtime deployment:** E6 only ports the policy store; the proxy still needs deploying. Decision: **EC2/ASG + Elastic IPs** for dedicated, stable, customer-whitelisted egress IPs per region (parity with today's `eu/us.sandbox-egress.dust.tt` model); DNS, SG, `/healthz` health check, scaling/rollout, owner. Blocks F5.
 
 ---
 

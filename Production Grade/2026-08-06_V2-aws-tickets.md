@@ -81,6 +81,7 @@ Split into 4 mini-tickets (one per site) so they can run in parallel and fail in
 
 ## TICKET-B3 · ECR repos + lifecycle + OIDC GHA role  [IaC] [SEQ: B1]  [P]
 **Scope:** 7 ECR repos (`dust/front-api`, `dust/front-workers`, `dust/core`, `dust/connectors`, `dust/oauth`, `dust/egress-proxy`, `dust/litellm`); lifecycle (keep last N, expire untagged); GitHub OIDC provider + one IAM role per workflow (no long-lived keys).
+- **Decision — 7 images (not 6):** `dust/litellm` is a **mirror** of an approved, **digest-pinned** upstream LiteLLM image (LiteLLM is third-party, not built from our source). The mirror gets the same scanning + immutable-tag rules as the other repos; do **not** deploy LiteLLM from GHCR at runtime. (Alternative rejected: 6 artifacts + pinned GHCR runtime pull — adds a runtime external-registry dependency and an inconsistency with the 7 repos.)
 - **DoD (static — DONE):** `terraform validate` clean. (Schema-level only — does **not** prove the lifecycle policy, OIDC trust, or IAM are correct.)
 - **DoD (live — PENDING, addresses PR #38 review):**
   - **Lifecycle policy:** `tagStatus = any` combined with `tagPrefixList` is rejected by ECR — fix the rule shape; preview with `aws ecr get-lifecycle-policy-preview`, then `put-lifecycle-policy`, and confirm untagged/old images expire.
@@ -91,6 +92,7 @@ Split into 4 mini-tickets (one per site) so they can run in parallel and fail in
 
 ## TICKET-B4 · `build-aws.yml` GHA workflow (Depot → ECR)  [CODE] [SEQ: B3]
 **Scope:** new `.github/workflows/build-aws.yml` mirroring `.github/actions/build-image/action.yml` but with `aws-actions/configure-aws-credentials` + ECR login instead of WIF/gcloud. **Replicate the front dual-target pattern** (`action.yml:187-240`: workers + front-api from one Dockerfile, two tags). One workflow per service (dispatch `component`).
+- **LiteLLM matrix entry (decision above):** the `litellm` component does **not** build from source — it mirrors the pinned upstream digest into `dust/litellm` (a `docker pull` + `docker push` / `ecr put-image` step), so the "all 7 images" DoD produces 7 real ECR artifacts and the `litellm` `latest` step is not a no-op.
 - **Action pins (correct for the declared versions):** `aws-actions/configure-aws-credentials@b47578312673ae6fa5b5096b330d9fbac3d116df` and `aws-actions/amazon-ecr-login@261fc3d4806db1fa66a15cc11113c456db8870a7` (the pins in PR #39 do not exist).
 - **Required build inputs (must be explicit, not optional):** `front/custom-models.json`, Datadog, and Virtuoso inputs; a missing production build config must **fail**, not warn.
 - **Triggers + concurrency:** complete path filters; prevent a manual dispatch and a main push of the same component from racing (concurrency group on `component`).
@@ -138,9 +140,23 @@ Split into 4 mini-tickets (one per site) so they can run in parallel and fail in
 **Scope:** `aws_s3_bucket` × 9 + versioning + public-access-block + TLS-only bucket policy. Buckets: data-sources, upsert-queue, webhook-requests, llm-traces, poke-user-config, tables, private-uploads, public-uploads, egress-policy. IAM policy granting front task role access scoped to the 9.
 - **DoD:** `aws s3api` confirms versioning + policy; app writes/reads with `STORAGE_BACKEND=s3`.
 
+## TICKET-C7 · Public S3 file delivery — CloudFront + OAC  [IaC] [SEQ: C6]  [P]
+> **Why:** Phase A's `S3FileHandle.publicUrl()` throws unless `S3_PUBLIC_BASE_URL` is set, and C6 puts **public-access-block** on every bucket — so public files (branding, public uploads) have no delivery path until this lands. Blocking for the D milestone (chat/branding).
+**Scope:** CloudFront distribution + custom domain; **Origin Access Control** on the private `public-uploads` S3 origin; a scoped bucket policy granting `s3:GetObject` to the OAC only; DNS + ACM TLS for the custom domain; `S3_PUBLIC_BASE_URL` populated in the front-api ECS task defs. (Alternative: signed application endpoint — rejected for hot-path public reads.)
+- **DoD:** a real public file URL returns 200 via CloudFront from the **private** bucket; the bucket stays non-public (`get-public-access-block` = block-all); `S3_PUBLIC_BASE_URL` resolves inside the task; a direct S3 public URL 403s.
+
 ---
 
 # Phase D — Stateless Services on ECS (WS-4)  · chat goes live
+
+## TICKET-D0 · Connectors runtime storage: GCS → neutral backend  [CODE] [SEQ: Phase A]  ⚠ blocks D2, F5
+> **Why:** Phase A (WS-3) only ported `front/` to the neutral `StorageBackend`. The `connectors/` runtime still imports `@google-cloud/storage` directly in **4 places**, so an AWS-only deployment would either keep GCP credentials/buckets alive or lose webhook / Notion / Microsoft / GitHub functionality. The Phase A "runtime GCS gone" claim is scoped to `front/` only.
+**Scope:** port these 4 runtime sites to the neutral backend + scoped IAM, with connector integration tests:
+- `connectors/src/lib/webhook_router_config.ts:4` (instantiation :55)
+- `connectors/src/connectors/notion/temporal/activities.ts:88` (:3672)
+- `connectors/src/connectors/microsoft/temporal/activities.ts:86` (:107)
+- `connectors/src/connectors/github/lib/code/gcs_repository.ts:11` (:77)
+- **DoD:** no runtime `@google-cloud/storage` import remains in `connectors/src/` (type-only imports allowed); `tsgo` clean; each affected connector writes/reads through `STORAGE_BACKEND=s3` in an integration test.
 
 ## TICKET-D1 · ALB + ACM cert + target groups + TLS listener  [SEQ: B1]
 **Scope:** public ALB, ACM cert, target groups per service, 443 TLS listener. (WAF is in **F1**, not here.)
@@ -211,6 +227,11 @@ Split into 4 mini-tickets (one per site) so they can run in parallel and fail in
 **Scope:** port `egress-proxy/src/gcs.rs` → `s3.rs` (`aws-sdk-s3`); `gcp_auth` crate → AWS default creds chain. Regional egress hostnames `eu/us.sandbox-egress.dust.tt` with hardcoded GCP IPs (`front/lib/api/sandbox/image/types.ts:126-127`) → AWS-hosted egress + new IPs. Update `PROXY_ONLY_NETWORK_POLICY` allowlist + `front/lib/api/regions/config.ts`.
 - **DoD:** `cargo check` + `tsgo` clean; sandbox egress respects allow/deny policy from S3.
 
+## TICKET-E7 · Egress-proxy runtime deployment (EC2/ASG + Elastic IPs)  [IaC+OPS] [SEQ: E6]  ⚠ blocks F5
+> **Why:** B3/B4 build the egress-proxy image and E6 ports its policy store to S3, but nothing **deploys** it — D2's six task definitions exclude it, and the current design relies on two customer-whitelisted static egress IPs per region (`eu/us.sandbox-egress.dust.tt`). Decision: run it on **EC2/ASG with Elastic IPs** for dedicated, stable, whitelisted egress IPs (parity with today's model). (Alternatives rejected: ECS+Fargate behind NAT Gateway — shared, non-dedicated IPs; externally managed — leaves an orphaned image in B3/B4.)
+**Scope:** ASG of egress-proxy instances with an **Elastic IP per instance/region** for stable whitelisted egress; DNS for `eu/us.sandbox-egress.dust.tt` → the EIPs; security group (inbound from the VPC only, outbound per policy); health check on **`/healthz`** (not `GET /`); scaling + rollout policy; owner + runbook. D2's networking must allow sandbox → egress-proxy.
+- **DoD:** sandbox egress traverses the proxy and exits via the documented static EIP(s); `/healthz` drives the ASG health check; a policy update is picked up without dropping connections; smoke test confirms egress allow/deny is enforced and the source IP matches the whitelisted EIP.
+
 ---
 
 # Phase F — Hardening + Cutover (WS-6, WS-7)
@@ -252,9 +273,9 @@ Split into 4 mini-tickets (one per site) so they can run in parallel and fail in
 **Wave 1 (now, all parallel, no deps):** A1, A6, A5, B1, B5, A9, D3, D6, F4, F6.
 **Wave 2 (after A1):** A2, A4.
 **Wave 3 (after A2/A4/A6):** A3, then A7a–d (parallel), then A8. **← Phase A gate.**
-**Wave 4 (after B1):** **B2 premise gate FIRST** (it blocks Phase C/D on FAIL — do not start C/D until B2 verdicts), then B3, then C1–C6 (parallel), then D1.
-**Wave 5 (after B3 + C*):** **B4 (build → ECR) before D2** (D2's task defs need the images), then D2, then D4/D5/D7, then F1/F2/F3.
-**Wave 6 (after WS-3 done):** E0 (premise gate) → E1 → E2 → E3 → E4 → E5; E6 parallel with E2.
+**Wave 4 (after B1):** **B2 premise gate FIRST** (it blocks Phase C/D on FAIL — do not start C/D until B2 verdicts), then B3, then C1–C6 (parallel), then D1. **D0** (connectors storage port — needs Phase A, not B1) runs in parallel once Phase A is done.
+**Wave 5 (after B3 + C*):** **B4 (build → ECR) before D2** (D2's task defs need the images), then D2, then D4/D5/D7, then F1/F2/F3. **C7** (public-S3 CloudFront; after C6) blocks the D milestone.
+**Wave 6 (after WS-3 done):** E0 (premise gate) → E1 → E2 → E3 → E4 → E5; E6 parallel with E2. **E7** (egress-proxy deployment; after E6) blocks F5.
 **Wave 7:** F5 (cutover) — last.
 
 **Critical path (cutover):** B2 → C1 → C5 → D2 → D4 → (D milestone: chat live) → E0 → E1 → E4 → E5 → F5. Phase A (A1 → A2 → A3 → A8) is the WS-3 prerequisite that gates the E-chain.

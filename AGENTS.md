@@ -75,6 +75,14 @@ platform runs against GCS (default) or S3 by setting `STORAGE_BACKEND=gcs|s3`.
 This is the dual-cloud-safe foundation for the AWS cutover (WS-3) and the
 prerequisite for the sandbox-to-S3 work (WS-5).
 
+> **Scope caveat (front/ only):** this abstraction covers the `front/` runtime.
+> The `connectors/` runtime still has **4 live `@google-cloud/storage` sites**
+> (`webhook_router_config.ts`, `notion/…/activities.ts`, `microsoft/…/activities.ts`,
+> `github/lib/code/gcs_repository.ts`) that are **not** yet ported; an AWS-only
+> deployment needs ticket **D0** (port connectors to the neutral backend) before
+> D2/F5. So "`STORAGE_BACKEND=s3` works" is true for `front/`, not yet for the
+> whole platform.
+
 **What was done (all in `front/` + `front-api/` + `tools/`):**
 
 - **Interface** — `lib/file_storage/backend.ts`: `StorageBackend`,
