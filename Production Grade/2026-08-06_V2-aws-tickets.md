@@ -173,15 +173,20 @@ Split into 4 mini-tickets (one per site) so they can run in parallel and fail in
 
 ## TICKET-E3 · In-sandbox broker scripts (`dust-s3-*`) + nftables  [CODE] [SEQ: E2]
 **Scope:** rewrite the 3 in-image scripts (`front/lib/api/sandbox/image/token/dust-gcs-*` → `dust-s3-*`) for Mountpoint's `credential_process` model (rotating STS session from an atomically-replaced file, written by `refreshCredential` via `sandbox.execRoot`). Keep the nftables UID-1003 firewall concept (new port/protocol).
-- **DoD:** scripts present; static review against the GCS originals for parity of isolation guarantees.
+- **Security model (CODING_RULES SEC3/SEC4 — root-exec controls, mandatory):**
+  - Helpers live at an absolute trusted path **`/opt/bin/dust-s3-*`**, owned `root:root`, mode `0755` (no group/other write). Every parent directory up to `/opt/bin` is `root:root` and not writable by the workload user.
+  - The credential file consumed by `credential_process` lives in a **root-only directory** (`0700 root:root`) and is replaced **atomically** (write temp + `rename`); the workload user cannot read or write it.
+  - The broker is invoked **only** through `sandbox.execRoot(..., rootCommand.exec("/opt/bin/dust-s3-<name>", args))` — never a bare/PATH-resolved command.
+- **DoD:** scripts present at `/opt/bin/dust-s3-*` with the ownership/mode above; ownership & mode asserted after image build **and** after sandbox wake; workload-user tamper tests proving that overwriting each helper, the credential file, and the trusted parent directory **fails**; static review against the GCS originals for parity of isolation guarantees.
 
 ## TICKET-E4 · Rebuild `dust-sbx-bedrock` image (Mountpoint + ECR)  [OPS] [SEQ: E3]
 **Scope:** in the separate sandbox-image repo: replace `gcsfuse` apt with Mountpoint-for-S3; bake `dust-s3-*` scripts; push to ECR. Update `front/lib/api/sandbox/image/e2b_template.ts:34,46` from `fromGCPRegistry` → E2B's ECR factory. New E2B template version.
 - **DoD:** sandbox cold-start works; wake (post-`betaPause`) mount survives; `refreshCredential` re-mints; subsequent read works.
 
 ## TICKET-E5 · Pod-state durability → litestream native S3  [CODE] [SEQ: E4]  ⚠ deepest coupling
-**Scope:** switch litestream to native S3 replica (`front/lib/api/sandbox/image/litestream/litestream.yml`). Update `db.ts` restore to read via S3 SDK / `aws s3 cp` (not through FUSE). `deletePodStatePrefix` (`db.ts:708`) → S3 `DeleteObjects` by prefix.
-- **DoD:** create a pod session, force cold restart, SQLite restored from S3. Test exhaustively — this is load-bearing for pod sessions.
+**Scope:** switch litestream to a native S3 replica (`front/lib/api/sandbox/image/litestream/litestream.yml` — point the replica at `s3://...`). Restore pod state via **native Litestream S3 restore**, invoked through the existing privileged path: absolute `/opt/bin/litestream` called only via `sandbox.execRoot(..., rootCommand.exec("/opt/bin/litestream", ["restore", "-o", tmpFile, "s3://..."]))`, preserving the current temporary-file → atomic-move → error/integrity-check flow in `db.ts`. Do **not** shell out to a bare `aws s3 cp` — runtime sandbox root commands must not resolve executables through `PATH`, and the rewrite is unnecessary (the current code already invokes absolute `/opt/bin/litestream` via `rootCommand`; Litestream accepts `s3://` replica URLs directly).
+- **`deletePodStatePrefix` is NOT rewritten.** `db.ts:708` already calls the provider-neutral `deleteByPrefix()`, which selects S3 automatically when `STORAGE_BACKEND=s3`; the proposed `→ S3 DeleteObjects` rewrite is dropped.
+- **DoD:** create a pod session, force cold restart, SQLite restored from S3 via `/opt/bin/litestream`; the temp-file/atomic-move/integrity path is unchanged and verified; `deletePodStatePrefix` still compiles and clears S3 keys through the neutral backend. Test exhaustively — this is load-bearing for pod sessions.
 
 ## TICKET-E6 · Egress-proxy policy store GCS → S3 + new egress IPs  [CODE+IaC] [SEQ: E2]  [P]
 **Scope:** port `egress-proxy/src/gcs.rs` → `s3.rs` (`aws-sdk-s3`); `gcp_auth` crate → AWS default creds chain. Regional egress hostnames `eu/us.sandbox-egress.dust.tt` with hardcoded GCP IPs (`front/lib/api/sandbox/image/types.ts:126-127`) → AWS-hosted egress + new IPs. Update `PROXY_ONLY_NETWORK_POLICY` allowlist + `front/lib/api/regions/config.ts`.
