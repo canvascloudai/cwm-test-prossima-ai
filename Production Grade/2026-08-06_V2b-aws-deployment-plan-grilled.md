@@ -125,7 +125,7 @@ Only **2 of the 4 sites needed real rewrites**; the other 2 were *type-only* imp
 
 ## Phase C — Managed Stateful Infra (WS-2) · ~4 days · blast radius HIGH
 
-- **RDS:** `terraform import` the live instance, reconcile, add Multi-AZ + replica + PITR. `*_READ_REPLICA_URI` currently = primary (`.env:206-209`) — wire a real replica.
+- **RDS (Path B — snapshot-restore, decided 2026-08-12; supersedes the greenfield/fresh-empty wording of 2026-08-10):** snapshot the existing `reminder-agent-prod` and **restore it as a new `aws_db_instance` in the B1 foundation VPC** (RDS cannot move VPCs in-place, so still NOT a `terraform import` of the old instance). The restore carries all 5 app DBs + schema + the `schema_migrations` ledger — no DB-creation step, no migration re-run. PostgreSQL 16.x (match the throwaway, not local Docker's 14.1); Multi-AZ + storage-encrypted (re-encrypt to the foundation KMS key) + PITR 30-day + `publicly_accessible=false`; `rds.force_ssl=1` parameter group; read replica in a different AZ. Wire the 4 real `*_READ_REPLICA_URI` (currently = primary, `.env:206-209`). Implemented in PR #45. Operator steps (clean carried test data via `infra/aws/scripts/clean-app-data.sql` / rotate inherited master creds / `.env` swap / retire throwaway) in `infra/aws/README.md` → "Phase C1".
 - **ElastiCache Redis** (Multi-AZ).
 - **OpenSearch Service** — **UNVERIFIED** ES version/features; confirm before creating.
 - **Qdrant on EC2** (primary + secondary, EBS, snapshots). Ports 6333/6334.
