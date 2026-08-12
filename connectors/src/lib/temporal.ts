@@ -12,6 +12,8 @@ import { defineSearchAttributeKey } from "@temporalio/common";
 import { NativeConnection } from "@temporalio/worker";
 import fs from "fs-extra";
 
+import { apiConfig } from "@connectors/lib/api/config";
+
 // Define the connectorId search attribute key for typed access.
 export const connectorIdSearchAttribute = defineSearchAttributeKey<"INT">(
   "connectorId",
@@ -72,9 +74,11 @@ async function getConnectionOptions(): Promise<
 
   // Self-hosted Temporal (e.g. on ECS, TICKET-C5) sets TEMPORAL_ADDRESS to its
   // own endpoint. When unset, keep deriving the address from the namespace so
-  // Temporal Cloud (`.tmprl.cloud`) keeps working unchanged.
-  const TEMPORAL_ADDRESS = process.env.TEMPORAL_ADDRESS;
-  const address = TEMPORAL_ADDRESS || `${TEMPORAL_NAMESPACE}.tmprl.cloud:7233`;
+  // Temporal Cloud (`.tmprl.cloud`) keeps working unchanged. Read via the typed
+  // config getter ([GEN11] — no direct process.env access). Honored only in
+  // production/staging; the non-deployed path returns {} before reaching here.
+  const temporalAddress = apiConfig.getTemporalAddress();
+  const address = temporalAddress ?? `${TEMPORAL_NAMESPACE}.tmprl.cloud:7233`;
 
   return {
     address,

@@ -7,6 +7,7 @@ import type {
 import { Client, Connection, WorkflowNotFoundError } from "@temporalio/client";
 import { OpenTelemetryWorkflowClientInterceptor } from "@temporalio/interceptors-opentelemetry";
 import { NativeConnection } from "@temporalio/worker";
+import config from "@app/lib/api/config";
 import fs from "fs-extra";
 
 type TemporalNamespaces = "agent" | "connectors" | "front" | "relocation";
@@ -77,9 +78,11 @@ export async function getConnectionOptions(
 
   // Self-hosted Temporal (e.g. on ECS, TICKET-C5) sets TEMPORAL_ADDRESS to its
   // own endpoint. When unset, keep deriving the address from the namespace so
-  // Temporal Cloud (`.tmprl.cloud`) keeps working unchanged.
-  const TEMPORAL_ADDRESS = process.env.TEMPORAL_ADDRESS;
-  const address = TEMPORAL_ADDRESS || `${TEMPORAL_NAMESPACE}.tmprl.cloud:7233`;
+  // Temporal Cloud (`.tmprl.cloud`) keeps working unchanged. Read via the typed
+  // config getter ([GEN11] — no direct process.env access). Honored only in
+  // production/staging; the non-deployed path returns {} before reaching here.
+  const temporalAddress = config.getTemporalAddress();
+  const address = temporalAddress ?? `${TEMPORAL_NAMESPACE}.tmprl.cloud:7233`;
 
   return {
     address,
