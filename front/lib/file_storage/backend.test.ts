@@ -31,6 +31,13 @@ import {
  *   AWS_REGION=<region> AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=... \
  *   npx vitest --run lib/file_storage/backend.test.ts
  *
+ * Multi-bucket smoke (C6 — 8 provisioned buckets): to prove EVERY bucket is
+ * reachable (not just one), pass a comma-separated list as
+ * DUST_TEST_STORAGE_BUCKETS. Each gets a write/read/delete round-trip with the
+ * configured backend:
+ *   DUST_TEST_STORAGE_BACKEND=s3 DUST_TEST_STORAGE_BUCKETS=b1,b2,...,b8 \
+ *   AWS_REGION=<region> ... npx vitest --run lib/file_storage/backend.test.ts
+ *
  * TODO(smoke): S3 has not been exercised against a real bucket in this phase.
  * Run the S3 path above before flipping STORAGE_BACKEND=s3 in any env.
  */
@@ -465,6 +472,53 @@ describe.skipIf(!CAN_RUN_LIVE)(
       expect(typeof url).toBe("string");
       expect(url.length).toBeGreaterThan(0);
     });
+  }
+);
+
+// C6 multi-bucket smoke: C6 provisions 8 buckets; the single-bucket live suite
+// above proves only ONE is reachable. This block runs a write/read/delete
+// round-trip against EACH bucket in DUST_TEST_STORAGE_BUCKETS (comma-separated)
+// with the configured backend, so one invocation proves every provisioned
+// bucket works — not just one. Opt-in: skips unless DUST_TEST_STORAGE_BACKEND
+// and DUST_TEST_STORAGE_BUCKETS are both set.
+const MULTI_BUCKETS_RAW = EnvironmentConfig.getOptionalEnvVariable(
+  "DUST_TEST_STORAGE_BUCKETS"
+);
+const MULTI_BUCKETS: string[] =
+  MULTI_BUCKETS_RAW === undefined
+    ? []
+    : MULTI_BUCKETS_RAW.split(",")
+        .map((s) => s.trim())
+        .filter((s) => s.length > 0);
+const CAN_RUN_MULTI = CAN_RUN_LIVE && MULTI_BUCKETS.length > 0;
+
+// Only called inside the multi-bucket describe, which is guarded by
+// CAN_RUN_MULTI ⇒ CAN_RUN_LIVE ⇒ BACKEND is "gcs" or "s3".
+function makeBackendForBucket(bucket: string): StorageBackend {
+  if (BACKEND === "gcs") {
+    return new GCSStorageBackend(bucket);
+  }
+  return new S3StorageBackend(bucket);
+}
+
+describe.skipIf(!CAN_RUN_MULTI)(
+  `StorageBackend multi-bucket smoke (${BACKEND ?? "none"}, ${MULTI_BUCKETS.length} buckets)`,
+  () => {
+    for (const bucket of MULTI_BUCKETS) {
+      it(`bucket "${bucket}" is writable + readable + deletable`, async () => {
+        const backend = makeBackendForBucket(bucket);
+        const filePath = `multi-bucket-smoke/${randomUUID()}/ping.txt`;
+        await backend.uploadRawContentToBucket({
+          content: "ok",
+          contentType: "text/plain",
+          filePath,
+        });
+        expect(await backend.fetchFileContent(filePath)).toBe("ok");
+        expect(await backend.exists(filePath)).toBe(true);
+        await backend.delete(filePath);
+        expect(await backend.exists(filePath)).toBe(false);
+      });
+    }
   }
 );
 
