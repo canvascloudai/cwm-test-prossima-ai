@@ -162,9 +162,9 @@ begins.
 - **DoD:** both nodes reachable; collection migration succeeds; snapshots scheduled.
 
 ### C5 · Temporal self-hosted on ECS · #11 · [CODE+IaC]
-**Status: CODE half DONE (PR #42); IaC half NOT started (blocked on C1+C3).**
+**Status: CODE half ⏳ in review (PR #42 open, not yet merged); IaC half NOT started (blocked on C1+C3).**
 
-- **Code (✅ done, PR #42):** `TEMPORAL_ADDRESS` env override in
+- **Code (⏳ in review — PR #42 open, not yet merged):** `TEMPORAL_ADDRESS` env override in
   `front/lib/temporal.ts` + `connectors/src/lib/temporal.ts`. Unset = current
   `.tmprl.cloud` behavior (cloud Temporal keeps working).
 - **IaC (❌ not started):** ECS deployment of `temporalio/auto-setup` + its own
