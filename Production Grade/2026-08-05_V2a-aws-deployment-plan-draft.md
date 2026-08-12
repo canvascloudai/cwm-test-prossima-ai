@@ -1,5 +1,10 @@
 # AWS Deployment Plan — V2a (draft, 2026-08-05)
 
+> ⚠️ **SUPERSEDED — historical snapshot only; do not execute.** This V2a draft
+> was folded into the grilled plan. For current facts use
+> [`2026-08-06_V2b-aws-deployment-plan-grilled.md`](./2026-08-06_V2b-aws-deployment-plan-grilled.md)
+> and the root epic [#1](https://github.com/prossima-ai/Beta-App-ProssimaAI/issues/1).
+
 > **Decisions locked in from the audit + your answers:**
 > - Cloud: **AWS** (ap-southeast-2), GCP kept warm during cutover then decommissioned.
 > - Sandbox code-execution: **required at launch** (WS-5 in scope).

@@ -13,7 +13,7 @@ are kept for history (they show *why* later decisions changed).
 
 **No content change.** All planning artifacts renamed to a consistent
 `YYYY-MM-DD_V<n>-<kebab-desc>.md` scheme so they sort chronologically and read
-descriptively. All cross-references (in-repo docs + GitHub epic #1 and the 30
+descriptively. All cross-references (in-repo docs + GitHub epic #1 and the 31
 issue bodies) updated to the new names.
 
 | Old name | New name |
@@ -66,8 +66,9 @@ Phase A (storage abstraction) was implemented in the same pass.
 - egress-proxy health endpoint is `/healthz`, not `/` (verified
   `egress-proxy/src/health.rs:38`).
 - `init_db.rs:12` silently no-ops on missing env (`print!`, no newline, exit 0).
-- `e2b_template.ts` path is `providers/`, not `image/`; SDK method is
-  `fromAWSRegistry`, not `fromECRRegistry`.
+- `e2b_template.ts` path is `providers/`, not `image/`; only `fromGCPRegistry`
+  exists today, so an AWS/ECR registry factory must be added (there is no
+  `fromAWSRegistry`/`fromECRRegistry`).
 - SPA workflow is at repo-root `.github/workflows/`; `DUST_API_URL` is a literal
   in `wrangler-app.toml:11`.
 

@@ -12,11 +12,11 @@ It defines the branch convention, the issue → PR → close loop, and how the t
 
 ## 1. The unit of work = one GitHub issue
 
-Every ticket in `TICKETS.md` maps 1:1 to a GitHub issue. There is one root
-**epic** issue that lists them all in dependency order. Each issue carries:
+Every ticket in `Production Grade/2026-08-06_V2-aws-tickets.md` maps 1:1 to a GitHub issue. There is one root
+**epic** issue ([#1](https://github.com/prossima-ai/Beta-App-ProssimaAI/issues/1)) that lists them all in dependency order. Each issue carries:
 
-- A **label** per phase (`phase-B` … `phase-F`) and per type (`code` / `iac` /
-  `ops` / `premise-gate`).
+- A **label** per phase (`phase-A` … `phase-F`) and per type (`code` / `iac` /
+  `ops` / `premise-gate` / `epic` / `blocked` / `documentation`).
 - A **milestone** = the phase it belongs to.
 - A body with: **Why**, **Scope** (files / commands), **DoD** (definition of
   done), **Dependencies** (other issue numbers), and **Risk callouts**.
@@ -29,8 +29,11 @@ start an issue whose dependencies are not closed.
 ## 2. Branch naming convention
 
 ```
-ws-<phase-number>/<ticket-id>-<short-kebab-description>
+ws-<workstream-number>/<ticket-id>-<short-kebab-description>
 ```
+
+(`ws-<N>` is the **workstream** number — WS-0…WS-7 — not a phase number; one
+workstream may span several phases.)
 
 | Phase | Prefix | Example branch |
 |---|---|---|
@@ -43,8 +46,11 @@ ws-<phase-number>/<ticket-id>-<short-kebab-description>
 
 Rules:
 
-- **Always branch off `origin/main`** (not off another feature branch). One
-  issue = one branch = one PR.
+- **Branch off the active cutover base** (one issue = one branch = one PR).
+  Today that is **`feat/bedrock-litellm-and-deepseek-providers`**, not `main` —
+  `main` holds only the initial commit and would not compile. Switch the base
+  back to `main` once the feat branch merges (see the temporary-base note just
+  below and the parameterized commands in §3).
 - Lowercase, kebab-case, no issue title in the branch — just the ticket id and
   a 2–4 word slug.
 
@@ -65,22 +71,31 @@ Rules:
 ```
 1. Pick an issue whose deps are all closed.
 2. Assign it to yourself; move the issue to "In Progress".
-3. git checkout main && git pull
-4. git checkout -b ws-<N>/<ticket-id>-<slug>
-5. Implement. Commit with messages like:
-      feat(ws-4): add TEMPORAL_ADDRESS override (closes #<issue>)
+3. Set the active cutover base and branch off it:
+      CUTOVER_BASE=feat/bedrock-litellm-and-deepseek-providers   # -> main once the feat branch merges
+      git fetch origin "$CUTOVER_BASE"
+      git switch -c "ws-<workstream-n>/<ticket-id>-<slug>" "origin/$CUTOVER_BASE"
+4. Implement. Commit with messages like:
+      feat(ws-4): add TEMPORAL_ADDRESS override (refs #<issue>)
    or fix(ws-2): … / chore(ws-1): … — start with the conventional-commit type,
-   scope = ws-<N>, and reference the issue.
-6. Push: git push -u origin ws-<N>/<ticket-id>-<slug>
-7. Open a PR targeting main. PR body references the issue and lists the DoD
-   checkboxes. Link any verification output (tsgo/cargo output, smoke results).
-8. On PR merge, the issue auto-closes (via "closes #<issue>" in the PR body or
-   a commit message). Move the issue to "Done".
+   scope = ws-<workstream-n>, and reference the issue.
+5. Push: git push -u origin ws-<workstream-n>/<ticket-id>-<slug>
+6. Open a PR targeting "$CUTOVER_BASE". PR body references the issue and lists
+   the DoD checkboxes. Link verification output (tsgo/cargo, smoke results).
 ```
 
-**Closing keyword:** use `closes #<issue>` (or `fixes`/`resolves`) in the PR
-description so GitHub closes the issue on merge. One issue per PR keeps the
-history reviewable and rollback-safe.
+**Closing the issue — read carefully.** GitHub's closing keywords (`closes` /
+`fixes` / `resolves`) only auto-close the issue when the PR **merges into the
+default branch**. While cutover PRs target `feat/…` (not `main`), `closes #N`
+will **not** fire — so:
+- Pure `code` issues: use `closes #<issue>` (it closes when the feat branch
+  eventually merges to `main`, or close manually on PR merge).
+- Mixed `iac`/`ops` issues (B1, B2, B3, C*, …): use **`refs #<issue>`**, keep
+  the issue open after the PR merges, attach plan/apply/smoke evidence, and
+  close **manually** only once every DoD checkbox (including live-AWS
+  acceptance) passes. A merged implementation PR is not operational acceptance.
+
+One issue per PR keeps the history reviewable and rollback-safe.
 
 ---
 
@@ -89,13 +104,17 @@ history reviewable and rollback-safe.
 Every `code` issue must include this verification in its PR before merging:
 
 ```bash
-# Front / front-api / connectors (TypeScript)
-cd front       && npx tsgo --noEmit   # exit 0
-cd front-api   && npx tsgo --noEmit   # exit 0
-cd connectors  && npx tsgo --noEmit   # exit 0
+# Front / front-api / connectors (TypeScript) — run from the repo root
+(cd front       && npx tsgo --noEmit)   # exit 0
+(cd front-api   && npx tsgo --noEmit)   # exit 0
+(cd connectors  && npx tsgo --noEmit)   # exit 0
 # Core (Rust)
-cd core && cargo check && cargo check --bins   # both exit 0
+(cd core && cargo check && cargo check --bins)   # both exit 0
 ```
+
+At minimum, a `code` PR must paste the exit code for **every workspace its
+changes touch**; touching shared code (e.g. under `front/`) means all three
+TypeScript workspaces. When in doubt, run all four.
 
 Paste the exit codes into the PR. A `code` PR with a non-zero typecheck does
 not merge.

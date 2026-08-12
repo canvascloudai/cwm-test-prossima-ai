@@ -12,7 +12,7 @@
 >
 > **Honest timeline:** 6–10 weeks, one engineer. WS-3 first because it's the only dual-cloud-safe work and the prerequisite for WS-5.
 >
-> **Companion file:** `TICKETS.md` (next to this doc) breaks this into subagent-assignable tickets.
+> **Companion file:** `2026-08-06_V2-aws-tickets.md` (next to this doc) breaks this into subagent-assignable tickets.
 
 ---
 
@@ -111,15 +111,22 @@ Only **2 of the 4 sites needed real rewrites**; the other 2 were *type-only* imp
 
 ## Phase B — AWS Foundation + Images (WS-0, WS-1) · ~1 week
 
-### B1. WS-0 Foundation
-- New repo `dust-aws-infra`. Terraform: S3 tfstate + DynamoDB lock; VPC (3 AZ pub/private, NAT, VPC endpoints); KMS; CloudTrail; root MFA/account password policy.
-- **Premise gate (same-day deliverable):** `aws bedrock list-foundation-models --region ap-southeast-2` + `list-inference-profiles`. Diff against all 15 `litellm/config.yaml` aliases. **Known-wrong:** 3 DeepSeek aliases route to `us.deepseek.r1-v1:0` (R1, a different model) per `litellm/config.yaml:82-98` — drop or keep on native. Rewrite `config.yaml` with verified ids; smoke 1 Claude + 1 Mistral + 1 DeepSeek via `RUN_LLM_TEST=true`.
+> B-ticket IDs match the GitHub tracker: **B1** foundation / **B2** Bedrock gate / **B3** ECR / **B4** build workflow / **B5** Docker fixes (issues #2–#6). Per-ticket DoDs live in `2026-08-06_V2-aws-tickets.md`.
 
-### B2. WS-1 Images → ECR
-- ECR repos per service. Lifecycle policy. GHA OIDC (no long-lived keys). New `.github/workflows/build-aws.yml` mirroring `.github/actions/build-image/action.yml` but with `aws-actions/configure-aws-credentials` + ECR login. **Replicate front dual-target** (`action.yml:187-240`).
-- **Real gap fix:** add `init_db` to `dockerfiles/core.Dockerfile:14` build list.
-- **Skip** connectors-migrate patch (audit: unnecessary).
-- **Migration-task images need `psql` on PATH** (runner shells to `psql -f`, `scripts/db/migration-runner.ts:82-108`).
+### B1. Terraform foundation — [#2](https://github.com/prossima-ai/Beta-App-ProssimaAI/issues/2)
+Terraform in `infra/aws/` (per `ADR-001-aws-infra-in-monorepo.md`): S3 tfstate + DynamoDB lock; VPC (3 AZ pub/private, NAT, VPC endpoints); KMS; CloudTrail; account password policy. Root MFA = detection + operator gate. **Static validation done; live plan/apply pending (#2 reopened).**
+
+### B2. Bedrock availability — PREMISE GATE — [#3](https://github.com/prossima-ai/Beta-App-ProssimaAI/issues/3)
+`aws bedrock list-foundation-models --region ap-southeast-2` + `list-inference-profiles`; diff all 15 `litellm/config.yaml` aliases. **Known-wrong:** 3 DeepSeek aliases route to `us.deepseek.r1-v1:0` (R1, a different model) — drop or keep on native. Rewrite `config.yaml` with verified ids; smoke 1 Claude + 1 Mistral + 1 DeepSeek. **#3 stays OPEN until the verdict** (FAIL reopens the region decision; an open/unrun/inconclusive gate also blocks Phase C/D).
+
+### B3. ECR repos + lifecycle + OIDC — [#4](https://github.com/prossima-ai/Beta-App-ProssimaAI/issues/4)
+7 ECR repos (`dust/litellm` included); lifecycle policy; GHA OIDC (no long-lived keys).
+
+### B4. `build-aws.yml` (build → ECR) — [#5](https://github.com/prossima-ai/Beta-App-ProssimaAI/issues/5)
+New `.github/workflows/build-aws.yml` mirroring `.github/actions/build-image/action.yml` with `aws-actions/configure-aws-credentials` + ECR login. Replicate front dual-target. Builds/mirrors all 7 images.
+
+### B5. Docker fixes — [#6](https://github.com/prossima-ai/Beta-App-ProssimaAI/issues/6)
+Add `init_db` to `dockerfiles/core.Dockerfile`; `psql` on PATH in the **front + connectors** migration images.
 
 ---
 

@@ -1,5 +1,12 @@
 # AWS Production Migration Plan — Dust Platform
 
+> ⚠️ **SUPERSEDED — historical snapshot only; do not execute.** This is the V1
+> (2026-08-04) plan, kept for history (it shows *why* later decisions changed).
+> Several of its citations were corrected by the V2 grilling pass. For current
+> facts use
+> [`2026-08-06_V2b-aws-deployment-plan-grilled.md`](./2026-08-06_V2b-aws-deployment-plan-grilled.md)
+> and the root epic [#1](https://github.com/prossima-ai/Beta-App-ProssimaAI/issues/1).
+
 > **Target:** Migrate the Dust platform (github.com/dust-tt/dust) from GCP → AWS (ap-southeast-2, single region) so any paying client can use it with **all** features, including the sandbox code-execution subsystem.
 >
 > **Status of this document:** Built from a codebase investigation of the local checkout. Findings are cited to `file:line` where verified. Items labelled **UNVERIFIED** must be re-confirmed against live code/AWS before execution (see the grilling appendix).

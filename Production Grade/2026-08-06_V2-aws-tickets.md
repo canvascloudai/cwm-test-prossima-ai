@@ -243,13 +243,19 @@ Split into 4 mini-tickets (one per site) so they can run in parallel and fail in
 
 # Suggested subagent assignment order
 
+> "may prepare code in parallel" ≠ "may merge/apply". The waves group work that
+> can be **prepared** together; merge/apply still follows the dependency graph
+> and the critical path. The two premise gates (B2, E0) run early — a FAIL
+> reopens a decision and reorders everything below it. (This graph matches the
+> workflow doc §6 and epic #1 — there is one dependency graph, not several.)
+
 **Wave 1 (now, all parallel, no deps):** A1, A6, A5, B1, B5, A9, D3, D6, F4, F6.
 **Wave 2 (after A1):** A2, A4.
 **Wave 3 (after A2/A4/A6):** A3, then A7a–d (parallel), then A8. **← Phase A gate.**
-**Wave 4 (after B1):** B2 (premise gate), B3, C1–C6 (parallel), D1.
-**Wave 5 (after Phase A + B4 + C*):** D2, then D4, D5, D7, B4, F1, F2, F3.
+**Wave 4 (after B1):** **B2 premise gate FIRST** (it blocks Phase C/D on FAIL — do not start C/D until B2 verdicts), then B3, then C1–C6 (parallel), then D1.
+**Wave 5 (after B3 + C*):** **B4 (build → ECR) before D2** (D2's task defs need the images), then D2, then D4/D5/D7, then F1/F2/F3.
 **Wave 6 (after WS-3 done):** E0 (premise gate) → E1 → E2 → E3 → E4 → E5; E6 parallel with E2.
 **Wave 7:** F5 (cutover) — last.
 
-**Critical path:** A1 → A2 → A3 → A8 → E0 → E1 → E2 → E4 → E5 → F5.
+**Critical path (cutover):** B2 → C1 → C5 → D2 → D4 → (D milestone: chat live) → E0 → E1 → E4 → E5 → F5. Phase A (A1 → A2 → A3 → A8) is the WS-3 prerequisite that gates the E-chain.
 **Two premise gates that can change everything:** B2 (Bedrock availability) and E0 (Mountpoint + betaPause). Run both early.
