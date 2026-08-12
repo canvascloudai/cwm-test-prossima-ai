@@ -169,9 +169,11 @@ now support TLS and are **env-gated** so local Docker dev is unaffected:
 > globally would disable encryption to RDS.
 
 ### R1. Provision RDS  (you, AWS — before editing `.env`)
-1. RDS PostgreSQL **14.x** (match local `postgres:14.1`), `db.t4g.small`
+1. RDS PostgreSQL **16.x** (match the live instance's `16.14` — the local-Docker
+   `14.1` is dev-only; do **not** provision 14), `db.t4g.small`
    (~1,500 max_connections headroom; `micro` is too tight for ~64 app conns),
-   20 GB gp3, single-AZ, **private subnets only**, Publicly accessible = No.
+   20 GB gp3, **private subnets only**, Publicly accessible = No. Single-AZ is
+   the throwaway/dev instance shape; production is Multi-AZ — see **C1-RDS**.
 2. Security group: inbound TCP 5432 only from the app VPC/subnets.
 3. Create the **5 logical DBs**:
    ```sql
@@ -179,11 +181,20 @@ now support TLS and are **env-gated** so local Docker dev is unaffected:
    CREATE DATABASE dust_api; CREATE DATABASE dust_oauth;
    CREATE DATABASE dust_databases_store;  -- orphaned; parity only
    ```
-4. App user with full DDL+data on the 4 live DBs **and `CREATEDB`** (migration
-   `:generate` builds a shadow DB):
+4. Make `dust_app` the **owner** of each DB. Since PostgreSQL 15+, `PUBLIC` no
+   longer has `CREATE` on the `public` schema (only `USAGE`), so a role granted
+   only database-level privileges cannot `CREATE TABLE` — migrations fail with
+   `permission denied for schema public`. DB ownership confers `CREATE` on
+   `public` automatically (via the `pg_database_owner` role) and is what
+   pg-schema-diff requires (the migrating role must own the objects it diffs):
    ```sql
-   GRANT ALL ON DATABASE dust_front TO dust_app;  -- repeat per DB
+   ALTER DATABASE dust_front       OWNER TO dust_app;
+   ALTER DATABASE dust_connectors  OWNER TO dust_app;
+   ALTER DATABASE dust_api         OWNER TO dust_app;
+   ALTER DATABASE dust_oauth       OWNER TO dust_app;
    ```
+   Least-privilege alternative (if `dust_app` must not own the DB — run connected
+   to each DB): `GRANT USAGE, CREATE ON SCHEMA public TO dust_app;`
 
 ### R2. Point `.env` at RDS  (you — has your password)
 Replace the 5 DSNs with the RDS endpoint + `?sslmode=require`, and **add the 4
@@ -282,9 +293,13 @@ The foundation VPC + private subnets + KMS CMK already exist in `infra/aws/`
 3. **`aws_db_instance.replica`** — read replica, same subnet group, different AZ.
    This becomes the **real** `*_READ_REPLICA_URI` (the `.env` replicas currently
    all point at the primary).
-4. **5 logical DBs + app user** — identical to R1 steps 3–4 above
-   (`dust_front`, `dust_connectors`, `dust_api`, `dust_oauth`,
-   `dust_databases_store`; app user with full DDL+data + `CREATEDB`).
+4. **5 logical DBs + make `dust_app` the owner of each** (same DBs as R1 step 3:
+   `dust_front`, `dust_connectors`, `dust_api`, `dust_oauth`,
+   `dust_databases_store`). **Owner, not just `GRANT … ON DATABASE`** —
+   PostgreSQL 16 revoked `CREATE` on `public` from `PUBLIC`, so a non-owner role
+   cannot run migrations (`CREATE TABLE` → `permission denied for schema
+   public`), and pg-schema-diff requires the migrating role to own the objects it
+   diffs. Same `ALTER DATABASE … OWNER TO dust_app;` per DB as R1 step 4.
 
 ### C1-ENV. Point `.env` at the new RDS  (when the app is ready to use it)
 
