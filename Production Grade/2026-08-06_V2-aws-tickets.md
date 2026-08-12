@@ -67,10 +67,12 @@ Split into 4 mini-tickets (one per site) so they can run in parallel and fail in
 
 # Phase B — AWS Foundation + Images (WS-0, WS-1)
 
-## TICKET-B1 · Terraform bootstrap + VPC + KMS + account baseline  [IaC] [SEQ: none]  [P]
-**Scope:** new repo `dust-aws-infra`. S3 tfstate + DynamoDB lock; VPC (3 AZ pub/private, IGW, NAT); VPC endpoints (S3, ecr.api, ecr.dkr, sts, secretsmanager, logs); KMS key; CloudTrail; root MFA + account password policy.
-- **DoD:** `terraform init && plan` clean; `apply` in a scratch account succeeds; no changes on re-plan.
-- **Note:** this is operator-run (`[OPS]`); subagent writes the `.tf` files.
+## TICKET-B1 · Terraform foundation — VPC, KMS, CloudTrail, account baseline  [IaC] [SEQ: none]  [P]
+> **As-built (PR #37, merged):** Terraform lives in **`infra/aws/`** in this monorepo — per `Production Grade/ADR-001-aws-infra-in-monorepo.md` (accepted). **Not** a separate `dust-aws-infra` repo. Static validation passed (`terraform fmt -check`, `validate` → "Success!"); live acceptance is still **PENDING** (issue #2 reopened).
+**Scope (as-built in `infra/aws/`):** S3 tfstate + DynamoDB lock; VPC (3-AZ pub/private, IGW, NAT); VPC endpoints (S3, ecr.api, ecr.dkr, sts, secretsmanager, logs); KMS key; **AWS Config**; **organization CloudTrail**; account password policy. Root MFA is handled as **detection + an operator gate**, not Terraform scope.
+- **Prerequisites:** **AWS Organizations** (management account / delegated admin) is required for organization-mode CloudTrail testing — a generic standalone scratch account is insufficient for that path; use a separate production-org test if running standalone.
+- **DoD (static — DONE):** `terraform fmt -check` exit 0; `terraform validate` → "Success!".
+- **DoD (live acceptance — PENDING, issue #2 open):** bootstrap tfstate backend + DynamoDB lock; real `terraform plan`; `apply` in a scratch/organizational account; **idempotent re-plan** (no changes); root-MFA operator evidence attached to #2. Close #2 manually only after these pass.
 
 ## TICKET-B2 · Validate Bedrock model availability (PREMISE GATE)  [OPS] [SEQ: B1]
 **Scope:** `aws bedrock list-foundation-models --region ap-southeast-2` + `list-inference-profiles`. Diff all 15 `litellm/config.yaml` aliases against the listing. **Known-wrong:** 3 DeepSeek aliases route to R1 — drop or keep on native. Rewrite `config.yaml` with verified ids. Smoke 1 Claude + 1 Mistral + 1 DeepSeek via `RUN_LLM_TEST=true`.
@@ -79,15 +81,32 @@ Split into 4 mini-tickets (one per site) so they can run in parallel and fail in
 
 ## TICKET-B3 · ECR repos + lifecycle + OIDC GHA role  [IaC] [SEQ: B1]  [P]
 **Scope:** 7 ECR repos (`dust/front-api`, `dust/front-workers`, `dust/core`, `dust/connectors`, `dust/oauth`, `dust/egress-proxy`, `dust/litellm`); lifecycle (keep last N, expire untagged); GitHub OIDC provider + one IAM role per workflow (no long-lived keys).
-- **DoD:** `terraform apply` clean; a test push from GHA succeeds.
+- **DoD (static — DONE):** `terraform validate` clean. (Schema-level only — does **not** prove the lifecycle policy, OIDC trust, or IAM are correct.)
+- **DoD (live — PENDING, addresses PR #38 review):**
+  - **Lifecycle policy:** `tagStatus = any` combined with `tagPrefixList` is rejected by ECR — fix the rule shape; preview with `aws ecr get-lifecycle-policy-preview`, then `put-lifecycle-policy`, and confirm untagged/old images expire.
+  - **Immutable tags:** SHA tags immutable (`IMMUTABLE_WITH_EXCLUSION` — only `latest` overwritable).
+  - **OIDC trust:** verify the **exact** OIDC subject claim (`repo:prossima-ai/Beta-App-ProssimaAI:ref:refs/heads/<branch>` + workflow), not the old name-only subject. Make the workflow-trust scoping decision explicit — the current role checks repo+branch only, so do not claim workflow-level restriction.
+  - **Push-role KMS:** remove direct KMS data-plane permissions from the image-push role (ECR uses service-managed grants); rely on the ECR-managed key or an explicit grant decision.
+  - **Real push:** assume the role from GHA and push a test image to each repo; `aws ecr describe-images` lists it.
 
 ## TICKET-B4 · `build-aws.yml` GHA workflow (Depot → ECR)  [CODE] [SEQ: B3]
 **Scope:** new `.github/workflows/build-aws.yml` mirroring `.github/actions/build-image/action.yml` but with `aws-actions/configure-aws-credentials` + ECR login instead of WIF/gcloud. **Replicate the front dual-target pattern** (`action.yml:187-240`: workers + front-api from one Dockerfile, two tags). One workflow per service (dispatch `component`).
-- **DoD:** push to main builds all 7 images to ECR; `aws ecr describe-images` lists each.
+- **Action pins (correct for the declared versions):** `aws-actions/configure-aws-credentials@b47578312673ae6fa5b5096b330d9fbac3d116df` and `aws-actions/amazon-ecr-login@261fc3d4806db1fa66a15cc11113c456db8870a7` (the pins in PR #39 do not exist).
+- **Required build inputs (must be explicit, not optional):** `front/custom-models.json`, Datadog, and Virtuoso inputs; a missing production build config must **fail**, not warn.
+- **Triggers + concurrency:** complete path filters; prevent a manual dispatch and a main push of the same component from racing (concurrency group on `component`).
+- **`latest` handling:** do not delete-then-recreate `latest` (deletion failures get silently hidden) — overwrite it directly or use a separate mutable-only step.
+- **DoD (live — PENDING, addresses PR #39 review):** a green GHA run on push that **builds and pushes all 7 images** (including the mirrored `dust/litellm` — see B3/decision), each boots clean with `docker run` + AWS env, with immutable image ids (SHA digest) attached to issue #5; `aws ecr describe-images` lists each. `actionlint` + valid YAML is necessary but not sufficient.
 
 ## TICKET-B5 · Fix `core.Dockerfile` to build `init_db`; ensure `psql` on PATH  [CODE] [SEQ: none]  [P]
-**Scope:** add `init_db` to `dockerfiles/core.Dockerfile:14` `cargo build --release --bin core-api --bin sqlite-worker --bin check_table --bin init_db`. Ensure the front + connectors migration images have `psql` on PATH (bake `postgresql-client` or document a dedicated migrate image). **Skip the connectors-migrate patch** (audit: unnecessary — already built).
-- **DoD:** `docker build` of core image succeeds; `docker run <core> init_db --help` (or equivalent) works; `docker run <front> which psql` returns a path.
+> **As-built (PR #36, merged):** `init_db` added to the core image build list; `postgresql-client` baked into the **connectors** image (the image PR #36 actually changed — not just front).
+**Scope:** add `init_db` to `dockerfiles/core.Dockerfile:14` build list. Ensure the **front + connectors** migration images have `psql` on PATH. **Skip the connectors-migrate patch** (audit: unnecessary).
+- **DoD (static):** `cargo check --bin init_db` exit 0; `docker buildx build --check` clean on `core.Dockerfile` and `connectors.Dockerfile`.
+- **DoD (image-level — required; the static checks don't prove it):** real `docker run` checks against the built images:
+  ```bash
+  docker run --rm --entrypoint /bin/sh <core>      -ec 'test -x /usr/local/bin/init_db'   # NOT `init_db --help` (it has no arg parser)
+  docker run --rm --entrypoint /bin/sh <front>      -ec 'command -v psql'
+  docker run --rm --entrypoint /bin/sh <connectors> -ec 'command -v psql'
+  ```
 
 ---
 
@@ -97,7 +116,7 @@ Split into 4 mini-tickets (one per site) so they can run in parallel and fail in
 
 ## TICKET-C1 · Adopt RDS into Terraform + Multi-AZ + replica + PITR  [SEQ: B1]
 **Scope:** `terraform import aws_db_instance.primary <id>`; reconcile config; enable Multi-AZ; add read replica; enable PITR / 30-day backups. Wire real `*_READ_REPLICA_URI` (currently = primary, `.env:206-209`).
-- **DoD:** `terraform plan` clean post-import; replica reachable; `SHOW ssl` on RDS = `on`.
+- **DoD:** `terraform plan` clean post-import; replica reachable; for **each runtime** (front, connectors, core, oauth) the app's own connection is verified encrypted — `SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()` returns `ssl = true`. (`SHOW ssl` only proves the server *supports* SSL, not that the client session uses it.)
 
 ## TICKET-C2 · ElastiCache Redis (Multi-AZ)  [SEQ: B1]  [P]
 **Scope:** `aws_elasticache_replication_group` for cache + queues. Wire `REDIS_URI`/`REDIS_CACHE_URI`.
@@ -124,7 +143,7 @@ Split into 4 mini-tickets (one per site) so they can run in parallel and fail in
 # Phase D — Stateless Services on ECS (WS-4)  · chat goes live
 
 ## TICKET-D1 · ALB + ACM cert + target groups + TLS listener  [SEQ: B1]
-**Scope:** public ALB, ACM cert, target groups per service, 443 TLS listener. (WAF in F3.)
+**Scope:** public ALB, ACM cert, target groups per service, 443 TLS listener. (WAF is in **F1**, not here.)
 - **DoD:** `curl https://<alb>/api/healthz` → 200 (after D4).
 
 ## TICKET-D2 · ECS cluster + 6 task definitions  [SEQ: C1, C2, C3, C4, C5, C6, B4]
@@ -132,8 +151,8 @@ Split into 4 mini-tickets (one per site) so they can run in parallel and fail in
 - **DoD:** each task boots and reaches healthy on the ALB target group.
 
 ## TICKET-D3 · Add substantive readiness probes to core-api / oauth / connectors / egress-proxy  [CODE] [SEQ: none]  [P]
-**Scope:** each currently has only a trivial `GET /` → 200. Add a `/ready` that pings its DB/cache with a 2s timeout (mirror front-api's `routes/healthz/ready.ts` pattern). Sites: `core/bin/core_api.rs:329`, `core/src/oauth/app.rs:652`, `connectors/src/api_server.ts:56`, `egress-proxy/src/health.rs:38`.
-- **DoD:** `cargo check` + `tsgo` clean; `/ready` returns 503 with a failed-dependency list when DB is down.
+**Scope:** each currently has only a trivial `GET /` → 200. Add a dependency-checking probe with a 2s timeout, mirroring front-api's **`routes/healthz/startup.ts`** pattern (the real dependency aggregator — `DEPENDENCY_CHECK_TIMEOUT_MS = 2000`, `Promise.all` over Redis ping + `SELECT 1`). Do **not** mirror `routes/healthz/ready.ts` — that one is a lightweight traffic-draining probe that deliberately checks no dependencies. Define dependencies **per service** (they differ): core-api → core DB; oauth → OAuth DB; connectors → DB + Redis + Temporal; **egress-proxy has no DB/cache to ping** — gate on its policy-provider load and critical init instead. Sites: `core/bin/core_api.rs:329`, `core/src/oauth/app.rs:652`, `connectors/src/api_server.ts:56`, `egress-proxy/src/health.rs:38` (route is `/healthz`, not `GET /`).
+- **DoD:** `cargo check` + `tsgo` clean; the dependency probe returns 503 with a failed-dependency list when a dependency is down; egress-proxy's probe reflects its actual init/policy state.
 
 ## TICKET-D4 · Migration pre-deploy gate (ECS run-task)  [SEQ: B5, D2]
 **Scope:** ECS run-task before each deploy: front/connectors `node dist/migrate.js --command pre-deploy --execute` (post-deploy runs after the new code is live). core `init_db` (set both `CORE_DATABASE_URI` + `OAUTH_DATABASE_URI`; **assert non-empty** — `core/bin/init_db.rs:12` silently no-ops if missing).
@@ -180,7 +199,7 @@ Split into 4 mini-tickets (one per site) so they can run in parallel and fail in
 - **DoD:** scripts present at `/opt/bin/dust-s3-*` with the ownership/mode above; ownership & mode asserted after image build **and** after sandbox wake; workload-user tamper tests proving that overwriting each helper, the credential file, and the trusted parent directory **fails**; static review against the GCS originals for parity of isolation guarantees.
 
 ## TICKET-E4 · Rebuild `dust-sbx-bedrock` image (Mountpoint + ECR)  [OPS] [SEQ: E3]
-**Scope:** in the separate sandbox-image repo: replace `gcsfuse` apt with Mountpoint-for-S3; bake `dust-s3-*` scripts; push to ECR. Update `front/lib/api/sandbox/image/e2b_template.ts:34,46` from `fromGCPRegistry` → E2B's ECR factory. New E2B template version.
+**Scope:** in the separate sandbox-image repo: replace `gcsfuse` apt with Mountpoint-for-S3; bake `dust-s3-*` scripts; push to ECR. Switch the sandbox image registry: the template lives at **`front/lib/api/sandbox/providers/e2b_template.ts`** (not `image/…`); the only registry factory today is `createGCPRegistryFactory`/`fromGCPRegistry` (~line 46), so an **AWS/ECR registry factory must be added** (there is no `fromAWSRegistry`/`fromECRRegistry` yet) and referenced from the template. New E2B template version.
 - **DoD:** sandbox cold-start works; wake (post-`betaPause`) mount survives; `refreshCredential` re-mints; subsequent read works.
 
 ## TICKET-E5 · Pod-state durability → litestream native S3  [CODE] [SEQ: E4]  ⚠ deepest coupling
@@ -204,8 +223,8 @@ Split into 4 mini-tickets (one per site) so they can run in parallel and fail in
 **Scope:** push → build to ECR → CodeDeploy blue/green to ECS; migration task as pre-deploy gate; auto-rollback on alarm.
 - **DoD:** a bad task def auto-rolls back; a clean push deploys with zero downtime.
 
-## TICKET-F3 · Datadog APG + backups + cost alarms + tagging  [IaC] [SEQ: D2]  [P]
-**Scope:** Datadog APG for Node + Rust (dd-trace already in images); RDS 30d PITR; Qdrant EBS snapshots; S3 versioning + CRR; cost alarms; tagging policy (`Environment`/`Service`/`Owner`).
+## TICKET-F3 · Datadog APM + backups + cost alarms + tagging  [IaC] [SEQ: D2]  [P]
+**Scope:** Datadog **APM** for Node + Rust (dd-trace already in images); RDS 30d PITR; Qdrant EBS snapshots; S3 versioning + CRR; cost alarms; tagging policy (`Environment`/`Service`/`Owner`).
 - **DoD:** APM traces appear in Datadog; backups verified restorable.
 
 ## TICKET-F4 · Runbooks per failure mode  [DOC] [SEQ: none]  [P]

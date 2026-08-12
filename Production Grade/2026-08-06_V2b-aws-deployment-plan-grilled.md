@@ -157,7 +157,7 @@ Decision point: **Mountpoint-for-S3 vs goofys** (recommend Mountpoint). **UNVERI
 - **E1 Credentials:** new `front/lib/api/sandbox/s3/token.ts` — AWS STS + inline session policy (`s3:prefix`-scoped). Replaces `front/lib/api/sandbox/gcs/token.ts:71,177` + role `sandbox_storage_mount`.
 - **E2 `S3SandboxMountAdapter`** implementing `SandboxMountAdapter` (`front/lib/api/file_system/sandbox/sandbox_mount_adapter.ts:11`, verified real, 2 methods). New `SandboxCapability = "s3fuse"`; register on prod image (`image/registry.ts:803`).
 - **E3 In-sandbox broker:** Mountpoint uses `credential_process` (not `--token-url`); rewrite 3 broker scripts (`image/token/dust-gcs-*` → `dust-s3-*`); keep nftables UID-1003 firewall concept. **SEC3/SEC4 root-exec controls (mandatory):** helpers at absolute `/opt/bin/dust-s3-*` owned `root:root`/`0755` with root-owned trusted parents; credentials in a `0700 root:root` dir replaced atomically; invoked **only** via `execRoot` + `rootCommand.exec("/opt/bin/dust-s3-...", args)`; ownership/mode asserted after build + wake, with workload-user tamper tests.
-- **E4 Bedrock image rebuild** (separate repo): `gcsfuse` → Mountpoint; bake `dust-s3-*`; push to ECR; `e2b_template.ts:34,46` `fromGCPRegistry` → E2B ECR factory.
+- **E4 Bedrock image rebuild** (separate repo): `gcsfuse` → Mountpoint; bake `dust-s3-*`; push to ECR. The template is at `front/lib/api/sandbox/providers/e2b_template.ts` (not `image/…`); only `fromGCPRegistry` exists today, so add an AWS/ECR registry factory and reference it from the template.
 - **E5 Pod-state durability (deepest):** litestream → native S3 replica (`litestream.yml`); restore via **native Litestream S3** through absolute `/opt/bin/litestream` called only via `execRoot` + `rootCommand.exec(...)` (temp-file/atomic-move/integrity flow preserved) — **not** a bare `aws s3 cp` (PATH-resolved root exec is disallowed and unnecessary). `deletePodStatePrefix` (`db.ts:708`) is **not** rewritten — it already calls the provider-neutral `deleteByPrefix()`, which selects S3 at `STORAGE_BACKEND=s3`. Test cold-start restore exhaustively.
 - **E6 Egress-proxy:** `egress-proxy/src/gcs.rs` → `s3.rs` (`aws-sdk-s3`); `gcp_auth` → AWS default creds. GCP IPs `104.199.4.80`/`104.154.146.142` at `front/lib/api/sandbox/image/types.ts:126-127` → AWS egress + new IPs; update `PROXY_ONLY_NETWORK_POLICY` + `regions/config.ts`.
 
@@ -165,7 +165,7 @@ Decision point: **Mountpoint-for-S3 vs goofys** (recommend Mountpoint). **UNVERI
 
 ## Phase F — Hardening + Cutover (WS-6, WS-7) · ~1.5 weeks
 
-- **WS-6:** WAF (OWASP + rate); GuardDuty + Security Hub; CloudTrail (from B1); CodeDeploy blue/green (auto-rollback); Datadog APG (dd-trace already in images); backups (RDS 30d PITR, Qdrant EBS snapshots, S3 versioning + CRR); cost alarms + tagging.
+- **WS-6:** WAF (OWASP + rate); GuardDuty + Security Hub; CloudTrail (from B1); CodeDeploy blue/green (auto-rollback); Datadog APM (dd-trace already in images); backups (RDS 30d PITR, Qdrant EBS snapshots, S3 versioning + CRR); cost alarms + tagging.
 - **WS-7 cutover:** Route53 → ALB. Smoke: WorkOS auth, conversation create, model list (`[MODELS_DEBUG]` count > 0), streaming Claude via Bedrock, a connector, sandbox exec. k6 load test. **48h soak with GCP warm** for rollback. DNS TTL down pre-, up post-.
 
 ---
