@@ -280,9 +280,14 @@ The foundation VPC + private subnets + KMS CMK already exist in `infra/aws/`
    - Engine **PostgreSQL 16.x** (match the live test DB's `16.14` — the app has
      been running on 16; do **not** downgrade to the local-Docker `14.1`).
    - `multi_az = true`, `storage_encrypted = true`,
-     `kms_key_id = data.terraform_remote_state.foundation.foundation_kms_key_arn`
-     (**reuse the B1 CMK** — the key policy grants the account, so RDS can use
-     it; do not create a per-service key).
+     `kms_key_id = aws_kms_key.foundation.arn`
+     (**reuse the B1 CMK**). C1-RDS lives in the same `infra/aws` stack that
+     defines `resource "aws_kms_key" "foundation"`, so reference it directly;
+     the key policy grants the account, so RDS can use it. Do not create a
+     per-service key. **If C1-RDS is moved to a separate Terraform root**,
+     define a `data "terraform_remote_state" "foundation" {}` there and use
+     `data.terraform_remote_state.foundation.outputs.foundation_kms_key_arn`
+     (the output exists in `infra/aws/outputs.tf`).
    - `backup_retention_period = 30` (PITR), `publicly_accessible = false`,
      `deletion_protection = true` (once it holds data; `false` until then so a
      pre-traffic destroy is possible).
