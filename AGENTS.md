@@ -2,6 +2,72 @@
 
 # Work history
 
+## Phase B — AWS Foundation + Images (WS-0/WS-1) — tracker (updated 2026-08-12)
+
+Phase B is tracked one-GitHub-issue-per-ticket off the root epic
+([issue #1](https://github.com/prossima-ai/Beta-App-ProssimaAI/issues/1)). The
+table below reflects the **live** tracker; read issue #1 for the dependency
+graph, critical path, and the GO/NO-GO gate. Source-of-truth plan docs live under
+`Production Grade/` (`…_V2b-…-grilled.md` = the plan, `…_V2-aws-tickets.md` =
+per-ticket detail, `…_V2-github-workflow.md` = how to work an issue).
+
+> **Issue-closing model:** for mixed `iac`/`ops` work an issue is **not**
+> auto-closed by a PR merge. Use `Refs #N` (not `closes #N`) — GitHub closing
+> keywords only fire against the **default** branch, and these cutover PRs target
+> `feat/bedrock-litellm-and-deepseek-providers`, not `main`. Keep the issue open,
+> attach plan/apply/smoke evidence, and close manually only after every DoD
+> checkbox passes. (See the workflow doc §3.)
+
+| Ticket | Issue | PR | Code merged | Review decision | Static verification | Live-AWS acceptance | Remaining blocker |
+|---|---|---|---|---|---|---|---|
+| **Phase A** (prereq, WS-3) | — | **#35** | ✅ merged | approved | `tsgo --noEmit` clean across front/front-api/connectors; runtime `@google-cloud/storage` gone in `front/` | operator S3 round-trip pending (needs real bucket) | live S3 smoke is operator-owned |
+| **B5** Docker fixes | #6 | **#36** | ✅ merged | approved | `cargo check --bin init_db` exit 0; `buildx --check` clean on both Dockerfiles | image-level checks pending | DoD should also verify `psql` in the **connectors** image and `init_db -x` in core (see tickets doc) |
+| **B1** Terraform foundation | #2 | **#37** | ✅ merged | approved | `terraform fmt -check` + `validate` → "Success!" | **PENDING** — tfstate bootstrap, `plan`/`apply`, idempotent re-plan, root-MFA evidence | **issue #2 reopened** until operational acceptance lands |
+| **B3** ECR + OIDC | #4 | **#38** | ⏳ open | **changes requested** | `terraform validate` clean (schema-level only) | not started | lifecycle (`tagStatus`/`tagPrefixList`), immutable SHA tags, exact OIDC subject, drop direct KMS data-plane on push role, real test-push |
+| **B4** `build-aws.yml` GHA | #5 | **#39** | ⏳ open | **changes requested** | actionlint/YAML valid (cannot prove build/publish) | not started; **CI failing** | fix action pins + required inputs/triggers/concurrency + `latest` handling; require a green run producing+booting every artifact |
+| **B2** Bedrock gate (premise) | #3 | **#40** | ⏳ open (harness only) | **changes requested** | `bash -n` + `shellcheck` clean (harness only) | **NOT RUN** — needs live `aws bedrock` + end-to-end LiteLLM smoke | **#3 stays OPEN** until fail-closed validation, effective-region checks, mandatory smoke, regression tests; then the DeepSeek keep-on-native vs accept-R1 call |
+
+**Merge/apply order:** Phase A (#35, done) → B5 (#36, done) → B1 (#37, merged,
+acceptance pending) → B3 (#38) → B4 (#39). B2 (#40) lands independently, but its
+gate **verdict** blocks Phase C/D on FAIL.
+
+**B1 operational acceptance is still open.** Issue #2 auto-closed when PR #37
+merged, but the backend tfstate bootstrap, real `terraform plan`/`apply` in a
+scratch account, idempotent re-plan, and root-MFA operator evidence are
+incomplete. **#2 has been reopened** and stays open until those pass. A closed
+dependency issue does **not** imply operational acceptance.
+
+**Premise gates (blocking):** #3 (B2 — Bedrock availability in
+ap-southeast-2; reopens the region decision) and #20 (E0 — Mountpoint survives
+`betaPause`; reopens the FUSE/durability design). Do not start any issue that
+depends on an open premise gate.
+
+## AWS cutover — GitHub issue tracker (updated 2026-08-12)
+
+The AWS production cutover (Phases B–F; Phase A is done) is tracked as one
+**GitHub issue per ticket**. Resume work by reading the issue tracker, not by
+re-deriving the plan.
+
+- **Root epic:** [issue #1](https://github.com/prossima-ai/Beta-App-ProssimaAI/issues/1) —
+  lists every issue by number in dependency order, the two premise gates, the
+  dependency graph, the critical path, and the GO/NO-GO gate. Read it first.
+- **How to work an issue:** `Production Grade/2026-08-06_V2-github-workflow.md` — branch
+  naming (`ws-<N>/<ticket-id>-<slug>`, where `ws-<N>` is the **workstream**
+  number, not a phase number), the issue→branch→PR→close loop, the typecheck
+  gate every `code` PR must paste, and premise-gate handling.
+- **Labels:** `phase-A`…`phase-F` (one per phase), `code` / `iac` / `ops` /
+  `premise-gate` / `epic` / `blocked` / `documentation`. Every issue carries its
+  phase + type.
+- **Milestones:** one per phase (Phase B, C, D, E, F). Issues are assigned to
+  their phase's milestone for board tracking.
+
+**Resume protocol for a new session:** open issue #1 → pick the next unblocked
+issue in dependency order → follow the workflow doc → on PR merge, attach the
+DoD evidence and close the issue manually only after every DoD checkbox passes
+(for mixed `iac`/`ops` use `Refs #N`, since closing keywords only fire against
+the default branch and these PRs currently target `feat/…`) → add an `AGENTS.md`
+work-history entry for what landed.
+
 ## Storage abstraction — Phase A (WS-3) complete + gap-closure (added 2026-08-07)
 
 Object storage is now behind a swappable provider-neutral interface, so the
