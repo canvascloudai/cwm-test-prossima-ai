@@ -99,10 +99,14 @@ Split into 4 mini-tickets (one per site) so they can run in parallel and fail in
 > authority (current state, prerequisites, waves, Phase-D readiness). The notes
 > here are kept in sync with it; where they differ, the status doc wins.
 >
-> **C1 is greenfield (decided 2026-08-10), NOT an import.** The "blast radius
-> HIGH / never `terraform destroy`" warning does **not** apply to C1 — the new
-> RDS carries no live data and is safe to destroy pre-traffic. (It still applies
-> in spirit to any resource you later `import`.)
+> **C1 is a snapshot-restore (Path B, decided 2026-08-12; supersedes the
+> greenfield/fresh-empty wording of 2026-08-10), NOT an import.** Terraform
+> snapshots the throwaway `reminder-agent-prod` and restores it as a new instance
+> in the foundation VPC, carrying the 5 DBs + the migration ledger (no
+> DB-creation, no re-migrate). The "blast radius HIGH / never `terraform destroy`"
+> warning does **not** apply to C1 — the new RDS carries no *production* data
+> until cutover and is safe to destroy pre-traffic. (It still applies in spirit
+> to any resource you later `import`.)
 >
 > **Two things gate every `terraform apply` (authoring `.tf` needs neither):**
 > - **P-1 — B2 Bedrock-availability verdict (issue #3, OPEN):** operator runs
@@ -121,20 +125,36 @@ Split into 4 mini-tickets (one per site) so they can run in parallel and fail in
 > policy); they resolve at apply once D2 exists, then tighten. Expected — not a
 > defect.
 
-## TICKET-C1 · Create production RDS in the foundation VPC (greenfield) + Multi-AZ + replica + PITR  [SEQ: B1]
-> **Corrected 2026-08-10:** `reminder-agent-prod` (the current ap-southeast-2
-> instance) is a **throwaway test DB** in the *default* VPC, `PubliclyAccessible=true`.
-> The production RDS is a **greenfield `aws_db_instance` create in the B1
-> foundation VPC**, NOT a `terraform import`. This supersedes the earlier
-> "import + reconcile" wording. RDS cannot change VPCs in-place, so an import
-> would have forced a snapshot/restore maintenance window anyway; greenfield
-> avoids that, carries no live data, has no drift, and starts a clean
-> `schema_migrations` ledger. Operator steps (RDS provision, `.env` swap,
-> fresh-migrate, verify, rollback) live in `MANUAL_STEPS.md` → "Phase C —
-> Greenfield production RDS". `terraform destroy` is safe pre-traffic, so the
-> Phase C "blast radius HIGH" warning does **not** apply to this C1.
-**Scope:** `aws_db_subnet_group` (B1 private subnets) + `aws_db_instance.primary` (PostgreSQL 16.x, Multi-AZ, storage-encrypted w/ foundation KMS, PITR 30-day, `publicly_accessible=false`) + `aws_db_instance.replica` (read replica, different AZ). SG inbound 5432 scoped to the app task role SG (lands D2; `var.vpc_cidr` until then). Wire the 4 real `*_READ_REPLICA_URI` (currently = primary, `.env:206-209`).
-- **DoD:** `terraform plan` clean post-apply (no import drift); replica reachable (`pg_stat_replication`); `SHOW ssl` on RDS = `on`; fresh migration run → `migration:status` 0 pending.
+## TICKET-C1 · Create production RDS in the foundation VPC (snapshot-restore, Path B) + Multi-AZ + replica + PITR  [SEQ: B1]
+> **Path decided 2026-08-12 (supersedes the greenfield/fresh-empty note of
+> 2026-08-10):** the throwaway `reminder-agent-prod` (default VPC,
+> `PubliclyAccessible=true`) already carries the 5 app DBs + schema + the
+> migration ledger. RDS cannot change VPCs in-place (so still NOT a
+> `terraform import` of the old instance), but it CAN be **snapshotted and
+> restored as a new instance** into the B1 foundation VPC — carrying all 5 DBs.
+> So: no DB-creation step, no migration re-run. Operator then cleans the carried
+> test data (`infra/aws/scripts/clean-app-data.sql`), rotates the inherited
+> master credentials, swaps `.env`, and retires the throwaway. Implemented in
+> PR #45. `terraform destroy` stays safe pre-traffic (the new instance carries no
+> *production* data until cutover), so the Phase C "blast radius HIGH" warning
+> still does **not** apply to C1.
+**Scope:** `aws_db_snapshot` (of the non-TF throwaway `reminder-agent-prod`) +
+`aws_db_subnet_group` (B1 private subnets) + `aws_db_parameter_group` (postgres16,
+`rds.force_ssl=1`) + `aws_security_group` (5432 from `var.vpc_cidr` → ECS task SG
+in D2) + `aws_db_instance.primary` (`snapshot_identifier`, Multi-AZ,
+storage-encrypted w/ foundation KMS re-encrypt, PITR 30-day,
+`publicly_accessible=false`; engine/version/storage **inherited** from the
+snapshot) + `aws_db_instance.replica` (different AZ). Wire the 4 real
+`*_READ_REPLICA_URI` to the replica (currently = primary, `.env:206-209`).
+- **Operator steps (after apply):** verify the 5 DBs present on the new endpoint
+  → clean carried test data (`clean-app-data.sql`, keeps `schema_migrations`) →
+  rotate the inherited master creds (+ the `reminder_agent` app role) → swap
+  `.env` DSNs to the new endpoint (**don't** set `DB_SSL=disable`/`CORE_DB_TLS=disable`
+  for RDS) → retire `reminder-agent-prod` after soak. No `migration:apply` /
+  `init_db` from zero — the ledger is carried.
+- **DoD:** `terraform plan` clean post-apply; 5 DBs present; replica reachable
+  (`pg_stat_replication`); `SHOW ssl=on`; test data cleaned; master creds rotated;
+  `migration:status` 0 pending (ledger carried, not re-migrated).
 
 ## TICKET-C2 · ElastiCache Redis (Multi-AZ)  [SEQ: B1]  [P]
 **Scope:** `aws_elasticache_replication_group` for cache + queues. Wire `REDIS_URI`/`REDIS_CACHE_URI`.

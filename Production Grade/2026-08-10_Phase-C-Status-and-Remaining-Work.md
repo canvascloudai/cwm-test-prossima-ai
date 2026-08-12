@@ -26,7 +26,7 @@
 | **B5** `core.Dockerfile` builds `init_db`; `psql` in connectors image | #6 | #36 | Migration runner images now have what they need. |
 | **B2** Bedrock availability gate **harness + runbook** | #3 | #40 | ⚠ Harness landed; **the verdict is NOT in** — #3 is still OPEN (see §2). |
 | **C5 code half** — `TEMPORAL_ADDRESS` env override | #11 | #42 *(open)* | Dual-cloud-safe; the only Phase C code change. |
-| **C1 greenfield-RDS decision** — docs corrected | #7 | #43 *(open)* | `MANUAL_STEPS.md` + plan + tickets updated. |
+| **C1 RDS** — snapshot-restore (Path B) Terraform authored | #7 | #45 *(open)* + docs in #43 | Path B supersedes greenfield/fresh-empty: snapshot `reminder-agent-prod`, restore into foundation VPC (5 DBs carried, no re-migrate). |
 | TLS-for-Postgres code (`DB_SSL` / `CORE_DB_TLS`) | — | (2026-08-01) | Already verified live; no new DB code in Phase C. |
 
 ### 🔶 OPEN PRs (awaiting your review/merge)
@@ -35,7 +35,8 @@
 |---|---|---|---|
 | #41 | `docs/phase-b-work-history` | Phase B AGENTS.md work-history entry | docs only |
 | **#42** | `ws-2/c5-temporal-address-override` | C5 code half (`TEMPORAL_ADDRESS`) | `Refs #11` — issue stays open (IaC half remains) |
-| **#43** | `docs/aws-cutover-plan-v2` | C1 greenfield-RDS doc correction | docs only |
+| **#43** | `docs/aws-cutover-plan-v2` | Phase C ticket-sync + C1 Path-B doc correction | docs only |
+| **#45** | `ws-2/c1-greenfield-rds` | C1 RDS Terraform (Path B snapshot-restore) | `Refs #7` — issue stays open (apply gated on B2) |
 
 ### ❌ NOT STARTED — all Phase C infrastructure
 
@@ -98,26 +99,32 @@ begins.
 > C1/C2/C3/C4/C6 depend only on B1 (✅ merged). **C5 IaC depends on C1 + C3.**
 
 ### C1 · Create production RDS in the foundation VPC · #7 · [IaC+OPS]
-**Status: greenfield decision locked (PR #43), Terraform NOT started.**
+**Status: Terraform authored — PR #45 (Path B snapshot-restore); apply gated on B2 (#3).**
 
-- **What (greenfield, NOT import — decided 2026-08-10):** `aws_db_subnet_group`
-  (B1 private subnets) + `aws_db_instance.primary` (PostgreSQL **16.x**,
-  Multi-AZ, storage-encrypted w/ foundation KMS, PITR 30-day,
-  `publicly_accessible=false`) + `aws_db_instance.replica` (different AZ) + SG
-  scoped to the app (ECS task SG in D2; `var.vpc_cidr` until then).
-- **Why greenfield:** the existing `reminder-agent-prod` is a throwaway test DB
-  in the *default* VPC, `PubliclyAccessible=true`; RDS can't move VPCs in-place.
-  Greenfield = no data to corrupt, no drift, clean migration ledger, safe
-  `terraform destroy` pre-traffic. See `MANUAL_STEPS.md` → "Phase C — Greenfield
-  production RDS".
-- **Operator steps (after apply):** swap `.env` DSNs to the new endpoint (with
-  `?sslmode=require`, **don't** set `DB_SSL=disable`/`CORE_DB_TLS=disable` for
-  RDS) → `npm -w front run migration:apply` + `connectors` + `cargo run --bin init_db`
-  (fresh empty DBs = clean ledger) → verify `show ssl=on`, replica reachable,
-  `migration:status` 0 pending.
-- **Est: ~1 day** (Terraform) + migration run.
-- **DoD:** `terraform plan` clean post-apply; replica reachable; `SHOW ssl=on`;
-  migrations 0 pending.
+- **What (snapshot-restore, Path B — decided 2026-08-12; supersedes the
+  greenfield/fresh-empty wording of 2026-08-10):** `aws_db_snapshot` of the
+  throwaway `reminder-agent-prod` + `aws_db_subnet_group` (B1 private subnets) +
+  `aws_db_instance.primary` (restored from that snapshot → carries all 5 DBs +
+  schema + the migration ledger; PostgreSQL **16.x**, Multi-AZ, storage-encrypted
+  w/ foundation KMS re-encrypt, PITR 30-day, `publicly_accessible=false`;
+  engine/version/storage **inherited**) + `aws_db_instance.replica` (different AZ)
+  + `aws_db_parameter_group` (`rds.force_ssl=1`) + SG scoped to the app (ECS task
+  SG in D2; `var.vpc_cidr` until then).
+- **Why snapshot-restore (not fresh-empty, not import):** the throwaway already
+  holds the 5 DBs + ledger we want; RDS can't move VPCs in-place (so not an
+  import), but a snapshot restore into the foundation VPC carries them through.
+  No DB-creation, no migration re-run. `terraform destroy` is still safe
+  pre-traffic (no *production* data until cutover).
+- **Operator steps (after apply):** verify the 5 DBs present → clean carried test
+  data (`infra/aws/scripts/clean-app-data.sql`, keeps `schema_migrations`) →
+  rotate the inherited master creds (+ `reminder_agent` app role) → swap `.env`
+  DSNs to the new endpoint (**don't** set `DB_SSL=disable`/`CORE_DB_TLS=disable`
+  for RDS) → retire `reminder-agent-prod` after soak. **No** `migration:apply` /
+  `init_db` from zero — the ledger is carried.
+- **Est: ~1 day** (Terraform — done in PR #45) + operator clean/rotate/swap.
+- **DoD:** `terraform plan` clean post-apply; 5 DBs present; replica reachable;
+  `SHOW ssl=on`; test data cleaned; master creds rotated; `migration:status`
+  0 pending (carried, not re-migrated).
 
 ### C2 · ElastiCache Redis (Multi-AZ) · #8 · [IaC]
 **Status: NOT started.**
@@ -212,7 +219,7 @@ begins.
                               │  (both must be green)
                               ▼
    ┌── C1 RDS ──┐  ┌── C2 Redis ──┐  ┌── C3 OpenSearch ──┐  ┌── C4 Qdrant ──┐  ┌── C6 S3 ──┐
-   │  greenfield │  │              │  │   (de-risked)     │  │  2-node cluster│  │  9 buckets│
+   │  Path B     │  │              │  │   (de-risked)     │  │  2-node cluster│  │  9 buckets│
    │  ~1d        │  │  ~0.5d       │  │   ~0.5-1d         │  │  ~1d           │  │  ~0.5d    │
    └──────┬──────┘  └──────────────┘  └────────┬──────────┘  └────────────────┘  └───────────┘
           │                                     │
