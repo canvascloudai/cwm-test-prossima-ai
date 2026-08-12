@@ -16,8 +16,10 @@ infra/aws/
 ├── cloudtrail.tf     # org trail → S3
 ├── account.tf        # root MFA detection (Config) + account password policy
 ├── ecr.tf            # 7 ECR repos + lifecycle + registry scanning + GitHub OIDC build role
-├── outputs.tf        # exported ids (vpc, subnets, kms, etc.)
-└── terraform.tfvars  # per-env values (gitignored in prod; committed here for v1)
+├── rds.tf            # Phase C1: prod RDS via snapshot-restore (primary + replica + force_ssl)
+├── outputs.tf        # exported ids (vpc, subnets, kms, rds endpoints, etc.)
+├── terraform.tfvars  # per-env values (gitignored in prod; committed here for v1)
+└── scripts/          # operator helpers (clean-app-data.sql — wipe carried test data post-restore)
 ```
 
 ## Why in-repo
@@ -148,3 +150,60 @@ noisy. The full estimate is also summarized in the PR description.
 
 `ap-southeast-2` (Sydney). Single-region for v1 (Phase D TICKET-D6 makes
 `isMainRegion()` true for this region).
+
+## Phase C1 — Production RDS (snapshot-restore)
+
+`rds.tf` provisions the production Postgres via **snapshot-restore (Path B)**:
+it snapshots the existing throwaway `reminder-agent-prod` (default VPC,
+`PubliclyAccessible=true`) and restores a **new** instance into the foundation
+private subnets, carrying all 5 app DBs + schema + the migration ledger. A read
+replica in a second AZ feeds the `*_READ_REPLICA_URI`. RDS cannot move VPCs
+in-place, which is why this is a restore (new instance), not a reuse of the old
+one. Engine version, allocated storage, and storage type are **inherited** from
+the snapshot; Multi-AZ, the foundation CMK (re-encryption), the `force_ssl`
+parameter group, the SG, and the subnet group are applied at restore time.
+
+### Pre-apply verification (operator — apply is gated on the B2 verdict, issue #3)
+
+1. **Engine:** confirm the throwaway is Postgres **16.x** (the PG family is
+   `postgres16`).
+2. **Encryption:** confirm the throwaway is **storage-encrypted**. Restoring an
+   *unencrypted* snapshot as encrypted is rejected by RDS — if it is unencrypted,
+   add an `aws_db_snapshot_copy` (with `kms_key_id`) before `aws_db_instance.primary`.
+3. **`terraform plan`** must be clean (no unexpected diff) before apply.
+
+### Operator steps (after `terraform apply`)
+
+The TF runner (laptop) cannot reach a private RDS, so the one-time init runs
+from a host that can. **Recommended: temp-init** — apply once with
+`publicly_accessible = true` + your IP in the SG, do the steps below, then
+re-apply with `publicly_accessible = false` and the SG tightened. (Alternative:
+a throwaway SSM bastion EC2 in a public subnet.)
+
+1. **Verify** the 5 DBs are present on `rds_primary_endpoint`; `SHOW ssl` = `on`;
+   replica reachable via `pg_stat_replication`.
+2. **Clean the carried test data** (one per DB) — keeps `schema_migrations` so
+   the ledger stays green:
+   ```bash
+   for db in dust_front dust_connectors dust_api dust_oauth dust_databases_store; do
+     psql -h <rds_primary_endpoint> -U reminder_agent -d "$db" -f infra/aws/scripts/clean-app-data.sql
+   done
+   ```
+3. **Rotate the inherited master password** (carried from the throwaway) — enable
+   Secrets-Manager-managed rotation (`manage_master_user_password`) or set a new
+   master password. The app role `reminder_agent` is carried in the snapshot;
+   re-set its password and store it in Secrets Manager (Phase D7).
+4. **Swap `.env`** — point the 5 `*_DATABASE_URI` at `rds_primary_endpoint` and
+   the 4 `*_READ_REPLICA_URI` at `rds_replica_endpoints[0]` (same DB names; only
+   the host changes). Keep `DB_SSL` / `CORE_DB_TLS` at their default (`require`);
+   do **not** set `=disable` for RDS.
+5. **Retire the throwaway** `reminder-agent-prod` after cutover + soak (manual —
+   it is not managed by Terraform).
+
+### Cost (ap-southeast-2, ballpark)
+
+`db.t4g.small` Multi-AZ primary + single-AZ replica ≈ **3× one instance**
+(~$55–65/mo). Set `db_create_read_replica = false` for a cheaper first apply
+(the replica env vars then alias the primary until it is toggled back on).
+`db_deletion_protection = false` + `db_skip_final_snapshot = true` for the
+greenfield pre-traffic window — **flip both before prod traffic**.

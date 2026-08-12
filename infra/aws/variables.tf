@@ -119,3 +119,76 @@ variable "github_repo_id" {
   type        = string
   description = "Numeric, immutable GitHub repo ID (used in the OIDC subject claim). Find via: gh api repos/prossima-ai/Beta-App-ProssimaAI --jq .id"
 }
+
+# ---------------------------------------------------------------------------
+# Phase C1 — Production RDS (snapshot-restore from the throwaway, Path B)
+# ---------------------------------------------------------------------------
+# These scope the restored primary + read replica. Engine version, allocated
+# storage, and storage type are INHERITED from the source snapshot on restore
+# (specifying them would error on mismatch), so they are intentionally not
+# exposed as variables here.
+
+variable "source_db_instance_identifier" {
+  type        = string
+  description = <<EOF
+DB instance identifier of the throwaway instance to snapshot + restore from
+(Path B). Default is the existing ap-southeast-2 test instance. The instance
+itself is NOT imported into Terraform — only snapshotted; it is retired
+manually after cutover.
+EOF
+  default     = "reminder-agent-prod"
+}
+
+variable "db_instance_class" {
+  type        = string
+  description = "Instance class for the restored primary + replica. db.t4g.small matches the throwaway; bump to medium/large for prod traffic once front's 130 tables are loaded."
+  default     = "db.t4g.small"
+}
+
+variable "db_multi_az" {
+  type        = bool
+  description = "Multi-AZ for the primary (synchronous standby in a second AZ). Doubles primary cost; required for the prod HA target."
+  default     = true
+}
+
+variable "db_backup_retention_period" {
+  type        = number
+  description = "Automated-backup retention in days (the PITR window). 30 is the plan target; >0 on the replica makes it promotable."
+  default     = 30
+  validation {
+    condition     = var.db_backup_retention_period >= 0 && var.db_backup_retention_period <= 35
+    error_message = "db_backup_retention_period must be 0–35 days (RDS limit)."
+  }
+}
+
+variable "db_deletion_protection" {
+  type        = bool
+  description = <<EOF
+RDS deletion protection. false for the greenfield pre-traffic window so
+`terraform destroy` is safe (clean re-create). FLIP TO TRUE before accepting
+prod traffic.
+EOF
+  default     = false
+}
+
+variable "db_skip_final_snapshot" {
+  type        = bool
+  description = <<EOF
+Skip the final snapshot on destroy. true for the greenfield pre-traffic window
+(pairs with db_deletion_protection=false so destroy works). Set false (and
+db_deletion_protection=true) before prod so a final snapshot is captured on
+any destroy.
+EOF
+  default     = true
+}
+
+variable "db_create_read_replica" {
+  type        = bool
+  description = <<EOF
+Provision a read replica in a second AZ. true by default — the app's 4
+*_READ_REPLICA_URI env vars (front runtime + production_checks + core backfill
+tools) expect a reachable replica. Set false for a cheaper first apply; the
+replica env vars then alias the primary until this is toggled back on.
+EOF
+  default     = true
+}

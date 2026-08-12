@@ -46,3 +46,47 @@ output "vpc_endpoints_security_group_id" {
   description = "SG ID attached to interface VPC endpoints (reusable by app SGs that must reach endpoints)."
   value       = aws_security_group.vpc_endpoints.id
 }
+
+# ---------------------------------------------------------------------------
+# Phase C1 — Production RDS outputs (consumed by D2 task defs + D7 Secrets).
+# ---------------------------------------------------------------------------
+
+output "rds_primary_endpoint" {
+  description = "host:port of the restored primary — populate the 5 *_DATABASE_URI."
+  value       = aws_db_instance.primary.endpoint
+}
+
+output "rds_primary_address" {
+  description = "host (no port) of the restored primary."
+  value       = aws_db_instance.primary.address
+}
+
+output "rds_primary_arn" {
+  description = "ARN of the restored primary."
+  value       = aws_db_instance.primary.arn
+}
+
+output "rds_replica_endpoints" {
+  description = "List of host:port for read replicas (empty if var.db_create_read_replica=false) — populate the 4 *_READ_REPLICA_URI."
+  value       = aws_db_instance.replica[*].endpoint
+}
+
+output "rds_security_group_id" {
+  description = "SG in front of the RDS instances — reference as a source in D2's ECS task SG."
+  value       = aws_security_group.rds.id
+}
+
+output "rds_subnet_group_name" {
+  description = "DB subnet group name (foundation private subnets)."
+  value       = aws_db_subnet_group.app.name
+}
+
+output "rds_parameter_group_name" {
+  description = "Parameter group name (postgres16, rds.force_ssl=1)."
+  value       = aws_db_parameter_group.app.name
+}
+
+output "rds_snapshot_id" {
+  description = "ID of the throwaway snapshot used as the restore source (retained as the first prod-from-throwaway backup)."
+  value       = aws_db_snapshot.app_from_throwaway.id
+}
