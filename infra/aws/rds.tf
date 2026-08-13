@@ -130,7 +130,7 @@ resource "aws_db_instance" "primary" {
   instance_class = var.db_instance_class
 
   storage_type      = "gp3"
-  allocated_storage = var.db_allocated_storage
+  allocated_storage = var.db_allocated_storage_gb
 
   multi_az          = var.db_multi_az
   availability_zone = var.db_multi_az ? null : local.az_names[0]

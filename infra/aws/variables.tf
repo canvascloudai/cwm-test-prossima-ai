@@ -144,13 +144,13 @@ variable "db_instance_class" {
   default     = "db.t4g.small"
 }
 
-variable "db_allocated_storage" {
+variable "db_allocated_storage_gb" {
   type        = number
   description = "Allocated storage (GB) on gp3 for the primary. The schema + the migration ledger are small; resize (modify, not recreate) post-apply if a larger volume is wanted."
   default     = 50
   validation {
-    condition     = var.db_allocated_storage >= 20 && var.db_allocated_storage <= 65536
-    error_message = "db_allocated_storage must be 20–65536 GB (RDS gp3 limits)."
+    condition     = var.db_allocated_storage_gb >= 20 && var.db_allocated_storage_gb <= 65536
+    error_message = "db_allocated_storage_gb must be 20–65536 GB (RDS gp3 limits)."
   }
 }
 
