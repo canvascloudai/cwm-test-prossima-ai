@@ -191,10 +191,18 @@ prefer the bastion in a private subnet, add `ssm` + `ssmmessages` +
 
 **One-off bastion** (run once, delete after init):
 ```bash
-# 0. Prereq: an SSM instance profile (role + AmazonSSMManagedInstanceCore). If
-#    one does not exist yet, create it once, or reuse the Phase-D2 ECS task role.
-#    No key pair or inbound rule is required — Session Manager uses an outbound
-#    connection to the SSM service.
+# 0. Prereq: a dedicated EC2 instance profile for SSM. EC2 requires an instance
+#    profile whose role is trusted by `ec2.amazonaws.com` — an ECS task role
+#    (trusted by `ecs-tasks.amazonaws.com`) CANNOT be passed to
+#    `--iam-instance-profile`, so do NOT reuse the Phase-D2 ECS task role here.
+#    Create one once (no key pair or inbound rule is needed — Session Manager
+#    uses an outbound connection to the SSM service):
+aws iam create-role --role-name prossima-ssm-bastion \
+  --assume-role-policy-document '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"ec2.amazonaws.com"},"Action":"sts:AssumeRole"}]}'
+aws iam attach-role-policy --role-name prossima-ssm-bastion \
+  --policy-arn arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+aws iam create-instance-profile --instance-profile-name prossima-ssm-bastion
+aws iam add-role-to-instance-profile --instance-profile-name prossima-ssm-bastion --role-name prossima-ssm-bastion
 
 # 1. Launch a small Amazon Linux 2023 instance in a PUBLIC subnet, enrolled in
 #    SSM (~1-2 min to come online):
@@ -202,7 +210,7 @@ BASTION_ID=$(aws ec2 run-instances \
   --image-id $(aws ssm get-parameter --name /aws/service/ami-amazon-linux-latest/al2023-ami-x86_64-minimal --query 'Parameter.Value' --output text) \
   --instance-type t3.micro \
   --subnet-id <a_public_subnet_id> \
-  --iam-instance-profile Name=<ssm_managed_instance_profile> \
+  --iam-instance-profile Name=prossima-ssm-bastion \
   --tag-specifications 'ResourceType=instance,Tags=[{Key=Name,Value=prossima-c1-init-bastion}]' \
   --query 'Instances[0].InstanceId' --output text)
 
@@ -221,8 +229,21 @@ PGPASSWORD="$MASTER_PW" psql -X -v ON_ERROR_STOP=1 \
   -v app_password="$REMINDER_AGENT_PASSWORD" \
   -f infra/aws/scripts/init-app-databases.sql
 
-# 4. Run migrations through the same tunnel (AWS_MIGRATION_MANUAL_STEPS.md §R3),
-#    then verify: SHOW ssl = on; pg_stat_replication shows the replica.
+# 4. Run migrations THROUGH THE TUNNEL. The session in step 2 forwards the
+#    private RDS to localhost:5432, but the migration tools read *_DATABASE_URI
+#    from .env (the PRIVATE endpoint) — those DSNs cannot connect from the
+#    laptop. Override each to localhost for the run, using the reminder_agent
+#    role created in step 3 (it owns the DBs). sslmode=require stays — the RDS
+#    enforces TLS, and `require` does not check the hostname, so localhost works:
+PW="$REMINDER_AGENT_PASSWORD"   # set in step 3
+FRONT_DATABASE_URI="postgresql://reminder_agent:${PW}@localhost:5432/dust_front?sslmode=require" \
+  npm -w front run migration:apply
+CONNECTORS_DATABASE_URI="postgresql://reminder_agent:${PW}@localhost:5432/dust_connectors?sslmode=require" \
+  npm -w connectors run migration:apply
+CORE_DATABASE_URI="postgresql://reminder_agent:${PW}@localhost:5432/dust_api?sslmode=require" \
+OAUTH_DATABASE_URI="postgresql://reminder_agent:${PW}@localhost:5432/dust_oauth?sslmode=require" \
+  ( cd core && cargo run --bin init_db )
+# then verify: SHOW ssl = on; pg_stat_replication shows the replica.
 
 # 5. Tear the bastion down (it is not managed by Terraform):
 aws ec2 terminate-instances --instance-ids "$BASTION_ID"
