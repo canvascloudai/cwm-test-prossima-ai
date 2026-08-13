@@ -169,7 +169,7 @@ now support TLS and are **env-gated** so local Docker dev is unaffected:
 > globally would disable encryption to RDS.
 
 ### R1. Provision RDS  (you, AWS — before editing `.env`)
-1. RDS PostgreSQL **16.x** (the production RDS; local Docker is `postgres:14.1` — see R3), `db.t4g.small`
+1. RDS PostgreSQL **14.x** (match local `postgres:14.1`), `db.t4g.small`
    (~1,500 max_connections headroom; `micro` is too tight for ~64 app conns),
    20 GB gp3, single-AZ, **private subnets only**, Publicly accessible = No.
 2. Security group: inbound TCP 5432 only from the app VPC/subnets.
@@ -182,7 +182,7 @@ now support TLS and are **env-gated** so local Docker dev is unaffected:
 4. App user with full DDL+data on the 4 live DBs **and `CREATEDB`** (migration
    `:generate` builds a shadow DB):
    ```sql
-   GRANT ALL ON DATABASE dust_front TO reminder_agent;  -- repeat per DB
+   GRANT ALL ON DATABASE dust_front TO dust_app;  -- repeat per DB
    ```
 
 ### R2. Point `.env` at RDS  (you — has your password)
@@ -192,15 +192,15 @@ getter throws at runtime if a replica code-path runs). Keep a backup of the
 current local-Docker values as `.env.local-docker`.
 
 ```bash
-FRONT_DATABASE_URI=postgresql://reminder_agent:<pw>@<rds-host>:5432/dust_front?sslmode=require
-FRONT_DATABASE_READ_REPLICA_URI=postgresql://reminder_agent:<pw>@<rds-host>:5432/dust_front?sslmode=require
-CONNECTORS_DATABASE_URI=postgresql://reminder_agent:<pw>@<rds-host>:5432/dust_connectors?sslmode=require
-CONNECTORS_DATABASE_READ_REPLICA_URI=postgresql://reminder_agent:<pw>@<rds-host>:5432/dust_connectors?sslmode=require
-CORE_DATABASE_URI=postgresql://reminder_agent:<pw>@<rds-host>:5432/dust_api?sslmode=require
-CORE_DATABASE_READ_REPLICA_URI=postgresql://reminder_agent:<pw>@<rds-host>:5432/dust_api?sslmode=require
-OAUTH_DATABASE_URI=postgresql://reminder_agent:<pw>@<rds-host>:5432/dust_oauth?sslmode=require
-OAUTH_DATABASE_READ_REPLICA_URI=postgresql://reminder_agent:<pw>@<rds-host>:5432/dust_oauth?sslmode=require
-DATABASES_STORE_DATABASE_URI=postgresql://reminder_agent:<pw>@<rds-host>:5432/dust_databases_store?sslmode=require
+FRONT_DATABASE_URI=postgresql://dust_app:<pw>@<rds-host>:5432/dust_front?sslmode=require
+FRONT_DATABASE_READ_REPLICA_URI=postgresql://dust_app:<pw>@<rds-host>:5432/dust_front?sslmode=require
+CONNECTORS_DATABASE_URI=postgresql://dust_app:<pw>@<rds-host>:5432/dust_connectors?sslmode=require
+CONNECTORS_DATABASE_READ_REPLICA_URI=postgresql://dust_app:<pw>@<rds-host>:5432/dust_connectors?sslmode=require
+CORE_DATABASE_URI=postgresql://dust_app:<pw>@<rds-host>:5432/dust_api?sslmode=require
+CORE_DATABASE_READ_REPLICA_URI=postgresql://dust_app:<pw>@<rds-host>:5432/dust_api?sslmode=require
+OAUTH_DATABASE_URI=postgresql://dust_app:<pw>@<rds-host>:5432/dust_oauth?sslmode=require
+OAUTH_DATABASE_READ_REPLICA_URI=postgresql://dust_app:<pw>@<rds-host>:5432/dust_oauth?sslmode=require
+DATABASES_STORE_DATABASE_URI=postgresql://dust_app:<pw>@<rds-host>:5432/dust_databases_store?sslmode=require
 ```
 > front/connectors get SSL **both** ways: `?sslmode=require` in the URI (covers
 > `psql` migrations) **and** the Sequelize `dialectOptions.ssl` (now the default
