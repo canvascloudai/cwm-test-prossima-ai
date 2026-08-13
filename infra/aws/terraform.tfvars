@@ -32,8 +32,9 @@ enable_nat_gateway = false
 # ---------------------------------------------------------------------------
 # db_engine_version is a REQUIRED variable (no default), so it must be set here
 # for `./tf.sh plan` (which runs with -input=false and cannot prompt). Pin a
-# PostgreSQL 16.x minor (the parameter-group family is postgres16). Confirm or
-# pick a newer minor with:
+# PostgreSQL 16.x minor (the parameter-group family is postgres16). 16.14 is
+# what the throwaway/test instance runs (so the app + migrations were validated
+# against it). Confirm or pick a newer minor with:
 #   aws rds describe-db-engine-versions --engine postgres \
 #     --query 'DBEngineVersions[].DBEngineVersion' --output text | tr '\t' '\n' | grep '^16'
-db_engine_version = "16.4"
+db_engine_version = "16.14"
