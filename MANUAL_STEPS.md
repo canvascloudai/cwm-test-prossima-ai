@@ -181,20 +181,20 @@ now support TLS and are **env-gated** so local Docker dev is unaffected:
    CREATE DATABASE dust_api; CREATE DATABASE dust_oauth;
    CREATE DATABASE dust_databases_store;  -- orphaned; parity only
    ```
-4. Make `dust_app` the **owner** of each DB. Since PostgreSQL 15+, `PUBLIC` no
+4. Make `reminder_agent` the **owner** of each DB. Since PostgreSQL 15+, `PUBLIC` no
    longer has `CREATE` on the `public` schema (only `USAGE`), so a role granted
    only database-level privileges cannot `CREATE TABLE` — migrations fail with
    `permission denied for schema public`. DB ownership confers `CREATE` on
    `public` automatically (via the `pg_database_owner` role) and is what
    pg-schema-diff requires (the migrating role must own the objects it diffs):
    ```sql
-   ALTER DATABASE dust_front       OWNER TO dust_app;
-   ALTER DATABASE dust_connectors  OWNER TO dust_app;
-   ALTER DATABASE dust_api         OWNER TO dust_app;
-   ALTER DATABASE dust_oauth       OWNER TO dust_app;
+   ALTER DATABASE dust_front       OWNER TO reminder_agent;
+   ALTER DATABASE dust_connectors  OWNER TO reminder_agent;
+   ALTER DATABASE dust_api         OWNER TO reminder_agent;
+   ALTER DATABASE dust_oauth       OWNER TO reminder_agent;
    ```
-   Least-privilege alternative (if `dust_app` must not own the DB — run connected
-   to each DB): `GRANT USAGE, CREATE ON SCHEMA public TO dust_app;`
+   Least-privilege alternative (if `reminder_agent` must not own the DB — run connected
+   to each DB): `GRANT USAGE, CREATE ON SCHEMA public TO reminder_agent;`
 
 ### R2. Point `.env` at RDS  (you — has your password)
 Replace the 5 DSNs with the RDS endpoint + `?sslmode=require`, and **add the 4
@@ -203,15 +203,15 @@ getter throws at runtime if a replica code-path runs). Keep a backup of the
 current local-Docker values as `.env.local-docker`.
 
 ```bash
-FRONT_DATABASE_URI=postgresql://dust_app:<pw>@<rds-host>:5432/dust_front?sslmode=require
-FRONT_DATABASE_READ_REPLICA_URI=postgresql://dust_app:<pw>@<rds-host>:5432/dust_front?sslmode=require
-CONNECTORS_DATABASE_URI=postgresql://dust_app:<pw>@<rds-host>:5432/dust_connectors?sslmode=require
-CONNECTORS_DATABASE_READ_REPLICA_URI=postgresql://dust_app:<pw>@<rds-host>:5432/dust_connectors?sslmode=require
-CORE_DATABASE_URI=postgresql://dust_app:<pw>@<rds-host>:5432/dust_api?sslmode=require
-CORE_DATABASE_READ_REPLICA_URI=postgresql://dust_app:<pw>@<rds-host>:5432/dust_api?sslmode=require
-OAUTH_DATABASE_URI=postgresql://dust_app:<pw>@<rds-host>:5432/dust_oauth?sslmode=require
-OAUTH_DATABASE_READ_REPLICA_URI=postgresql://dust_app:<pw>@<rds-host>:5432/dust_oauth?sslmode=require
-DATABASES_STORE_DATABASE_URI=postgresql://dust_app:<pw>@<rds-host>:5432/dust_databases_store?sslmode=require
+FRONT_DATABASE_URI=postgresql://reminder_agent:<pw>@<rds-host>:5432/dust_front?sslmode=require
+FRONT_DATABASE_READ_REPLICA_URI=postgresql://reminder_agent:<pw>@<rds-host>:5432/dust_front?sslmode=require
+CONNECTORS_DATABASE_URI=postgresql://reminder_agent:<pw>@<rds-host>:5432/dust_connectors?sslmode=require
+CONNECTORS_DATABASE_READ_REPLICA_URI=postgresql://reminder_agent:<pw>@<rds-host>:5432/dust_connectors?sslmode=require
+CORE_DATABASE_URI=postgresql://reminder_agent:<pw>@<rds-host>:5432/dust_api?sslmode=require
+CORE_DATABASE_READ_REPLICA_URI=postgresql://reminder_agent:<pw>@<rds-host>:5432/dust_api?sslmode=require
+OAUTH_DATABASE_URI=postgresql://reminder_agent:<pw>@<rds-host>:5432/dust_oauth?sslmode=require
+OAUTH_DATABASE_READ_REPLICA_URI=postgresql://reminder_agent:<pw>@<rds-host>:5432/dust_oauth?sslmode=require
+DATABASES_STORE_DATABASE_URI=postgresql://reminder_agent:<pw>@<rds-host>:5432/dust_databases_store?sslmode=require
 ```
 > front/connectors get SSL **both** ways: `?sslmode=require` in the URI (covers
 > `psql` migrations) **and** the Sequelize `dialectOptions.ssl` (now the default
@@ -298,13 +298,13 @@ The foundation VPC + private subnets + KMS CMK already exist in `infra/aws/`
 3. **`aws_db_instance.replica`** — read replica, same subnet group, different AZ.
    This becomes the **real** `*_READ_REPLICA_URI` (the `.env` replicas currently
    all point at the primary).
-4. **5 logical DBs + make `dust_app` the owner of each** (same DBs as R1 step 3:
+4. **5 logical DBs + make `reminder_agent` the owner of each** (same DBs as R1 step 3:
    `dust_front`, `dust_connectors`, `dust_api`, `dust_oauth`,
    `dust_databases_store`). **Owner, not just `GRANT … ON DATABASE`** —
    PostgreSQL 16 revoked `CREATE` on `public` from `PUBLIC`, so a non-owner role
    cannot run migrations (`CREATE TABLE` → `permission denied for schema
    public`), and pg-schema-diff requires the migrating role to own the objects it
-   diffs. Same `ALTER DATABASE … OWNER TO dust_app;` per DB as R1 step 4.
+   diffs. Same `ALTER DATABASE … OWNER TO reminder_agent;` per DB as R1 step 4.
 
 ### C1-ENV. Point `.env` at the new RDS  (when the app is ready to use it)
 

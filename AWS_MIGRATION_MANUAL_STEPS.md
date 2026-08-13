@@ -414,7 +414,7 @@ is unaffected.
 > RDS keeps the default (TLS). Setting them globally disables RDS encryption.
 
 ### R1. Provision RDS (if not already)
-RDS PostgreSQL 14.x, `db.t4g.small`, 20 GB gp3, single-AZ, **private subnets
+RDS PostgreSQL 16.x, `db.t4g.small`, 20 GB gp3, single-AZ, **private subnets
 only**, Publicly accessible = No. SG inbound TCP 5432 only from app VPC
 subnets. Create the 5 logical DBs (`dust_front`, `dust_connectors`, `dust_api`,
 `dust_oauth`, `dust_databases_store`) and an app user with full DDL+data **and
