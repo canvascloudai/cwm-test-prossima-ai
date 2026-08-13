@@ -2,11 +2,13 @@
 
 > **Purpose:** a single, complete reference for proceeding with Phase C (Managed
 > Stateful Infra, WS-2) so that the app is **fully working after Phase D ends**.
-> Read this before touching any Phase C ticket. It supersedes nothing — it
-> summarizes state and pins the ordering the other docs (plan + tickets + workflow)
+> Read this before touching any Phase C ticket. **For canonical per-ticket
+> scope + DoD, see `2026-08-06_V2-aws-tickets.md` (Phase C tickets) — this doc
+> summarizes current state and ordering only; where the two differ on scope, the
+> ticket wins.** It pins the ordering the other docs (plan + tickets + workflow)
 > assume.
 >
-> **Snapshot date:** 2026-08-10. **Tracking:** GitHub issues #7–#12
+> **Snapshot date:** 2026-08-10 (updated 2026-08-13). **Tracking:** GitHub issues #7–#12
 > (Phase C milestone), epic #1. **Source docs:** `2026-08-06_V2b-…grilled.md`
 > (plan), `2026-08-06_V2-aws-tickets.md` (tickets), `2026-08-06_V2-github-workflow.md`
 > (how to work an issue).
@@ -24,9 +26,9 @@
 | **B3** ECR repos (7) + lifecycle + GitHub OIDC build role | #4 | #38 | `infra/aws/ecr.tf`. |
 | **B4** `build-aws.yml` GHA (build → ECR) | #5 | #39 | Depot engine, front dual-target. |
 | **B5** `core.Dockerfile` builds `init_db`; `psql` in connectors image | #6 | #36 | Migration runner images now have what they need. |
-| **B2** Bedrock availability gate **harness + runbook** | #3 | #40 | ⚠ Harness landed; **the verdict is NOT in** — #3 is still OPEN (see §2). |
-| **C5 code half** — `TEMPORAL_ADDRESS` env override | #11 | #42 *(open)* | Dual-cloud-safe; the only Phase C code change. |
-| **C1 greenfield-RDS decision** — docs corrected | #7 | #43 *(open)* | `MANUAL_STEPS.md` + plan + tickets updated. |
+| **B2** Bedrock availability gate | #3 | #40 | ✅ **PASS** (2026-08-12, #3 closed). Region locked ap-southeast-2; DeepSeek + Mistral proven live. Claude account-access is a non-blocking follow-up. |
+| **C5 code half** — `TEMPORAL_ADDRESS` env override | #11 | #42 *(open)* | Dual-cloud-safe. One of **two** Phase C code changes (the C3 ES→OpenSearch client swap is the other). |
+| **C1 RDS** — fresh-create (Path A) Terraform | #7 | **#45 ✅ merged** | `infra/aws/rds.tf` as-built; apply gated on tfstate (B2 ✅). #7 open until apply + `init-app-databases.sql` + migrate. |
 | TLS-for-Postgres code (`DB_SSL` / `CORE_DB_TLS`) | — | (2026-08-01) | Already verified live; no new DB code in Phase C. |
 
 ### 🔶 OPEN PRs (awaiting your review/merge)
@@ -34,39 +36,34 @@
 | PR | Branch | Merges what | Close behavior |
 |---|---|---|---|
 | #41 | `docs/phase-b-work-history` | Phase B AGENTS.md work-history entry | docs only |
-| **#42** | `ws-2/c5-temporal-address-override` | C5 code half (`TEMPORAL_ADDRESS`) | `Refs #11` — issue stays open (IaC half remains) |
-| **#43** | `docs/aws-cutover-plan-v2` | C1 greenfield-RDS doc correction | docs only |
+| **#42** | `ws-2/c5-temporal-address-override` | C5 code half (`TEMPORAL_ADDRESS`) | `Refs #11` — issue stays open (IaC half + mTLS remain) |
+| **#46** | `ws-3/plan-v2-landing` | Plan V2 docs (plan + tickets + workflow) | docs only |
+| **#47** | `ws-2/phase-c-status-sync` | This status doc (stacked on #46) | docs only |
+| **#48** | `ws-2/c1-rds-strategy` | C1 Path-A doc reconciliation | docs only |
+| **#49** | `ws-3/c6-multi-bucket-test` | C6 all-8-bucket smoke matrix | code (test) |
 
-### ❌ NOT STARTED — all Phase C infrastructure
+### 🔶 Phase C infrastructure — 1 of 6 authored
 
-**All six C-tickets' Terraform is unbuilt.** Nothing in `infra/aws/` beyond the
-Phase B foundation exists yet. The work breakdown is in §3.
+**C1 RDS Terraform is merged** (`infra/aws/rds.tf`, PR #45); **C2 / C3 / C4 /
+C5-IaC / C6 are unbuilt.** The work breakdown is in §3.
 
 ---
 
-## 2. ⛔ Two compulsory prerequisites — block ALL `terraform apply`
+## 2. ⛔ Prerequisites for `terraform apply`
 
-These must be resolved **before any Phase C `terraform apply`**. Authoring the
-`.tf` (no spend) is safe now; **applying is not**, until both are cleared.
+Authoring the `.tf` (no spend) is safe now. **Applying** Phase C requires the
+state backend below; the B2 premise gate is **clear**.
 
-### P-1. B2 premise gate — issue #3, OPEN (can reopen the REGION decision)
+### P-1. B2 premise gate — ✅ PASS (issue #3 closed 2026-08-12)
 
-`#3` verifies that every required Bedrock model (Claude / Mistral / DeepSeek
-families) is available in **ap-southeast-2**, even cross-region. The harness
-landed (#40) but **no verdict has been pasted into the issue**.
+`#3` verified every required Bedrock model (Claude / Mistral / DeepSeek
+families) is available in **ap-southeast-2**. **Verdict: PASS** — catalog
+confirmed, DeepSeek + Mistral proven live end-to-end; the region decision is
+locked. Claude account-access requests are a **non-blocking operational
+follow-up**, not an apply gate. **Phase C `terraform apply` is unblocked by B2.**
 
-- **If PASS:** close #3, unblock Phase C applies. Proceed.
-- **If FAIL:** the **region decision reopens** — every ap-southeast-2-locked
-  resource (all of Phase C) would be in the wrong region. Do NOT apply any C
-  Terraform until the region is re-confirmed.
-
-> The existing live test RDS is in ap-southeast-2, and the LiteLLM integration
-> is wired for that region — both strong signals the region is likely fine. But
-> the gate exists precisely because "likely fine" isn't "verified." **Run it.**
-
-**Action (operator):** `cd scripts/bedrock && ./check-bedrock-availability.sh`
-with real AWS creds → paste raw output + `VERDICT: PASS|FAIL` into #3 → close or
-escalate. **Same-day deliverable per the plan.**
+(The gate is retained in the plan because a *future* "required model absent"
+finding would reopen the region; it does not block the current cutover.)
 
 ### P-2. Terraform state backend bootstrap — operator-owned, UNVERIFIED
 
@@ -97,27 +94,27 @@ begins.
 > **All six are `[IaC]` + `[OPS]` except C5 (also `[CODE]`, code half done).**
 > C1/C2/C3/C4/C6 depend only on B1 (✅ merged). **C5 IaC depends on C1 + C3.**
 
-### C1 · Create production RDS in the foundation VPC · #7 · [IaC+OPS]
-**Status: greenfield decision locked (PR #43), Terraform NOT started.**
+### C1 · Production RDS — fresh-create (Path A) in the foundation VPC · #7 · [IaC+OPS]
+**Status: ✅ Terraform MERGED (PR #45); apply gated on tfstate (P-2). Issue #7 open until apply + DB init + migrate.**
 
-- **What (greenfield, NOT import — decided 2026-08-10):** `aws_db_subnet_group`
-  (B1 private subnets) + `aws_db_instance.primary` (PostgreSQL **16.x**,
-  Multi-AZ, storage-encrypted w/ foundation KMS, PITR 30-day,
-  `publicly_accessible=false`) + `aws_db_instance.replica` (different AZ) + SG
-  scoped to the app (ECS task SG in D2; `var.vpc_cidr` until then).
-- **Why greenfield:** the existing `reminder-agent-prod` is a throwaway test DB
-  in the *default* VPC, `PubliclyAccessible=true`; RDS can't move VPCs in-place.
-  Greenfield = no data to corrupt, no drift, clean migration ledger, safe
-  `terraform destroy` pre-traffic. See `MANUAL_STEPS.md` → "Phase C — Greenfield
-  production RDS".
-- **Operator steps (after apply):** swap `.env` DSNs to the new endpoint (with
-  `?sslmode=require`, **don't** set `DB_SSL=disable`/`CORE_DB_TLS=disable` for
-  RDS) → `npm -w front run migration:apply` + `connectors` + `cargo run --bin init_db`
-  (fresh empty DBs = clean ledger) → verify `show ssl=on`, replica reachable,
-  `migration:status` 0 pending.
-- **Est: ~1 day** (Terraform) + migration run.
-- **DoD:** `terraform plan` clean post-apply; replica reachable; `SHOW ssl=on`;
-  migrations 0 pending.
+- **What (fresh-create, Path A — revised 2026-08-13):** `infra/aws/rds.tf` —
+  `aws_db_subnet_group` (B1 private subnets) + `aws_db_instance.primary`
+  (PostgreSQL **16.x** declared, Multi-AZ, storage-encrypted w/ foundation CMK,
+  `manage_master_user_password=true`, `publicly_accessible=false`,
+  `lifecycle.prevent_destroy=true`) + `aws_db_instance.replica` (different AZ,
+  `replicate_source_db=primary.arn`) + SG (5432 from `var.vpc_cidr` → ECS task
+  SG in D2). **Canonical scope/DoD: see TICKET-C1.**
+- **Why fresh-create (not snapshot-restore, not import):** the snapshot-restore
+  (Path B) was blocked — the throwaway `reminder-agent-prod` is in a different
+  account, encrypted with AWS's un-shareable default key, and carried no data
+  worth preserving. Fresh-create sidesteps the cross-account dance and starts a
+  clean `schema_migrations` ledger. RDS can't move VPCs in-place (not an import).
+- **Operator steps (after apply):** SSM Session Manager bastion → fetch the
+  RDS-managed master password from Secrets Manager → run
+  `infra/aws/scripts/init-app-databases.sql` (5 DBs + `reminder_agent` role) →
+  `migration:apply` + `init_db` (fresh ledger) → swap `.env` DSNs (**don't** set
+  `DB_SSL=disable`/`CORE_DB_TLS=disable` for RDS) → retire `reminder-agent-prod`.
+- **Est: ~1 day** (Terraform — done) + init/migrate/swap.
 
 ### C2 · ElastiCache Redis (Multi-AZ) · #8 · [IaC]
 **Status: NOT started.**
@@ -129,58 +126,69 @@ begins.
 - **Est: ~0.5 day.**
 - **DoD:** `redis-cli` from a private-subnet task connects to both; app pings.
 
-### C3 · OpenSearch Service domain · #9 · [IaC]
-**Status: NOT started. ⚠ flag is RESOLVED (de-risked by code investigation).**
+### C3 · OpenSearch Service domain + ES→OpenSearch client swap · #9 · [CODE+IaC]
+**Status: NOT started. ⚠ reopened — a client swap IS required (was "de-risked / no code change").**
 
-- **What:** `aws_opensearch_domain`, **engine OpenSearch 2.x (e.g. 2.13+)**.
-  Investigation confirmed: the app uses ES client `^8.15.0` but the **entire API
-  surface is 7.x-compatible** (no kNN/dense_vector, no runtime fields, no 8.x-only
-  DSL). The only non-default dependency — the **`analysis-icu`** plugin (used by
-  `user_search`) — is **bundled** on OpenSearch Service 2.x. No code change
-  needed.
-- **After apply:** create the 3 live indices via `scripts/create_elasticsearch_index.ts`
-  (`agent_message_analytics`, `user_search`, `agent_document_outputs`); set
-  `ELASTICSEARCH_URL`/`USERNAME`/`PASSWORD` to the domain's master-user creds.
+- **What:** `aws_opensearch_domain` (engine OpenSearch 2.x) **AND swap the app's
+  client to `@opensearch-project/opensearch`.** Investigation: front uses
+  `@elastic/elasticsearch ^8.15.0` as a **plain v8 client**
+  (`front/lib/api/elasticsearch.ts:107-111`, no `compatibility:7` mode) whose
+  product-check can reject a non-Elastic server — so a swap is needed (the query
+  DSL itself is 7.x-compatible). The `user_search` index uses **`analysis-icu`**
+  (bundled on OpenSearch 2.x, but the domain must ship it). **Canonical scope/DoD:
+  see TICKET-C3.** (C3 is now a code change, not "no code change".)
+- **After apply + code swap:** create the 3 live indices via
+  `tsx front/scripts/create_elasticsearch_index.ts --index-name <name> --index-version 1`
+  for `agent_message_analytics`, `user_search`, `agent_document_outputs`; set
+  `ELASTICSEARCH_URL`/`USERNAME`/`PASSWORD`.
 - **Est: ~0.5–1 day.**
-- **DoD:** version parity; app indexing works against the new domain.
+- **DoD:** client swapped (`tsgo` clean); live `ping()` + index + search works.
 
-### C4 · Qdrant on EC2 (primary + secondary) · #10 · [IaC+OPS]
+### C4 · Qdrant on EC2 (primary + secondary, authenticated) · #10 · [IaC+OPS]
 **Status: NOT started.**
 
 - **What:** 2 × `aws_instance` in B1 private subnets replicating the
-  `docker-compose.yml:12-44` topology: image `qdrant/qdrant:v1.18.3`, ports
+  `docker-compose.yml` Qdrant topology: image `qdrant/qdrant:v1.18.3`, ports
   **6333 (REST) / 6334 (gRPC) / 6335 (gossip)**, secondary joins via
   `--bootstrap`, EBS for `/qdrant/storage`, `aws_backup_plan` for snapshots, SG
   scoped to the ECS task SG. Point `QDRANT_CLUSTER_0_URL` at the primary's 6334.
+- **⚠ Auth is mandatory at boot:** core reads `QDRANT_CLUSTER_0_URL` **AND**
+  `QDRANT_CLUSTER_0_API_KEY` (`core/src/data_sources/qdrant.rs:83-96`) and
+  **fails to start** if the API key is absent (`core/bin/core_api.rs:92`).
+  Provision Qdrant API-key auth and inject the key via D2/D7.
 - **Key fact:** the app talks to **one** endpoint (`QDRANT_CLUSTER_0_URL`, gRPC
-  6334, in `core/` Rust). The "secondary" is a **Qdrant-native cluster peer**
-  (replication_factor=2 already configured in `create_collection.rs`), NOT an
-  app-level read-replica. No app-side fanout to wire.
-- **Operator step:** migrate collections from docker Qdrant (snapshot/restore or
-  re-embed). Vectors are 1536-dim Cosine, int8-quantized, on-disk.
+  6334, in `core/` Rust); the "secondary" is a Qdrant-native cluster peer
+  (`replication_factor=2` in `create_collection.rs`), not an app read-replica.
+- **Correction:** dimensions are **embedder-dependent** (`create_collection.rs:137`
+  → `embedder.embedding_size()`: OpenAI=1536, **Mistral=1024**), not a fixed
+  1536; quantization is scalar int8 with **`always_ram: true`** (not "on-disk").
+  **Canonical scope/DoD: see TICKET-C4.**
 - **Est: ~1 day.**
-- **DoD:** both nodes reachable; collection migration succeeds; snapshots scheduled.
+- **DoD:** both nodes reachable + cluster healthy; **authenticated**; migration succeeds; snapshots scheduled.
 
 ### C5 · Temporal self-hosted on ECS · #11 · [CODE+IaC]
-**Status: CODE half ⏳ in review (PR #42 open, not yet merged); IaC half NOT started (blocked on C1+C3).**
+**Status: CODE half ⏳ in review (PR #42); IaC half NOT started (blocked on C1+C3).**
 
-- **Code (⏳ in review — PR #42 open, not yet merged):** `TEMPORAL_ADDRESS` env override in
+- **Code (`TEMPORAL_ADDRESS`, PR #42 ⏳ open):** env override in
   `front/lib/temporal.ts` + `connectors/src/lib/temporal.ts`. Unset = current
-  `.tmprl.cloud` behavior (cloud Temporal keeps working).
-- **IaC (❌ not started):** ECS deployment of `temporalio/auto-setup` + its own
-  RDS (reuse the C1 pattern — *separate* DB from the app RDS) + its own OpenSearch
-  (reuse the C3 domain, or a dedicated one). **Blocked until C1 + C3 land.**
-- **Post-boot (operator):** register the 3 search attributes:
-  ```
-  temporal operator search-attribute create \
-    --name connectorId --type Int \
-    --name conversationId --type Text \
-    --name workspaceId --type Text
-  ```
-  Then set `TEMPORAL_ADDRESS` to the self-hosted endpoint (private DNS from D5).
+  `.tmprl.cloud` behavior.
+- **⚠ TLS/mTLS contract (review finding — PR #42 does NOT cover this):** both
+  clients **require** `TEMPORAL_CERT_PATH` + `TEMPORAL_CERT_KEY_PATH` in
+  production/staging and **always send `tls.clientCertPair`**
+  (`front/lib/temporal.ts:66-86`, `connectors/src/lib/temporal.ts:61-81`). A
+  plain `temporalio/auto-setup` (no mTLS) will fail to connect. Choose at impl:
+  (a) deploy Temporal **with mTLS** (IaC: termination, server-name/trust, cert/key
+  via D7 — no client change beyond #42), or (b) make client mTLS **conditional**
+  (code change). **Canonical scope/DoD: see TICKET-C5.**
+- **IaC (❌ not started):** ECS `temporalio/auto-setup` + its own RDS (separate
+  from the app RDS) + its own OpenSearch (reuse C3 or dedicated). Blocked until
+  C1 + C3 land.
+- **Post-boot (operator):** register the 3 search attributes
+  (`temporal operator search-attribute create --name connectorId --type Int --name conversationId --type Text --name workspaceId --type Text`),
+  then set `TEMPORAL_ADDRESS` to the self-hosted endpoint (private DNS from D5).
 - **Est: ~1–1.5 days** (after C1+C3).
-- **DoD (3 of 3 to close #11):** `tsgo` clean (✅); workers connect & workflows
-  execute (needs IaC); `search-attribute list` shows all 3 (needs server up).
+- **DoD (3 of 3 to close #11):** `tsgo` clean (✅); TLS/mTLS contract chosen &
+  wired; workers connect + a real workflow reaches `Running`; `search-attribute list` shows all 3.
 
 ### C6 · 9 S3 buckets (versioned, SSE-KMS, TLS-only) · #12 · [IaC]
 **Status: NOT started.**
@@ -212,7 +220,7 @@ begins.
                               │  (both must be green)
                               ▼
    ┌── C1 RDS ──┐  ┌── C2 Redis ──┐  ┌── C3 OpenSearch ──┐  ┌── C4 Qdrant ──┐  ┌── C6 S3 ──┐
-   │  greenfield │  │              │  │   (de-risked)     │  │  2-node cluster│  │  9 buckets│
+   │  Path A     │  │              │  │  +client swap     │  │  2-node cluster│  │  9 buckets│
    │  ~1d        │  │  ~0.5d       │  │   ~0.5-1d         │  │  ~1d           │  │  ~0.5d    │
    └──────┬──────┘  └──────────────┘  └────────┬──────────┘  └────────────────┘  └───────────┘
           │                                     │
@@ -229,18 +237,18 @@ begins.
 
 ### Waves
 
-- **Wave 0 (operator, now, blocking everything):** P-1 (B2 verdict) + P-2
-  (tfstate bootstrap). Also: apply the Phase B foundation if not yet applied
-  (C1–C6 consume its outputs).
-- **Wave 1 (code/author, parallel, no spend):** author C1, C2, C3, C4, C6
-  Terraform. **Merge PR #42 (C5 code)** and **#43 (C1 docs)** so the next session
-  reads the corrected plan.
-- **Wave 2 (apply, after Wave 0 green + B2 PASS):** `terraform apply` C1 →
-  (C2, C3, C4, C6 in parallel) → C5 IaC last (needs C1+C3 outputs).
+- **Wave 0 (operator, blocks apply only):** P-2 tfstate bootstrap (P-1 B2 is ✅
+  PASS — not a gate). Apply the Phase B foundation if not yet applied (C1–C6
+  consume its outputs).
+- **Wave 1 (code/author, parallel, no spend):** C1 ✅ done (merged #45). Author
+  C2, C3, C4, C6 Terraform + the C3 ES→OpenSearch client-swap code. Merge #42
+  (C5 code) and the doc chain (#46/#47/#48) so the plan of record matches the code.
+- **Wave 2 (apply, after tfstate green):** `terraform apply` C1 → (C2, C3, C4, C6
+  in parallel) → C5 IaC last (needs C1+C3 outputs).
 - **Wave 3 (operator, after each apply):** `.env` / Secrets Manager swaps +
   migration runs + smoke per ticket (§3 "operator steps").
 
-**Critical path:** P-1 → P-2 → C1 → C5. **Longest pole:** C5 (sits on C1+C3).
+**Critical path:** P-2 (tfstate) → C1 → C5 (B2 ✅ PASS — no longer on the path). **Longest pole:** C5 (sits on C1+C3).
 **Phase C total: ~4–5 engineer-days** (matches the plan's "~4 days"), assuming
 Wave 0 is clear and one engineer works sequentially after the parallel applies.
 
@@ -318,13 +326,14 @@ expected — Phase C and the IAM/SG wiring in D2 are designed to converge.
 
 ## 7. Quick reference — what to do next (in order)
 
-1. **(operator)** Run B2 gate (#3) → paste verdict → close or escalate.
-2. **(operator)** Bootstrap tfstate (S3 + DynamoDB) + verify foundation applied.
-3. **(you)** Merge open PRs: #41, #42 (C5 code), #43 (C1 docs).
-4. **(you)** Author C1/C2/C3/C4/C6 Terraform in `infra/aws/` (one branch each
-   off feat, `ws-2/c<N>-<slug>`). No spend.
-5. **(operator, after B2 PASS)** `terraform apply` C1 → C2/C3/C4/C6 parallel →
-   operator `.env` swaps + migrations + smoke per ticket.
-6. **(you)** Author C5 IaC (needs C1+C3 outputs) → apply → register search
-   attributes → set `TEMPORAL_ADDRESS`.
-7. **Phase C done →** Phase D (D1–D7), carrying the §5 runtime-wiring checklist.
+1. **(operator)** Bootstrap tfstate (S3 + DynamoDB) + verify the Phase B
+   foundation is applied. (B2 is ✅ PASS — #3 closed — no action.)
+2. **(you)** Merge the doc chain #46 → #47 → #48 + #42 (C5 code) + #49 (C6 test)
+   so the plan of record matches the merged code.
+3. **(you)** Author C2/C3/C4/C6 Terraform in `infra/aws/` + the C3 ES→OpenSearch
+   client swap (one branch each off the active base, `ws-2/c<N>-<slug>`). No spend.
+4. **(operator, after tfstate green)** `terraform apply` C1 → C2/C3/C4/C6 in
+   parallel → operator `.env`/Secrets swaps + migrations + smoke per ticket.
+5. **(you)** Author C5 IaC (needs C1+C3 outputs) → decide the mTLS contract →
+   apply → register search attributes → set `TEMPORAL_ADDRESS`.
+6. **Phase C done →** Phase D (D1–D7), carrying the §5 runtime-wiring checklist.
