@@ -86,7 +86,7 @@ output "rds_parameter_group_name" {
   value       = aws_db_parameter_group.app.name
 }
 
-output "rds_snapshot_id" {
-  description = "ID of the throwaway snapshot used as the restore source (retained as the first prod-from-throwaway backup)."
-  value       = aws_db_snapshot.app_from_throwaway.id
+output "rds_master_password_secret_arn" {
+  description = "Secrets Manager ARN of the RDS-managed master password (fetch with `aws secretsmanager get-secret-value`)."
+  value       = aws_db_instance.primary.master_user_secret[0].secret_arn
 }
