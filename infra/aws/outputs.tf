@@ -52,17 +52,17 @@ output "vpc_endpoints_security_group_id" {
 # ---------------------------------------------------------------------------
 
 output "rds_primary_endpoint" {
-  description = "host:port of the restored primary — populate the 5 *_DATABASE_URI."
+  description = "host:port of the primary — populate the 5 *_DATABASE_URI."
   value       = aws_db_instance.primary.endpoint
 }
 
 output "rds_primary_address" {
-  description = "host (no port) of the restored primary."
+  description = "host (no port) of the primary."
   value       = aws_db_instance.primary.address
 }
 
 output "rds_primary_arn" {
-  description = "ARN of the restored primary."
+  description = "ARN of the primary."
   value       = aws_db_instance.primary.arn
 }
 
