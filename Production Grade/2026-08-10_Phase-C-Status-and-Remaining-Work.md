@@ -26,7 +26,7 @@
 | **B5** `core.Dockerfile` builds `init_db`; `psql` in connectors image | #6 | #36 | Migration runner images now have what they need. |
 | **B2** Bedrock availability gate **harness + runbook** | #3 | #40 | ⚠ Harness landed; **the verdict is NOT in** — #3 is still OPEN (see §2). |
 | **C5 code half** — `TEMPORAL_ADDRESS` env override | #11 | #42 *(open)* | Dual-cloud-safe; the only Phase C code change. |
-| **C1 RDS** — snapshot-restore (Path B) Terraform authored | #7 | #45 *(open)* + docs in #43 | Path B supersedes greenfield/fresh-empty: snapshot `reminder-agent-prod`, restore into foundation VPC (5 DBs carried, no re-migrate). |
+| **C1 RDS** — fresh-create (Path A) Terraform authored | #7 | #45 *(open)* + docs in #48 | Path A (fresh empty RDS + migrations); Path B snapshot-restore was blocked (cross-account, un-shareable key, no data to carry). |
 | TLS-for-Postgres code (`DB_SSL` / `CORE_DB_TLS`) | — | (2026-08-01) | Already verified live; no new DB code in Phase C. |
 
 ### 🔶 OPEN PRs (awaiting your review/merge)
@@ -35,8 +35,8 @@
 |---|---|---|---|
 | #41 | `docs/phase-b-work-history` | Phase B AGENTS.md work-history entry | docs only |
 | **#42** | `ws-2/c5-temporal-address-override` | C5 code half (`TEMPORAL_ADDRESS`) | `Refs #11` — issue stays open (IaC half remains) |
-| **#43** | `docs/aws-cutover-plan-v2` | Phase C ticket-sync + C1 Path-B doc correction | docs only |
-| **#45** | `ws-2/c1-greenfield-rds` | C1 RDS Terraform (Path B snapshot-restore) | `Refs #7` — issue stays open (apply gated on B2) |
+| **#45** | `ws-2/c1-greenfield-rds` | C1 RDS Terraform (Path A fresh-create) | `Refs #7` — issue stays open (apply gated on B2) |
+| **#48** | `ws-2/c1-rds-strategy` | Phase C ticket-sync + C1 Path-A doc correction | docs only |
 
 ### ❌ NOT STARTED — all Phase C infrastructure
 
@@ -99,32 +99,33 @@ begins.
 > C1/C2/C3/C4/C6 depend only on B1 (✅ merged). **C5 IaC depends on C1 + C3.**
 
 ### C1 · Create production RDS in the foundation VPC · #7 · [IaC+OPS]
-**Status: Terraform authored — PR #45 (Path B snapshot-restore); apply gated on B2 (#3).**
+**Status: Terraform authored — PR #45 (Path A fresh-create); apply gated on B2 (#3).**
 
-- **What (snapshot-restore, Path B — decided 2026-08-12; supersedes the
-  greenfield/fresh-empty wording of 2026-08-10):** `aws_db_snapshot` of the
-  throwaway `reminder-agent-prod` + `aws_db_subnet_group` (B1 private subnets) +
-  `aws_db_instance.primary` (restored from that snapshot → carries all 5 DBs +
-  schema + the migration ledger; PostgreSQL **16.x**, Multi-AZ, storage-encrypted
-  w/ foundation KMS re-encrypt, PITR 30-day, `publicly_accessible=false`;
-  engine/version/storage **inherited**) + `aws_db_instance.replica` (different AZ)
-  + `aws_db_parameter_group` (`rds.force_ssl=1`) + SG scoped to the app (ECS task
-  SG in D2; `var.vpc_cidr` until then).
-- **Why snapshot-restore (not fresh-empty, not import):** the throwaway already
-  holds the 5 DBs + ledger we want; RDS can't move VPCs in-place (so not an
-  import), but a snapshot restore into the foundation VPC carries them through.
-  No DB-creation, no migration re-run. `terraform destroy` is still safe
-  pre-traffic (no *production* data until cutover).
-- **Operator steps (after apply):** verify the 5 DBs present → clean carried test
-  data (`infra/aws/scripts/clean-app-data.sql`, keeps `schema_migrations`) →
-  rotate the inherited master creds (+ `reminder_agent` app role) → swap `.env`
-  DSNs to the new endpoint (**don't** set `DB_SSL=disable`/`CORE_DB_TLS=disable`
-  for RDS) → retire `reminder-agent-prod` after soak. **No** `migration:apply` /
-  `init_db` from zero — the ledger is carried.
-- **Est: ~1 day** (Terraform — done in PR #45) + operator clean/rotate/swap.
+- **What (fresh-create, Path A — revised 2026-08-13):** `aws_db_subnet_group`
+  (B1 private subnets) + `aws_db_parameter_group` (postgres16, `rds.force_ssl=1`,
+  `name_prefix`) + `aws_security_group` (5432 from `var.vpc_cidr` → ECS task SG in
+  D2) + `aws_db_instance.primary` (PostgreSQL **16.x** declared, Multi-AZ,
+  storage-encrypted w/ foundation CMK, `manage_master_user_password=true`,
+  `publicly_accessible=false`, `lifecycle.prevent_destroy=true`; no snapshot —
+  engine/version/storage are declared, not inherited) + `aws_db_instance.replica`
+  (different AZ, `replicate_source_db=primary.arn`).
+- **Why fresh-create (not snapshot-restore, not import):** the snapshot-restore
+  (Path B, 2026-08-12) was blocked — the throwaway `reminder-agent-prod` is in a
+  **different account**, encrypted with AWS's **un-shareable default key**, and
+  carried **no data worth preserving**. Fresh-create sidesteps the cross-account
+  snapshot dance and starts a clean `schema_migrations` ledger. RDS can't move
+  VPCs in-place (so not an import either). Deletion is fail-closed by default
+  (`prevent_destroy` + deletion-protection); break-glass in `infra/aws/README.md`.
+- **Operator steps (after apply):** reach the private RDS via an SSM Session
+  Manager bastion → fetch the RDS-managed master password from Secrets Manager →
+  run `infra/aws/scripts/init-app-databases.sql` (creates the 5 DBs + the
+  `reminder_agent` role) → run migrations (`migration:apply` + `init_db`, fresh
+  ledger) → swap `.env` DSNs to the new endpoint (**don't** set
+  `DB_SSL=disable`/`CORE_DB_TLS=disable` for RDS) → retire `reminder-agent-prod`
+  after soak.
+- **Est: ~1 day** (Terraform — done in PR #45) + operator init/migrate/swap.
 - **DoD:** `terraform plan` clean post-apply; 5 DBs present; replica reachable;
-  `SHOW ssl=on`; test data cleaned; master creds rotated; `migration:status`
-  0 pending (carried, not re-migrated).
+  `SHOW ssl=on`; `migration:status` 0 pending (fresh ledger, migrated not carried).
 
 ### C2 · ElastiCache Redis (Multi-AZ) · #8 · [IaC]
 **Status: NOT started.**
@@ -219,7 +220,7 @@ begins.
                               │  (both must be green)
                               ▼
    ┌── C1 RDS ──┐  ┌── C2 Redis ──┐  ┌── C3 OpenSearch ──┐  ┌── C4 Qdrant ──┐  ┌── C6 S3 ──┐
-   │  Path B     │  │              │  │   (de-risked)     │  │  2-node cluster│  │  9 buckets│
+   │  Path A     │  │              │  │   (de-risked)     │  │  2-node cluster│  │  9 buckets│
    │  ~1d        │  │  ~0.5d       │  │   ~0.5-1d         │  │  ~1d           │  │  ~0.5d    │
    └──────┬──────┘  └──────────────┘  └────────┬──────────┘  └────────────────┘  └───────────┘
           │                                     │
