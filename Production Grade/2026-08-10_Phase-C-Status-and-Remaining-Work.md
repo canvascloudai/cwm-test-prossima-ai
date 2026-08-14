@@ -8,10 +8,10 @@
 > ticket wins.** It pins the ordering the other docs (plan + tickets + workflow)
 > assume.
 >
-> **Snapshot date:** 2026-08-10 (updated 2026-08-13). **Tracking:** GitHub issues #7–#12
-> (Phase C milestone), epic #1. **Source docs:** `2026-08-06_V2b-…grilled.md`
-> (plan), `2026-08-06_V2-aws-tickets.md` (tickets), `2026-08-06_V2-github-workflow.md`
-> (how to work an issue).
+> **Snapshot date:** 2026-08-10 (updated 2026-08-14). **Tracking:** GitHub issues #7–#12, #50 (C7)
+> (Phase C milestone), epic #1. **Source docs:** `2026-08-06_V2-aws-tickets.md`
+> (canonical tickets — scope/DoD), this doc (current state), `2026-08-06_V2-github-workflow.md`
+> (how to work an issue). The V2b grilled plan is **historical** (audit trail only).
 
 ---
 
@@ -39,8 +39,10 @@
 | **#42** | `ws-2/c5-temporal-address-override` | C5 code half (`TEMPORAL_ADDRESS`) | `Refs #11` — issue stays open (IaC half + mTLS remain) |
 | **#46** | `ws-3/plan-v2-landing` | Plan V2 docs (plan + tickets + workflow) | docs only |
 | **#47** | `ws-2/phase-c-status-sync` | This status doc (stacked on #46) | docs only |
-| **#48** | `ws-2/c1-rds-strategy` | C1 Path-A doc reconciliation | docs only |
 | **#49** | `ws-3/c6-multi-bucket-test` | C6 all-8-bucket smoke matrix | code (test) |
+| **#51** | `ws-2/c3-index-settings-ap-southeast-2` | C3 enabling code (region settings + retire dead index entry) | code |
+
+*(#48 was closed unmerged as superseded — its C1 Path-A runbook content is folded into this PR's `MANUAL_STEPS.md`.)*
 
 ### 🔶 Phase C infrastructure — 1 of 6 authored
 
@@ -91,7 +93,9 @@ begins.
 
 ## 3. Phase C remaining work — ticket by ticket
 
-> **All six are `[IaC]` + `[OPS]` except C5 (also `[CODE]`, code half done).**
+> **All six are `[IaC]` + `[OPS]` — and TWO are also `[CODE]`: C3** (ES→OpenSearch
+> client swap + the ap-southeast-2 settings files, PR #51; issue #9 updated) **and
+> C5** (`TEMPORAL_ADDRESS` via #42 + the `TEMPORAL_MTLS` flag).
 > C1/C2/C3/C4/C6 depend only on B1 (✅ merged). **C5 IaC depends on C1 + C3.**
 
 ### C1 · Production RDS — fresh-create (Path A) in the foundation VPC · #7 · [IaC+OPS]
@@ -137,10 +141,7 @@ begins.
   DSL itself is 7.x-compatible). The `user_search` index uses **`analysis-icu`**
   (bundled on OpenSearch 2.x, but the domain must ship it). **Canonical scope/DoD:
   see TICKET-C3.** (C3 is now a code change, not "no code change".)
-- **After apply + code swap:** create the 3 live indices via
-  `tsx front/scripts/create_elasticsearch_index.ts --index-name <name> --index-version 1`
-  for `agent_message_analytics`, `user_search`, `agent_document_outputs`; set
-  `ELASTICSEARCH_URL`/`USERNAME`/`PASSWORD`.
+- **After apply + code swap:** create the 3 live indices — `tsx front/scripts/create_elasticsearch_index.ts --index-name agent_message_analytics --index-version 2` (**v2 is the live analytics version** — v1 files also exist on disk and the script has no safe default), then `--index-name user_search --index-version 1` and `--index-name agent_document_outputs --index-version 1`. **Contingent on PR #51**, which adds the `*.settings.ap-southeast-2.json` files the script loads (none existed — until #51 merges this step cannot run at all). Then set `ELASTICSEARCH_URL`/`USERNAME`/`PASSWORD`.
 - **Est: ~0.5–1 day.**
 - **DoD:** client swapped (`tsgo` clean); live `ping()` + index + search works.
 
@@ -172,23 +173,28 @@ begins.
 - **Code (`TEMPORAL_ADDRESS`, PR #42 ⏳ open):** env override in
   `front/lib/temporal.ts` + `connectors/src/lib/temporal.ts`. Unset = current
   `.tmprl.cloud` behavior.
-- **⚠ TLS/mTLS contract (review finding — PR #42 does NOT cover this):** both
-  clients **require** `TEMPORAL_CERT_PATH` + `TEMPORAL_CERT_KEY_PATH` in
-  production/staging and **always send `tls.clientCertPair`**
-  (`front/lib/temporal.ts:66-86`, `connectors/src/lib/temporal.ts:61-81`). A
-  plain `temporalio/auto-setup` (no mTLS) will fail to connect. Choose at impl:
-  (a) deploy Temporal **with mTLS** (IaC: termination, server-name/trust, cert/key
-  via D7 — no client change beyond #42), or (b) make client mTLS **conditional**
-  (code change). **Canonical scope/DoD: see TICKET-C5.**
-- **IaC (❌ not started):** ECS `temporalio/auto-setup` + its own RDS (separate
-  from the app RDS) + its own OpenSearch (reuse C3 or dedicated). Blocked until
-  C1 + C3 land.
+- **⚠ TLS/mTLS contract (DECIDED 2026-08-14):** conditional client mTLS via an
+  **explicit `TEMPORAL_MTLS=off` opt-out** — not silent inference from absent
+  cert vars (both clients currently *require* `TEMPORAL_CERT_PATH`+`_KEY_PATH`
+  in prod and always send `clientCertPair`, `front/lib/temporal.ts:66-86`). Add
+  an env-check boot-warn for prod-plaintext. Self-hosted Temporal runs
+  **plaintext inside the VPC**; Temporal Cloud keeps full mTLS. GO gate: "TLS
+  everywhere" is scoped to internet-facing endpoints. **Canonical scope: TICKET-C5.**
+- **IaC (❌ not started) — self-contained, cycle broken:** ECS `temporalio/auto-setup`
+  + its own RDS (separate from the app RDS) + its own OpenSearch. C5 provisions
+  its **own** cert/secret material (Secrets created in C5, not D7) and proves
+  itself via a **direct VPC endpoint + `temporal` CLI** (clients take a bare
+  host:port — no Cloud Map/ECS machinery needed). The **Phase-D integration
+  acceptance** (workers connecting from ECS, Cloud Map DNS, Secrets-Manager
+  delivery) is written into **D5 (#17) and D7 (#19)** — that breaks the old
+  C5→D7/D5→D2→C5 cycle.
 - **Post-boot (operator):** register the 3 search attributes
   (`temporal operator search-attribute create --name connectorId --type Int --name conversationId --type Text --name workspaceId --type Text`),
   then set `TEMPORAL_ADDRESS` to the self-hosted endpoint (private DNS from D5).
 - **Est: ~1–1.5 days** (after C1+C3).
-- **DoD (3 of 3 to close #11):** `tsgo` clean (✅); TLS/mTLS contract chosen &
-  wired; workers connect + a real workflow reaches `Running`; `search-attribute list` shows all 3.
+- **DoD (infra-level — closes the infra half of #11):** `tsgo` clean (✅) +
+  `TEMPORAL_MTLS` flag + env-check landed; frontend up on a direct endpoint; a
+  CLI workflow reaches `Running`; `search-attribute list` shows all 3.
 
 ### C6 · 9 S3 buckets (versioned, SSE-KMS, TLS-only) · #12 · [IaC]
 **Status: NOT started.**
@@ -204,8 +210,10 @@ begins.
 - **IAM:** policy granting the front task role access scoped to the 9 (task role
   itself lands in D2 — create the policy now, attach then).
 - **After apply:** set the 8 `DUST_*_BUCKET` env vars + flip `STORAGE_BACKEND=s3`.
-  Smoke 8 buckets via `lib/file_storage/backend.test.ts` with
-  `DUST_TEST_STORAGE_BACKEND=s3`.
+  Smoke via `lib/file_storage/backend.test.ts` with `DUST_TEST_STORAGE_BACKEND=s3`
+  — **single-bucket validation today** (the suite reads one
+  `DUST_TEST_STORAGE_BUCKET`); the all-8-bucket matrix is **contingent on #49**
+  (`DUST_TEST_STORAGE_BUCKETS`, plural).
 - **Est: ~0.5 day.**
 - **DoD:** versioning + policy confirmed; app writes/reads with `STORAGE_BACKEND=s3`.
 
@@ -242,7 +250,7 @@ begins.
   consume its outputs).
 - **Wave 1 (code/author, parallel, no spend):** C1 ✅ done (merged #45). Author
   C2, C3, C4, C6 Terraform + the C3 ES→OpenSearch client-swap code. Merge #42
-  (C5 code) and the doc chain (#46/#47/#48) so the plan of record matches the code.
+  (C5 code) and the doc chain (#46/#47) so the plan of record matches the code.
 - **Wave 2 (apply, after tfstate green):** `terraform apply` C1 → (C2, C3, C4, C6
   in parallel) → C5 IaC last (needs C1+C3 outputs).
 - **Wave 3 (operator, after each apply):** `.env` / Secrets Manager swaps +
@@ -284,8 +292,8 @@ compulsory for the C infra to actually be used — they land in Phase D tickets
 | The 9 `*_DATABASE*_URI` + 4 `*_READ_REPLICA_URI` DSNs | New RDS endpoint, `?sslmode=require`, replicas → real replica | **D2** (task defs) / **D7** (Secrets Manager) |
 | `REDIS_URI` / `REDIS_CACHE_URI` | ElastiCache endpoints | **D2 / D7** |
 | `ELASTICSEARCH_URL` / `USERNAME` / `PASSWORD` | OpenSearch domain master-user | **D2 / D7** |
-| `QDRANT_CLUSTER_0_URL` | Qdrant primary gRPC 6334 (private DNS) | **D2 / D7** |
-| `TEMPORAL_ADDRESS` | Self-hosted Temporal endpoint (Cloud Map, D5) | **D5** (Cloud Map DNS) |
+| `QDRANT_CLUSTER_0_URL` **+ `QDRANT_CLUSTER_0_API_KEY`** | Qdrant primary gRPC 6334 (private DNS) **+ the API key as a task secret** — core **fails to boot** without it (`core/src/data_sources/qdrant.rs:83-96`) | **D2** (task def) / **D7** (secret) |
+| `TEMPORAL_ADDRESS` **+ the cert/key/mount contract** | Self-hosted endpoint (Cloud Map, D5) **+**, if mTLS is on: `TEMPORAL_CERT_PATH`/`TEMPORAL_CERT_KEY_PATH` as **mounted files** delivered via Secrets Manager, and `TEMPORAL_MTLS` set **explicitly** (never inferred — env-check warns on prod plaintext) | **D5** (DNS) / **D7** (secrets + mounts) |
 | `STORAGE_BACKEND` | `s3` | **D2** (task env) |
 | The 8 `DUST_*_BUCKET` | The 9 C6 bucket names | **D2 / D7** |
 | `PREFERRED_LLM_HOST` | `litellm` (LiteLLM → Bedrock) | **D5** (LiteLLM ECS service) |
@@ -328,8 +336,9 @@ expected — Phase C and the IAM/SG wiring in D2 are designed to converge.
 
 1. **(operator)** Bootstrap tfstate (S3 + DynamoDB) + verify the Phase B
    foundation is applied. (B2 is ✅ PASS — #3 closed — no action.)
-2. **(you)** Merge the doc chain #46 → #47 → #48 + #42 (C5 code) + #49 (C6 test)
-   so the plan of record matches the merged code.
+2. **(you)** Merge the doc chain #46 → #47, plus #42 (C5 code), #49 (C6
+   multi-bucket test) and #51 (C3 region settings) — so the plan of record
+   matches the merged code. (#48 closed superseded; its content is folded in.)
 3. **(you)** Author C2/C3/C4/C6 Terraform in `infra/aws/` + the C3 ES→OpenSearch
    client swap (one branch each off the active base, `ws-2/c<N>-<slug>`). No spend.
 4. **(operator, after tfstate green)** `terraform apply` C1 → C2/C3/C4/C6 in
