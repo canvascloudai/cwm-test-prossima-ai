@@ -2,6 +2,51 @@
 
 # Work history
 
+## PR #280 ROUND-2 TWO-AXIS REVIEW EXECUTED — 7 findings, 6 closed in cd6fc8b (1 recorded); PASS verdict stands (added 2026-09-23)
+
+**The user asked for a fresh reviewer pass on PR #280 (E2 S3SandboxMountAdapter,
+worktree /home/dust/dust-e2, branch ws-4/e2-s3-sandbox-mount).** The
+code-review skill ran both axes as parallel sub-agents on
+origin/main...32d7e9c (AFTER the PR's own round-1 fixes). Findings comment
+→ implement → solution comment, per the requested loop:
+
+**Standards axis: ZERO documented-standard violations** (GEN/ERR/SEC/BACK all
+pass). Judgement-call smells acted on in cd6fc8b (net −39 lines, zero
+behavior change — every pinned command sequence/message byte-identical):
+R1 ~40-line duplicated setup/refreshCredential prologue → extracted
+`mintAndStageSessions()` (both entry points destructure {childLogger,
+sessions}; setup gains the wake path's error-level mint/stage log);
+R2 the {auth,sandbox,region,target,targetIndex,childLogger} clump →
+`S3MountOperationContext` through run/verify/remount×2; R3 verifyMount's
+`duringWake` flag → derived from ctx.phase (runMountCommand's existing
+pattern); R4 staging-roots double conditional-spread + owner ternary → one
+`STAGING_ROOTS` const table driving both loops. R5 (backend mirrors
+gcs_file_system_backend — GEN1-endorsed) RECORDED ONLY for a later
+unifying PR.
+
+**Spec axis: PASS** — all four #22 scope items + every E0/E1 ground-truth
+check verified (stage-before-unmount, ladder order + retry-once, 126/127
+non-retryable, E1 mint inputs, slash-free prefixes, no-condition KMS shape,
+12h duration; retry reusing the just-staged creds = "retry the ladder",
+not the mint). Two comment-level nits closed: R6 the umount -l fallback
+firing on ANY plain-umount failure is a DELIBERATE superset of #22's
+"on EBUSY" wording — mountinfo arbitration makes it safe, an EBUSY-only
+gate would hard-fail other transient umount errors (documented in place,
+behavior unchanged); R7 verify doc overclaimed "prefix scope" — a positive
+listing proves reachability, not boundedness (E1's token.ts honesty
+precedent).
+
+**Gates:** tsgo 0 · biome clean · vitest.s3-sandbox-mount 25/25 ·
+sandbox-s3 token 27/27 · gcs adapter + dust_file_system 72/72 · pre-commit
+hooks green. Comments: findings 5790899414, solution 5793459738. Comments
+were auto-close-keyword-grepped before posting (the standing gotcha).
+
+**Gotchas:** the worktree's default vitest run needs
+FRONT_DATABASE_URI=postgresql://test:test@127.0.0.1:5433/dust_front_test
+(+REDIS_URI) supplied inline — no .env carries TEST_FRONT_DATABASE_URI on
+this host; the GCS-adapter suite lives in the DEFAULT config (needs that
+env), the S3 suites have their own DB-free configs.
+
 ## E1 EXECUTED END-TO-END — STS credential model live + battery ALL-GREEN; three live lessons (role-chaining cap, identity-side KMS, session-side KMS-unconditional) — PR #279 merged 4eecf70, #21 closed (added 2026-09-21, later)
 
 **E1 (#21) ran the full matt-pocock flow** (plan → tickets in .scratch/e1-sts/issues/
