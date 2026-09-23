@@ -2,6 +2,66 @@
 
 # Work history
 
+## E2 EXECUTED END-TO-END — S3SandboxMountAdapter + s3fuse capability DORMANT on PR #280 (awaiting operator merge); two review rounds closed; ci:full labeled (added 2026-09-23)
+
+**The matt-pocock flow ran end-to-end** (plan → tickets in .scratch/e2-s3fuse/issues/
+①②③ → implement → two-axis /code-review → PR #280, branch
+ws-4/e2-s3-sandbox-mount, worktree /home/dust/dust-e2, base 0cbd957).
+Implementation commits: **b640054** (① adapter setup path + `s3fuse` union
+member — NO image registers it until E4, the dormancy trap; S3FileSystemBackend
+seam whose data plane is explicitly unwired; optional
+`DUST_SANDBOX_STORAGE_KMS_KEY_ARN` getter with loud unset warning; 17 DB-free
+tests), **632288b** (② the E0-locked wake ladder in refreshCredential — fresh
+mint+stage BEFORE any unmount → plain umount → `umount -l` fallback →
+mountinfo arbitration on double failure → mount-s3 → verify (mountinfo grep +
+probe ls) → retry exactly once; the 126/127 image class non-retryable
+(deterministic — one requestKill); per-adapter `refreshCredential` contract +
+"reopen files after wake" fd semantics on the interface), **32d7e9c** (round-1
+review fixes). A CONCURRENT session then ran round-2 and landed cd6fc8b
+(see the entry below).
+
+**Round-1 review (both axes as parallel sub-agents) caught a real P1 BOTH
+ways: pod_state_replica was structurally broken** — runuser strips the
+environment (the exec-env AWS_CONFIG_FILE never reached mount-s3), the
+root-0700 staging root was unreadable by dust-state, and the root-run `ls`
+verify would permission-fail on a dust-state-only FUSE mount. Fix: a second
+staging root `/run/dust-s3-sbx-state` (dust-state:dust-state 0700, files
+dust-state 0600) holding the replica target's creds + its own aws-config; the
+credential env rides ARGV (`/usr/bin/env AWS_CONFIG_FILE=… AWS_PROFILE=…`
+INSIDE the runuser invocation — argv survives runuser, env does not); the
+probe runs `ls` AS dust-state for that profile (mountinfo grep stays root —
+kernel state is world-readable). Mixed target sets stage DISJOINT per-root
+configs with global profile indices preserved (workload mount-0, replica
+mount-1, …). Also closed: verify-comment honesty (a listing proves
+reachability + prefix condition, NOT the KMS pair — write-path crypto is only
+proven live), shared mount-result/verify helpers, micro fixes.
+
+**Gates (re-verified locally on cd6fc8b):** tsgo 0 · biome clean ·
+vitest.s3-sandbox-mount 25/25 · dust_file_system (63) + gcs adapter + s3
+token 99/99 · CI all SUCCESS on the PR · pre-commit hooks green on every
+commit. **ci:full labeled near merge.** Additivity verified by diff:
+gcs_sandbox_mount_adapter.ts, lifecycle.ts, dust_file_system.ts, and
+sandbox/s3/token.ts untouched. **Deliberate deviation from #22's literal
+scope line:** registry registration of s3fuse deferred to E4 (#24) — stated
+in the PR body.
+
+**E4 obligations recorded on #22 (the live-close evidence rides E4's live
+mount test):** agent-facing "reopen files after wake" surfacing (tool
+descriptions when mounts go live); the SEC4 workload-write regression test
+against a real image; the KMS-unset warn-vs-fail decision; live proof of the
+replica profile + the full ladder.
+
+**Gotchas (new this session):** EnvironmentConfig CACHES positive env reads
+process-wide (static map) — the unset arm of an optional getter must be
+tested by mocking the config getter (vi.spyOn), never by deleting
+process.env (a previously-read value stays cached); a vi.fn fed only
+mockResolvedValueOnce has NO base default — an exhausted chain returns
+undefined and the code under test crashes on `.isErr()`: position every Once
+value for the full call sequence, and verify execRoot opts access with
+`(call[2] as …|undefined)?.stdin` (several calls pass no opts at all);
+root CANNOT `ls` a no-allow_other dust-state FUSE mount — any pod-state
+verify/probe must run as the mounting user.
+
 ## PR #280 ROUND-2 TWO-AXIS REVIEW EXECUTED — 7 findings, 6 closed in cd6fc8b (1 recorded); PASS verdict stands (added 2026-09-23)
 
 **The user asked for a fresh reviewer pass on PR #280 (E2 S3SandboxMountAdapter,
