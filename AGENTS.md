@@ -2,6 +2,92 @@
 
 # Work history
 
+## PR #281 ROUND-3 TWO-AXIS REVIEW EXECUTED — 6 findings, 4 closed in 35a880c (2 recorded); PASS/PASS stands (added 2026-09-24)
+
+**The user asked for a fresh reviewer pass on PR #281 (E4, worktree /home/dust/dust-e4, branch
+ws-4/e4-sbx-bedrock-ecr) after rounds 1–2 were closed.** The code-review skill ran both axes
+as parallel sub-agents on origin/main...42eebff. **Standards: PASS, zero documented-standard
+violations** (GEN1/GEN4/SEC3/ERR1 all re-checked; the ecr.tf block verified field-for-field
+against the house aws_ecr_repository). **Spec: PASS** — and the axis VERIFIED claims live
+instead of trusting the PR body: the mount-s3 1.24.0 .deb re-downloaded and sha256-matched
+against the Dockerfile pin, fromAWSRegistry's signature checked against the vendored SDK
+.d.ts (exact field-identical match), the ECR repo confirmed absent from
+local.ecr_repositories, and all four #22 obligations present (reopen-files sentence feeding
+BOTH attachment sections with tests; KMS warn-vs-fail on the L8 checkbox; SEC4/replica on
+ticket 04).
+
+**Closed in 35a880c (3 files, +26/−14):** R3-1 the Dockerfile comment said "the Node.js-tarball
+pattern above" while the Node block sits BELOW the mount-s3 block (doc bug); R3-2
+createAWSRegistryFactory re-listed the three credential fields — now passes the object
+through verbatim (param type is field-identical to the SDK's credentials arg, so the
+toHaveBeenCalledWith assertions pass unchanged); R3-3 `usesDockerBase && !usesAwsEcr`
+threaded through three guards — named once as `usesGcpPath` (provably behavior-identical:
+with usesAwsEcr the ECR branch assigns or exits, so the GCP else-if could only fire on the
+GCP path anyway); R3-4 the ECR branch's `fileStorageConfig.getAwsRegion()` THROWS on unset
+AWS_REGION (stack trace) while every other required key on the path gets friendly exit-1 —
+now pre-flighted the same way (process.env read + guidance + exit), the guarded local passed
+to the factory, and the single-use import removed. **Recorded-only:** the allowlist's
+hardcoded s3.ap-southeast-2 region literal (coordination debt documented in-code; tripwire
+asserts the literal), and the registry-in-play log being a log field rather than a dedicated
+line. **Gates:** tsgo 0 · biome clean · e2b_template 12/12 (default vitest config + the
+FRONT_DATABASE_URI/REDIS_URI test env) · pre-commit hooks green · all PR checks green on
+35a880c. Findings comment 5820877966, solution 5820969905. The branch is still awaiting
+operator merge; the live battery (L1–L9) remains the post-merge phase.
+
+## E3 EXECUTED END-TO-END — DISPOSITION (i): ZERO BROKER SCRIPTS, #23 CLOSED on the 8/8 parity review; docs-only, zero code (added 2026-09-23)
+
+**The user's mission: execute E3 (#23) under CONFIRMATION-FIRST gates** (plan → to-tickets →
+implement → review-acceptance, each gated). The ticket's letter ("rewrite the 3 dust-gcs-*
+scripts, keep the nftables UID-1003 firewall for a new port") predates E2 and was half-obsolete:
+E2 (PR #280) eliminated the broker entirely — creds are per-mount 0600 owner-scoped JSON files
+staged INLINE host-side (buildAtomicStageCommand: mktemp + cat-from-stdin + chown + chmod 600 +
+mv -f under umask 077, trap cleanup) and consumed at mount time via per-root aws-config INIs
+whose credential_process is literally /usr/bin/cat. No server, no listener, no port, no daemon.
+
+**Disposition (i), operator-approved at the plan gate:** amend #23 — dust-s3-token-server and
+dust-s3-token-firewall have NO analogs (nothing to serve, nothing to firewall; building an
+HTTP listener where the merged design has none is a security REGRESSION — it resurrects exactly
+the uid-1003-must-not-reach-the-broker exposure the GCS firewall compensates for). The
+supersession argument is grounded in #23's OWN scope line ("rotating STS session from an
+atomically-replaced file, written by refreshCredential via sandbox.execRoot"), quoted verbatim
+in the evidence comment and mapped clause-by-clause to E2's delivery — airtight for a future
+reader holding only the ticket + comment. A baked dust-s3-write-token.sh was rejected: no
+deficiency exists that a script fixes (duplicate-writer trap; the file a reviewer reads IS the
+repo's source of truth).
+
+**The parity review (the real deliverable): 8/8 guarantees PARITY, ZERO gaps** — staging-root
+modes (0700 per-root owner: root for workload, dust-state for replica — the deliberate deviation
+so the runuser mounter can read), payload 0600+owner (uid 1003 blocked at dir AND file layers),
+atomicity skeleton identical to dust-gcs-write-token.sh, stdin hygiene (payload never in
+command/reason/argv — rootCommand.unsafeShell's trace verified payload-free), destination
+discipline BY CONSTRUCTION (destinations from STAGING_ROOTS constants + integer index; no
+in-image entry point exists to validate — and a GCS-style regex would WRONGLY reject the staged
+aws-config file), replica invisibility (runuser + no-allow_other = kernel-enforced, invisible to
+uid 1003 AND root), aws-config INIs classified secret-free and staged 0600 owner-scoped, wake
+no-window (mint+stage BEFORE any unmount). nftables verification: the S3 path has ZERO
+sockets/rules (grep-verified — the only network actor is mount-s3's own outbound S3 calls); the
+egress machinery (PROXY_ONLY_NETWORK_POLICY, uid-1003 rules, default-accept chains) untouched by
+E1/E2 (diff-verified: E2's types.ts delta = the s3fuse capability union only). SEC3/SEC4 PASS
+(the real-image workload-write regression test stays E4's, recorded on #22). Two cosmetic
+observations recorded, deliberately not acted on (cite-don't-refactor posture on just-merged
+code: unquoted constant interpolations in the stage script; runtime-regex-vs-literal-construction).
+
+**Zero code, zero PR, docs-only close** (the /code-review + PR steps skipped per the approved
+plan). Both DB-free suites nevertheless run green at 1fa2944 (mount 25/25 = 22 adapter + 3
+backend; token 27/27) after an operator-caught count fix — the first plan draft said 24 adapter
+tests; grep undercounts test.each suites (token.test.ts: 25 test lines, 27 tests), so EVIDENCE
+NUMBERS COME FROM SUITE RUNS, never line counts. Evidence comment on #23: 5797491166 (posted
+close-keyword-grepped; #23 then closed on the operator's explicit acceptance). Epic #1 Phase E
+flipped to NEXT: E4 #24 (THREE anchored replacements — header, header parenthetical, #23 list
+line — each asserted ==1 before and re-verified after; the gh pr edit-is-broken hygiene).
+Worktree dust-e3 + the zero-commit ws-4/e3-s3-broker-scripts branch retired after mirroring
+.scratch/e3-broker/ into the main checkout.
+
+**NEXT: E4 (#24)** — image rebuild owns s3fuse registration + every live obligation on #22
+(live mount test, reopen-files surfacing, SEC4 workload-write regression, KMS warn-vs-fail,
+replica/ladder live proof). Mission constraints held end-to-end: zero live AWS/E2B mutations,
+zero GCS-path changes, s3fuse registered nowhere, zero new in-image scripts.
+
 ## E2 EXECUTED END-TO-END — S3SandboxMountAdapter + s3fuse capability DORMANT on PR #280 (awaiting operator merge); two review rounds closed; ci:full labeled (added 2026-09-23)
 
 **The matt-pocock flow ran end-to-end** (plan → tickets in .scratch/e2-s3fuse/issues/
