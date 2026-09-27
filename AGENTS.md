@@ -2,6 +2,54 @@
 
 # Work history
 
+## DBM MERGE-PUSH FAILED ON STALE LIVE IAM — root cause "3-create live phase skipped the policy MODIFY"; targeted apply + recovery dispatch green; #286 closed on ECR evidence; check-directive placement gotcha (added 2026-09-27, later)
+
+**The #291 merge-push (run 36336563356) failed on the new family only**:
+build fine, PUSH denied — `ecr:GetDownloadUrlForLayer` on
+dust/datadog-agent for the GHA build role. **The merged code was correct**
+(ecr.tf's PushImages action list already had GetDownloadUrlForLayer; the
+repo was in `local.ecr_repositories`) — **the LIVE IAM policy was stale**:
+#291's live phase applied the 3-CREATE plan (repo + lifecycle + scanning)
+but adding a repo to the locals list ALSO rewrites
+`aws_iam_role_policy.gha_build_push["build-aws.yml"]`, and that MODIFY was
+never applied. Verified live first (get-role-policy: exactly 9 ARNs,
+datadog-agent absent; repo itself existed), then fixed with a targeted
+saved plan from the dust-dbm worktree (`0 add / 1 change / 0 destroy`,
+plan-JSON ARN delta = exactly `+datadog-agent` — nothing else in the
+workspace drifted), applied, re-verified 10 ARNs, dispatched
+`build-aws.yml -f component=datadog-agent` (run 36341506305 SUCCESS).
+**dust/datadog-agent live at digest sha256:b8470ffb…, tags
+latest/31680ed/31680edf32e…** → #286's "builds in CI and lands in ECR" AC
+proven, evidence comment 5858938095, #286 CLOSED. **Lesson: "created live"
+must include every resource a locals change touches — a repo-list change
+is creates PLUS a policy modify; a targeted plan scoped to the creates
+misses the second. Only a live-vs-code diff (or reading the live policy)
+catches it; no harness can.**
+
+**The build WARNING in the same failure paste was cosmetic and separately
+fixed (PR #292, branch ws-4/dbm-dockerfile-check-skip, commit ea8883e)**:
+SecretsUsedInArgOrEnv fires on DD_SECRET_BACKEND_COMMAND (name matches the
+secret pattern; value is the backend script PATH — passwords ride the
+runtime task-def secrets block). Silenced with `# check=skip=
+SecretsUsedInArgOrEnv`. **NEW GOTCHA, verified empirically on buildx
+0.37.1: the `# check=` directive is honored ONLY from the LEADING comment
+block — placed after prose comments it is SILENTLY IGNORED and the warning
+still fires (the docs' mid-block example does not survive contact with the
+parser); keep it on line 1.** Local-verify recipe for this image:
+`DOCKER_CONFIG=$(mktemp -d) docker buildx build -f
+dockerfiles/datadog-agent.Dockerfile .` — the clean DOCKER_CONFIG avoids
+this host's docker-credential-desktop.exe miss (WSL2 without Docker
+Desktop helpers); zero warnings expected post-directive.
+
+**Gotchas (new):** the build-aws dispatch input is `component` (singular),
+not `components`. tf.sh plan needs the operator env recipe — the redis
+file is a BARE TOKEN (48 bytes, no `KEY=`), so `source` fails ("command
+not found") while opensearch/qdrant source fine; read it:
+`export TF_VAR_redis_auth_token="$(tr -d '[:space:]' < …redis.local)"`.
+The tf.sh state-lock flow from a worktree works unchanged (infra/aws has
+its own .terraform). ECR describe-images with a null imageTags column
+shifts text-output columns — read the digest from the line with 3 fields.
+
 ## PR #291 ROUND-2 TWO-AXIS REVIEW EXECUTED — 7 findings, ALL closed in 782c7a3; the P1 was the DBM secret backend not speaking agent 7.83.3's wire protocol (added 2026-09-27)
 
 **The user asked for a fresh reviewer pass on PR #291** (DBM foundation T1/T4/T5 of
