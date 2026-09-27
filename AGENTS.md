@@ -2,6 +2,89 @@
 
 # Work history
 
+## PR #291 ROUND-2 TWO-AXIS REVIEW EXECUTED — 7 findings, ALL closed in 782c7a3; the P1 was the DBM secret backend not speaking agent 7.83.3's wire protocol (added 2026-09-27)
+
+**The user asked for a fresh reviewer pass on PR #291** (DBM foundation T1/T4/T5 of
+spec #283 — RDS parameter groups, datadog-db secret, the 10th ECR image family;
+worktree /home/dust/dust-dbm, branch ws-4/dbm-rds, round-1 already closed in
+44f508f). The code-review skill ran both axes as parallel sub-agents on
+origin/main...44f508f, and the spec axis verified every external contract against
+PRIMARY SOURCES instead of the PR's own comments: the digest pin confirmed live
+(manifest-list bytes for public.ecr.aws/datadog/agent:7.83.3 hash to exactly
+c5bf5ec9…84ad, multi-arch index), `ssl: require` confirmed valid (the postgres
+check types `ssl` as a STRING sslmode, six modes, **default `allow` which tries
+NON-SSL first** — so the lines are load-bearing), and the contract-test claim
+confirmed against check_d2_secret_contract.sh's actual regex. T1 verified exact.
+**Spec: FAIL on one P1; Standards: PASS with comment-accuracy gaps.**
+
+**THE P1 (why "validated against the docs" wasn't enough):** the baked
+read_secret.sh implemented the OLD documented secret-backend contract (bare JSON
+array in, plain strings out). Agent 7.83.3's SOURCE (comp/core/secrets/
+impl/fetch_secret.go + def/type.go + utils/utils.go at the pinned tag) says:
+stdin is a VERSIONED ENVELOPE `{"secret_backend_timeout":60,"secrets":[…],
+"version":"1.1"}` (Go sorted keys; handles WITHOUT the ENC[] wrapper —
+utils.IsEnc returns str[4:len-1]); stdout must unmarshal into
+map[string]{value,error} OBJECTS, and one bare string fails the WHOLE map —
+"'…' returned invalid JSON" is a GLOBAL error, so the old script (bare strings +
+treating the envelope as a flat handle list, manufacturing junk keys `11`/`_60`
+from `version:1.1`/`secret_backend_timeout:60`) would have killed EVERY handle
+and both check configs — DBM dead on arrival at T7 with a fully green PR.
+Fix in 782c7a3: slice the secrets array out of the envelope (no field-order
+dependence), emit {"value": …} objects keyed by the exact requested handles,
+report missing/empty env vars via the per-handle "error" field (the agent-native
+loud failure — replaces the old silent empty-string default), escape \ and " in
+values, no-op the --version probe. **New harness
+infra/aws/scripts/test_datadog_agent_secret_backend.sh (23 checks: the exact
+production envelope, field-reorder, keyset pinning — the junk-key class now
+fails the harness — per-handle error arms, injection re-proven, quote/backslash
+round-trip, --version arm), wired into the resolver-harness workflow as a second
+step; green locally AND in CI (run 36317686152: 47/47 + 23/23).**
+
+Also closed in 782c7a3: **R2** deploy-gate harness case 7e pins the datadog-agent
+family in KNOWN_SERVICES (52→55); **R3** ticket #286's superseded
+"(plaintext per that instance's posture)" TLS wording annotated in place; **R4**
+the Dockerfile's endpoint comment no longer sells POSTGRES_SEEDS as its
+precedent (that resolves aws_db_instance.address at task-def REGISTRATION, not
+build time) — states the bake honestly incl. the recreate-requires-rebuild trade
+and the loud-failure design; **R5** README ECR count rot fixed COUNT-FREE (line
+78 "7 repo ARNs" → `local.ecr_repositories` ARNs; file-map "7 ECR repos" →
+derived-list phrasing — "prose numbers rot"); **R7** (found while wiring R2) the
+PR added datadog-agent.Dockerfile to the harness's introspection table but NOT
+to test-build-component-resolver.yml's trigger paths — future DBM config changes
+would have skipped the stale-image tripwire in CI; added to both pull_request
+and push paths (+ dockerfiles/datadog-agent/** and the new harness file).
+**R6 (rides the PR per the #194 CI-fix precedent): actionlint was RED on every
+PR since 0cbd957** (selfhosted-runner-probe.yml: unknown runner label `wsl2` +
+SC2015 `A && B || C`) — fixed with `.github/actionlint.yaml` (actionlint's
+default lookup location is .github/actionlint.yaml; a ROOT actionlint.yaml is
+NOT read — verified) + if-based probe shell; **verified locally with actionlint
+1.7.12, the exact CI version: zero findings** — and CI flipped green on the push.
+
+**Gates on 782c7a3:** secret-backend 23/23 · deploy-gate 55/55 · resolver 47/47 ·
+actionlint 1.7.12 zero findings · bash -n clean · tf fmt clean · pre-commit
+green · ALL PR checks green (comment board went fail→pass). Findings comment
+5855552755, solution 5855651256; PR body gates section PATCHED via REST (counts
+now: 47/47 · 55/55 · 23/23). **Verdict: PASS/PASS** — awaiting operator merge;
+the merge-push builds dust/datadog-agent into ECR (the #286 live-close leg).
+
+**Gotchas (new):** actionlint reads its config ONLY from .github/actionlint.yaml
+(.config/actionlint.yaml) relative to where it runs — a root actionlint.yaml is
+silently ignored, and the flag is `-config-file` (not `-config`); verify config
+uptake by RUNNING the binary, the label error message even tells you the config
+path. bash <script> with a `..`-containing path that RESOLVES WRONG gives
+"No such file or directory" (exit 127) — the first harness draft had a two-up
+path from infra/aws/scripts (three-up is repo root) and the error looked like a
+missing file, not an arithmetic bug; canonicalize with $(cd … && pwd). Go's
+json.Marshal sorts map keys — the agent's envelope really does put
+secret_backend_timeout first — but don't depend on it in parsers. sub-agent
+miscounts happen (the spec axis reported the resolver harness at 45/45 vs the
+harness's own printed "47 passed" — ground truth is the suite's own result
+line, the standing rule held). The upstream docs' secret-backend example
+(bare values) no longer matches the agent source ({value,error} objects) — when
+a PR says "validated against the docs" for a WIRE contract, verify against the
+pinned tag's source. gh issue edit --body-file works fine (only gh pr edit is
+broken).
+
 ## E4 EXECUTED END-TO-END — dual-tool image LIVE (dust-sbx-bedrock:1.11.0 @ ECR, dust-base_0.8.60 template, s3fuse registered); battery 44/44; E2 stage-command bug caught live (PR #282) (added 2026-09-26)
 
 **The mission ran the full matt-pocock flow** (plan → tickets in .scratch/e4-image/issues/ ①-⑤ → implement → two-axis review → reviewer gap-loop on PR #281 → gated live phase). PRs: **#281** (image/Dockerfile, registry constants 1.11.0/0.8.60, s3fuse ALONGSIDE gcsfuse, createAWSRegistryFactory, SBX_AWS_ECR_* build path, sessionDurationSeconds knob, reopen-files prompt sentence, TF: standalone ECR repo dust/sbx-bedrock + pull-only IAM user prossima-prod-sbx-ecr-pull + TF-managed key with sensitive outputs; 3 review rounds incl. a round-3 by a concurrent session) and **#282** (the live-caught E2 bug). The reviewer gap-loop on #281 caught the P1: the sandbox network allowlist (E2B-enforced allowOut at create) had NO S3 endpoint — the registered capability would have been network-blocked in production, invisible to E0 AND the battery (both created sandboxes without the policy). Fixed + tripwire test (every registered fuse stack must carry its endpoints) + the battery now creates sandboxes under the full production deny_all mapping.
