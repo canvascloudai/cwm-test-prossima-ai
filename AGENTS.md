@@ -2,6 +2,61 @@
 
 # Work history
 
+## PR #282 ROUND-1 TWO-AXIS REVIEW EXECUTED — 5 findings, ALL 5 closed (4 in a6b8d77 + the CI leg dispatched); PASS/PASS (added 2026-09-27)
+
+**The user asked for a reviewer pass on PR #282** (the E4 live-catch fix: E2's
+`buildAtomicStageCommand` space-joined its shell pieces so every statement after
+`umask 077` became ARGUMENTS to `trap` — every S3 mount silently impossible until
+the E4 battery drove it live; worktree /home/dust/dust-e4, branch
+ws-4/e4-stage-command-fix, single commit 07ef541). The code-review skill ran both
+axes as parallel sub-agents on origin/main...07ef541 (main had already absorbed
+PR #281 — merge-base 35a880c, so the diff was exactly one commit, 2 files).
+**Standards: PASS, zero documented-standard violations. Spec: PASS with gaps.**
+Twin-bug sweep CLEAN: the fixed builder was the adapter's ONLY joined
+multi-statement shell string (verifyMount composes via `rootCommand.and` = `"
+&& "`; umount/`-l`, mkdir, ln, install, mountinfo grep, runuser mount are single
+argv commands); the aws-config INI staging calls the same builder and inherits
+the fix; GCS writes separators inline.
+
+**Closed in a6b8d77 (2 files, +19/−4):** R1 the `set -euo pipefail` ⟷
+`umask 077` separator was pinned by NEITHER regression layer and degrades
+SILENTLY both ways (a space there = `set` positional args, exit 0; umask never
+applies; the execution layer stays green because mktemp 600 + explicit chmod
+carry the modes) — now substring-pinned along with the `; trap - EXIT` tail, so
+every boundary is pin-covered or execution-covered-loud; R2 the
+interpolation-free `` `trap - EXIT` `` backtick reverted to a plain string; R3
+localization made prefix-exact (`replaceAll("/run/dust-s3-sbx/", …)` — the
+replica root `-state` contains the workload root as a substring) + a chown
+containment assert so the string surgery is self-verifying; R4 the happy-path
+`bash -n` comment no longer sells syntax-validity as meaningful (the exact
+check the live catch proved insufficient) — cross-references the execution
+regression. **R5 (the CI leg):** the new regression test had never run in CI
+(Test Shards skip unlabeled PRs; the 29/29 body claim was local-only —
+re-verified locally green for the review). Labeled `ci:full`, and since
+`pull_request` triggers carry NO `types:` list (a label event re-runs nothing —
+the label only arms the NEXT push), dispatched `build-and-test-front.yml`
+directly onto the branch (run 36294900228): 3/3 shards + tsgo SUCCESS on
+a6b8d77. The file's CI inclusion proven directly via `vitest list --config
+vite.config.mjs` (640-file glob matches it) — NOT via shard-log greps, which
+return nothing for per-file lines (gh log paging artifact). Findings comment
+5852649692, solution 5852788629. **Recorded-only:** unquoted
+`${destinationPath}` in the mv piece (E3-parity-recorded, constant-derived);
+replica dust-state variant string-pinned but not execution-tested (shared
+builder, owner string is the sole variant). **Gates on a6b8d77:** tsgo 0 ·
+biome clean · s3-sandbox-mount 29/29 · token 27/27 · pre-commit hooks green.
+The branch awaits operator merge; E4's live battery (L1–L9) continues on #24.
+
+**Gotchas (new):** `gh run view --log` on a multi-job run PAGES/truncates —
+per-file vitest lines can be absent from fetched logs while the job ran them
+fine; prove suite inclusion with `vitest list --config <cfg> --filesOnly`
+against the config CI actually runs, never with log greps. A `ci:full` label
+added AFTER a push does not retro-run the shards (no `labeled` in the
+pull_request trigger types) — either dispatch the workflow or count on the next
+push. The front suite that runs `front/lib/api/**` tests is
+build-and-test-front.yml (3 shards, ~26 billed min, working-directory front);
+build-and-test-front-api.yml runs only `front-api/` — dispatch the former for
+lib/api test files.
+
 ## PR #281 ROUND-3 TWO-AXIS REVIEW EXECUTED — 6 findings, 4 closed in 35a880c (2 recorded); PASS/PASS stands (added 2026-09-24)
 
 **The user asked for a fresh reviewer pass on PR #281 (E4, worktree /home/dust/dust-e4, branch
