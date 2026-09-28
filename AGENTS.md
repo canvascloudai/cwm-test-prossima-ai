@@ -2,6 +2,101 @@
 
 # Work history
 
+## PR #294 ROUND-2 TWO-AXIS REVIEW EXECUTED — 4 fix-now findings closed in 5e13276, PASS/PASS (E5 litestream-native-S3; added 2026-09-28)
+
+**The user asked for a fresh reviewer pass on PR #294** (E5 pod-state durability →
+litestream native S3, ticket #25; worktree /home/dust/dust-e5, branch
+ws-4/e5-podstate-s3, round-1 already closed in 583b2a6). The code-review skill ran
+both axes as parallel sub-agents on ff486fe...583b2a6 (4 commits, 21 files), and
+the aggregation re-verified every finding in the code plus first-hand reads of the
+deepest durability paths the axes only summarized: `getAllFilesByPrefix` DOES
+paginate (continuation-token loop — the >1000-key LTX-chain truncation trap is
+closed by construction), `/etc/litestream.yml` staging mktemps in `/etc` itself so
+the mv stays same-filesystem atomic, and the unit's
+`RuntimeDirectory=litestream` covers ONLY the socket dir — the staged creds in
+`/run/dust-litestream-state` (front-created, not unit-managed) SURVIVE a plain
+restart, which is what makes the sync-failure recovery path sound on the S3 arm.
+**Suites re-run locally reproduced every PR-body claim** (pod-state 19/19, token
+28/28, mount 27/27, image+instrumentation 169/169, lifecycle+file_system
+161/161, tsgo 0, biome clean, tf fmt clean) and `vitest list --config
+vite.config.mjs` proved all 5 touched test files are in the default CI shards
+(the #282 R5 method — never log greps).
+
+**Verdict: Standards PASS / Spec PASS, zero P1/P2.** 4 fix-now findings closed in
+5e13276 (3 files, +44/−44, pre-commit green): **R1** the pod-database-name
+validator existed in THREE places (types canonical, db.ts private pre-existing,
+the PR's new pod_state_s3.ts copy) with a FALSE "db.ts re-exports this" comment —
+now pod_state_s3 re-exports the canonical from `@app/types/api/sandbox_functions`
+and db.ts re-exports the validator from pod_state_s3 (db.test.ts import path
+preserved; exactly ONE literal remains); **R2** two stale durability-path
+comments ("config is static (baked at image build)" on the sync-failure recovery
+— GCS-arm-only truth; same rot on the socket-path comment) now state both arms;
+**R3** `deletePodStatePrefix`'s docstring still said "whole GCS state prefix" —
+now documents the E5 convergence in-code (the ticket's "confirm and document"
+ask); **R4** `stagingRootForProfile(_profile)` ignored its parameter (one profile
+since E5) — inlined, always-true membership filters dropped, rendered command
+bytes unchanged (byte-pinning suites green unmodified). **Recorded-only (5)**:
+wake liveness is is-active-only (the pre-sleep `sync -wait` is the socket proof);
+wake/pre-sleep gate on the REGISTRY image not the running sandbox's (a pre-roll
+0.8.60 pod under new front takes the S3 arm against a unit with no `Environment=`
+lines → daemon up with S3 config but no credential path → pre-sleep trips
+don't-pause + alarm — availability-only, bounded to pre-roll pods, prod census
+zero; revisit at the backend flip); multipart pair additive to all writable
+sessions (prefix-bounded, inert without multipart, mount-s3's own failure paths
+want it too); the unreachable `pod_state` backend arm (assertNever totality);
+flow-router default `ok()` (ordering invariant fails loudly on missing routes).
+Findings comment 5876280411, solution 5876371018; PR body review-trail PATCHed
+via REST (the `gh api -F body=@file` form 414s — build a JSON payload file and
+`--input` it). CI shards armed on the 5e13276 push (3+8 shards) — the earlier
+pushes showed them skipping, so a review-fix push is also what gives the new
+tests their CI leg on the PR.
+
+**Gotchas (new):** none new — the standing ones held (close-keyword grep before
+every `gh pr comment`; worktree behind PR head = commits listed OLDEST-first in
+`gh pr view --json commits`; test DBs on 5433 with
+FRONT_DATABASE_URI/REDIS_URI inline; vitest.e2b-template.config.mjs does not
+exist on this branch — the "image-adjacent" claim resolves to the default-config
+image tests).
+
+**ROUND-2B (same session, later): the round-2 fix push ARMED the front test
+shards for the first time on this PR — and the first-ever shard run failed
+3/3 (fail-fast canceled shards 2/3), exposing TWO PR-introduced test-side
+defects main never exercised. Fixed in 5a4f044; ALL 11 CI shards green
+(3/3 front + 8/8 front-api).** (1) `image.hasCapability is not a function`
+(the run's only 2 failure annotations): `podPreSleepCheck` now resolves
+`getSandboxImage` EAGERLY and gates on the capability, but FIVE suites
+mocked `getSandboxImage` with objects lacking the predicate
+(sandbox_reaper/activities ×2 = the CI failures, plus
+space_resource.sandbox, lifecycle — whose `{name: "dust-base"}` mock was
+inert because the db boundary is mocked — sandbox_resource, sandbox
+tools/index). On MAIN the lookup was LAZY inside refreshMountCredential and
+never fired (the GCS statfs check failed soft first), which is why the
+incomplete mocks sat unnoticed for months. Fix: every mocked image carries
+`hasCapability: () => false` (GCS arm — the contract each suite pins; the
+S3 arm's contracts stay pinned in pod_state_s3_flow.test.ts). (2)
+`pod_state_s3_flow.test.ts` was NOT hermetic under the default config
+(caught only by the local shard-2 replay — CI canceled that shard):
+vite.globalSetup pre-sets `DUST_PRIVATE_UPLOADS_BUCKET=test-private-bucket`
+BEFORE test files load, so the test's `process.env … ??=` never fired, and
+EnvironmentConfig's process-wide positive-read cache would defeat even an
+unconditional write — fixed by mocking `@app/lib/file_storage/config` +
+`@app/lib/api/config` (env-independent), with `TEST_KMS_KEY_ARN` moved into
+`vi.hoisted` (mock factories run during import hoisting — a top-of-file
+const referenced in a factory is a TDZ crash). **Method gotchas that
+carried the diagnosis:** the junit reporter hides failures from console
+logs — the failing test NAMES live in the run's check-run ANNOTATIONS
+(`gh api .../check-runs/{id}/annotations`) and in the junit XML of a local
+shard replay (`--shard=1/3 --reporter=junit` with the DB env, exactly CI's
+command); canceled shards mean UNPROVEN tests, so the round-2b standard was
+a local replay of ALL THREE shards (shard 3 clean; the only local-only
+failures were the documented classes — no local redis for rate_limiter,
+conversation_resource contention — both green in CI). **Round-2b state:
+PR #294 ALL-CHECKS-GREEN on 5a4f044 (32 pass, 0 fail), awaiting operator
+merge;** the live phase (build+push 1.12.0 → validation template → battery
+→ real tag → KMS-env targeted apply → gated front roll → `/poke/kill`
+0.8.60) remains operator-gated per the PR body; #25 live-closes on
+operator acceptance.
+
 ## DBM MERGE-PUSH FAILED ON STALE LIVE IAM — root cause "3-create live phase skipped the policy MODIFY"; targeted apply + recovery dispatch green; #286 closed on ECR evidence; check-directive placement gotcha (added 2026-09-27, later)
 
 **The #291 merge-push (run 36336563356) failed on the new family only**:
