@@ -2,6 +2,97 @@
 
 # Work history
 
+## PR #295 ROUND-2 TWO-AXIS REVIEW EXECUTED — PASS/PASS, 2 fix-now findings closed in 67345be, all 34 checks green (added 2026-10-01)
+
+**The user asked for a fresh reviewer pass on PR #295** (E6 egress-proxy GCS→S3 port +
+the 7th Fargate service + the policy-flow IAM fix, ticket #26; worktree /home/dust/dust-e6,
+branch ws-4/e6-egress-s3; round-1 already closed in 65c4e3d, and the PR had since grown the
+whole live-phase fix series — EIP-quota 2-node NLB, SG-less NLB, rust bump, bash healthCheck,
+cross-zone, the EIP pin, THE FLIP). The code-review skill ran both axes as parallel sub-agents
+on origin/main...1da2512 (15 commits, 22 files); the spec axis verified every PR-body claim
+against the code first-hand (line-faithful s3.rs parity incl. 60s/10s cache TTIs and
+NoSuchKey→negative-cache, additive-only front allowlist diff, task-role read leg + exact-ARN
+kms:Decrypt, one-source JWT secret across both families, the flip's one-block shape, zero GCP
+material) and re-ran the gates (cargo 35+49, clippy -D warnings, tf fmt/validate, tsgo 0,
+deploy-gate 58/58, secret contract OK). **Verdict: Standards PASS / Spec PASS, zero P1/P2.**
+
+**2 fix-now findings, both closed in 67345be (3 files, +66/−41, comments + one test — zero
+behavior change, pre-commit green):** **R1** the network-policy tripwire could NOT catch the
+loss of a live NLB EIP /32 — the two LIVE AWS EIPs (`13.211.13.108/32`, `16.176.213.201/32`)
+were absent from `REQUIRED_EXISTING_ENTRIES` and the only count assert was
+`toBeGreaterThanOrEqual(2)`, so dropping one or BOTH live NLB IPs kept the suite green (the
+forwarder connects by resolved IP → that node's egress bricks silently). Fix: EIPs join the
+required list + the IP-entry set pinned EXACTLY (sorted `toEqual` on the four literals) —
+removal or unguarded addition both fail; MUTATION-TESTED (drop one EIP → 2 assertions fail;
+restore → 4/4) — the exact E4-allowlist-tripwire class, and the test file's own header
+invokes it. **R2** egress.tf still narrated the ABANDONED SG-on-NLB draft ("NLB SG: :4443
+from 0.0.0.0/0", "from the NLB SG only", "plaintext behind the SG", "reachable ONLY from the
+NLB SG", "health checks source from the NLB SG") while the shipped design is the SG-LESS NLB
+with task-SG ingress by public-subnet CIDR, plus pre-flip narration left post-flip ("serves
+ZERO traffic" future tense vs ecs_app.tf:1987's dated "landed 2026-09-30"; "the 3 A-records"
+vs the 9d24d19 two-node fix; a pointer saying "above" for a note below; and an ecs_app.tf
+lead sentence contradicting its own next lines) — all nine sites reworded to the shipped
+shape; comments only (fmt+validate clean). **Lesson that repeated: every live-phase fix
+commit leaves its header comment one design-generation behind — a multi-iteration infra PR
+needs a dedicated comment sweep before merge, exactly like a code sweep.**
+
+**Recorded-only (5):** s3.tf managed-policy `description` still says "read-only on
+egress-policy" while granting the versioned put/delete set — deliberate (ForceNew replaces
+the live front-role attachment), honestly documented in-code, correct it at the next real
+policy change; the 5s fetch timeout wraps send and body-collect SEPARATELY (s3.rs:210/226 →
+10s worst case vs reqwest's single 5s — bounded, fail-closed unchanged); ticket's
+regions/config.ts + eu/us regional hostnames correctly untouched (main's egress.ts fails
+loud per-region; the regional split is the post-soak shape); integration.rs three-hop
+middle-man helper (not worth churn on a green 49-test suite); the task-SG "nodes only"
+CIDR guard rests on NLB-node-sourced backend traffic — proven by the live battery, evidence
+on #26, not in-repo.
+
+**Gates on 67345be:** network_policy 4/4 · egress 33/33 · egress_policy 19/19 · tsgo 0 ·
+biome clean · tf fmt -check -recursive + validate clean · lefthook green · **ALL 34 PR
+checks pass** (the fix push re-armed the shards on the already-labeled ci:full PR).
+Findings comment 5921072353, solution 5921154720. **State: awaiting operator merge;** #26
+closes on operator acceptance per the PR body (the live phase — battery, EIP pin, THE FLIP —
+already executed; the tails are the post-soak review: GCP decommission, the regional split,
+desired_count/AZ spread vs the EIP quota).
+
+**Gotchas (new):** none new — the standing ones held (close-keyword grep before every
+`gh pr comment`; vitest default-config runs need FRONT_DATABASE_URI/REDIS_URI inline on
+5433; `vitest run <paths>` takes worktree-relative paths from `front/`, not repo-relative;
+biome's `check --write` settles format nits the editor misses; the depot-scale CI wait is
+~11 min for the full shard set).
+
+## BROWSERLESS KEY ROTATED LIVE — probe-first (1 request) caught a dead key before injection; full populate now BLOCKED by the #278 Stripe guard → surgical secret patch is the rotation path (added 2026-09-30)
+
+## BROWSERLESS KEY ROTATED LIVE — probe-first (1 request) caught a dead key before injection; full populate now BLOCKED by the #278 Stripe guard → surgical secret patch is the rotation path (added 2026-09-30)
+
+**Two keys arrived in one session; only the check distinguished them.** Key #1 probed with ONE
+minimal request (playwright-core connect to the production endpoint
+`wss://production-sfo.browserless.io/chromium/playwright`, connect+version+close, no page) and
+came back **401 "units usage limit … free plan" — a VALID key on an EXHAUSTED free-plan account,
+the exact Sep-16 outage signature; NOT injected** (swapping it in would have broken prod
+web-session/webbrowse). Key #2 passed the same probe (Chrome 153 connected, sub-second session,
+negligible units). **The reusable 1-request key check lives at
+.scratch/ireps-proto/bl_probe.mjs — run it BEFORE any key rotation.**
+
+**NEW GOTCHA: `populate_d2_secrets.sh` is BLOCKED until real Stripe keys exist** — its
+placeholder-guard FATALs on the #278 `STRIPE_SECRET_KEY` stand-in in `.env.aws-prod-d2.local`
+("looks like a placeholder"), so NO full populate can run (dry-run included) until #278 closes.
+**Single-key rotations must go surgical instead** (proven end-to-end): read the family's
+AWSCURRENT, replace ONLY the target key, write a new version via 0600 tempfile +
+`put-secret-value file://` (values never in argv/stdout; .scratch/bl-key-check/patch_secret.py).
+Executed: front `1c1549bd` (DUST_MANAGED_BROWSERLESS_API_KEY) + web-session `fd7327a4`
+(BROWSERLESS_API_KEY), both fingerprint-verified in AWS against the staged env-file value
+(raw-key sha `38291582`; env-file line-verify sha `7d9e1191` — grep | sha256sum includes the
+newline, compute the expected the same way).
+
+**Roll + verify:** `deploy_gate.sh roll web-session front-api front-workers` exited 0 in ~90s —
+**its stable-wait returns when the new tasks go RUNNING, while `rolloutState` is still
+IN_PROGRESS and the old task is draining (runningCount 2 > desired 1)**; ground truth is the
+follow-up describe (1 deployment, COMPLETED, running=desired) ~4 min later. Live close:
+SSM diag-bastion `/status` in-VPC → `{"status":"ok","browserless":{"ok":true,"userAgent":
+…HeadlessChrome/153…}}` — the sidecar used the NEW key for a real browser operation; bastion
+terminated. All three services COMPLETED 1/1 on the new secret versions.
+
 ## PR #294 ROUND-2 TWO-AXIS REVIEW EXECUTED — 4 fix-now findings closed in 5e13276, PASS/PASS (E5 litestream-native-S3; added 2026-09-28)
 
 **The user asked for a fresh reviewer pass on PR #294** (E5 pod-state durability →
