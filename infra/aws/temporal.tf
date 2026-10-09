@@ -251,6 +251,12 @@ resource "aws_db_instance" "temporal" {
   username                    = "temporal"
   manage_master_user_password = true
 
+  # 30-day rotation (#308, Oct 2026; AWS default 7d = 10080 min, min 1440):
+  # every secret rotation force-redeploys temporal through the EventBridge ->
+  # Lambda machinery below. At the 7d default that is 52 unforced
+  # deploy-churn cycles/year; 43200 min = 30d cuts it to 12.
+  rotation_period = 43200
+
   # BOOTSTRAP-CRITICAL (PR #75 review): auto-setup skips createdb when
   # DBNAME == POSTGRES_USER (temporal == temporal), and a fresh RDS instance
   # ships only the `postgres` database - without this, schema setup hits a
