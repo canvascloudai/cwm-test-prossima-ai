@@ -30,10 +30,13 @@ resource "aws_config_configuration_recorder" "main" {
   # Scoped to an explicit resource-type list (#276, Oct 2026): ALL_SUPPORTED
   # recorded EVERY type continuously, so every deploy's task-def
   # registrations + ENI churn minted billable config items ($9.2/day peaks
-  # measured Aug 2026). The list below keeps the security-relevant surface
+  # measured Aug 2026). The list keeps the security-relevant surface
   # (everything the two managed rules evaluate + the prod data stores).
-  # DELIBERATELY EXCLUDED as pure deploy churn: AWS::ECS::TaskDefinition,
-  # AWS::EC2::NetworkInterface.
+  # Anything NOT listed is no longer recorded — most notably the deploy
+  # churn pair AWS::ECS::TaskDefinition and AWS::EC2::NetworkInterface
+  # (deliberate), but also every type outside the list (log groups, SSM,
+  # Events rules, EIPs, ...). Grow the list deliberately, never shrink it
+  # without checking the managed rules' inputs.
   recording_group {
     all_supported                 = false
     include_global_resource_types = false

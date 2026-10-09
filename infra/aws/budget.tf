@@ -11,9 +11,9 @@
 # (RECORD_TYPE=Usage, credits excluded); the program targets ~$855/mo.
 # $1,200 sits ~40% above target — high enough never to cry wolf at normal
 # month-to-month noise, low enough to catch drift LONG before it compounds.
-# Includes TAX/credit-free gross cost (budget_type COST tracks blended
-# spend; promotional credits appear as a separate line and do not reduce
-# the COST budget's spend signal).
+# The cost_types block below is what makes this a GROSS tripwire: credits
+# and refunds are excluded from the tracked spend, matching the CE
+# RECORD_TYPE=Usage measurement seam.
 # ---------------------------------------------------------------------------
 
 resource "aws_budgets_budget" "gross_monthly" {
@@ -25,6 +25,17 @@ resource "aws_budgets_budget" "gross_monthly" {
   limit_amount = "1200"
   limit_unit   = "USD"
   time_unit    = "MONTHLY"
+
+  # GROSS spend, not net (review catch on PR #314): AWS Budgets defaults
+  # include_credit/include_refund to TRUE, and this org's promotional
+  # credits have historically offset ~100% of usage — with the defaults the
+  # ACTUAL>100% notification would never fire while credits last, defeating
+  # the tripwire. Exclude the credit/refund lines so the budget tracks the
+  # same gross number the cost program manages.
+  cost_types {
+    include_credit = false
+    include_refund = false
+  }
 
   notification {
     notification_type         = "ACTUAL"
