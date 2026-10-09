@@ -251,11 +251,17 @@ resource "aws_db_instance" "temporal" {
   username                    = "temporal"
   manage_master_user_password = true
 
-  # 30-day rotation (#308, Oct 2026; AWS default 7d = 10080 min, min 1440):
-  # every secret rotation force-redeploys temporal through the EventBridge ->
-  # Lambda machinery below. At the 7d default that is 52 unforced
-  # deploy-churn cycles/year; 43200 min = 30d cuts it to 12.
-  rotation_period = 43200
+  # ROTATION CADENCE NOTE (#308, Oct 2026): the 7-day default rotation
+  # force-redeploys temporal through the EventBridge -> Lambda machinery
+  # below (52 unforced deploy-churn cycles/year). Neither provider v6.58's
+  # aws_db_instance nor the RDS API exposes the interval — the knob is on
+  # the SECRET (Secrets Manager RotationRules), set out-of-band:
+  #   aws secretsmanager rotate-secret --secret-id <rds-managed-arn> \
+  #     --rotation-rules AutomaticallyAfterDays=30
+  # (verified live 2026-10-09: rules now 30d, no immediate rotation fired,
+  # temporal stayed 1/1 RUNNING). The EventBridge -> Lambda redeploy
+  # machinery needs no change — it fires per rotation event, now ~12/yr.
+  # Re-apply the command if the instance is ever recreated (new secret).
 
   # BOOTSTRAP-CRITICAL (PR #75 review): auto-setup skips createdb when
   # DBNAME == POSTGRES_USER (temporal == temporal), and a fresh RDS instance

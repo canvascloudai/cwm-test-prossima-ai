@@ -17,8 +17,9 @@
 # ---------------------------------------------------------------------------
 
 resource "aws_budgets_budget" "gross_monthly" {
-  name        = "${local.name_prefix}-gross-monthly-cost"
-  description = "Gross monthly AWS spend (actual + forecast) — pages the alerts inbox; managed by Terraform (cost program #312/#313)"
+  # (No `description` argument on this resource in provider v6; the context
+  # lives in the header comment above + the tags.)
+  name = "${local.name_prefix}-gross-monthly-cost"
 
   budget_type  = "COST"
   limit_amount = "1200"
