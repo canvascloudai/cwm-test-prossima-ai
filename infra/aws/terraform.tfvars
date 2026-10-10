@@ -122,7 +122,6 @@ temporal_db_engine_major   = "16"
 
 # 2.x line (REQUIRED pin): auto-setup talks the ES-v7 lineage and OpenSearch
 # 2.x is the ES-7.10-compatible server for it (ES_VERSION=v7 in temporal.tf).
-temporal_opensearch_engine_version = "OpenSearch_2.19"
 
 # Exact-tag pinned (multi-arch verified 2026-08-18); bumps are a reviewed
 # tfvars change + apply (the service redeploys the task definition).
