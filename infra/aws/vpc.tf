@@ -176,13 +176,19 @@ locals {
   # Interface endpoints the private-subnet tasks need to reach privately.
   # Each is DNS-enabled so the AWS SDK default endpoint hostnames resolve
   # inside the VPC.
+  #
+  # ECR PAIR ONLY (#270, Oct 2026 cost program): interface endpoints bill
+  # per ENI-hour (~$7/mo/AZ => ~$21/mo each; the other four were ~$84/mo
+  # of the ~$168/mo VPC-endpoint line). The ECR pair EARNS its keep — image
+  # layers are GBs per deploy and endpoint traffic is free where NAT bytes
+  # bill at $0.045/GB. sts/secretsmanager/logs/monitoring traffic is tiny
+  # API chatter: since the #271 single-NAT consolidation those calls ride
+  # the NAT (same reliability, negligible bytes). Private DNS for the
+  # dropped services stops resolving in-VPC -> SDKs fall back to public
+  # endpoints over NAT automatically. Restore entries to re-provision.
   interface_endpoints = [
     "ecr.api",
     "ecr.dkr",
-    "sts",
-    "secretsmanager",
-    "logs",
-    "monitoring", # CloudWatch metrics/alarms (Phase D7/F)
   ]
 }
 
