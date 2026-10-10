@@ -116,7 +116,8 @@ resource "aws_route_table" "private" {
   # cross-AZ transfer; the trade is losing per-AZ egress fault isolation.
   # Unconditional nat[0] (not min-index) is also what makes the staged
   # 3->1 flip safe: routes converge while all NATs are still alive, then
-  # the count drops and only idle NATs are destroyed.
+  # the count drops and only idle NATs are destroyed. Cross-AZ transfer to
+  # reach nat[0] bills ~$0.01/GB — see nat_gateway_count for the arithmetic.
   dynamic "route" {
     for_each = var.enable_nat_gateway ? [1] : []
     content {
@@ -178,12 +179,13 @@ locals {
   # inside the VPC.
   #
   # ECR PAIR ONLY (#270, Oct 2026 cost program): interface endpoints bill
-  # per ENI-hour (~$7/mo/AZ => ~$21/mo each; the other four were ~$84/mo
-  # of the ~$168/mo VPC-endpoint line). The ECR pair EARNS its keep — image
-  # layers are GBs per deploy and endpoint traffic is free where NAT bytes
-  # bill at $0.045/GB. sts/secretsmanager/logs/monitoring traffic is tiny
-  # API chatter: since the #271 single-NAT consolidation those calls ride
-  # the NAT (same reliability, negligible bytes). Private DNS for the
+  # per ENI-hour (~$7.3/mo per ENI; the dropped four x 3 AZ = 12 ENIs was
+  # ~$88/mo of the old ~$168 endpoint line). The ECR pair EARNS its keep
+  # on bytes: endpoint data processing (~$0.01/GB) vs NAT processing
+  # ($0.045/GB) — ~4.5x cheaper per byte, and image layers are the only
+  # GB-scale traffic. sts/secretsmanager/logs/monitoring is small API
+  # chatter — since #271 it rides the single NAT (cross-AZ ~$0.01/GB,
+  # negligible at these volumes). Private DNS for the
   # dropped services stops resolving in-VPC -> SDKs fall back to public
   # endpoints over NAT automatically. Restore entries to re-provision.
   interface_endpoints = [

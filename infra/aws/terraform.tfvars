@@ -30,14 +30,14 @@ github_repo_id  = "1318210564"
 # are applied to the real prod account.
 enable_nat_gateway = true
 
-# NAT gateways 3 → 1 (#271, Oct 2026 cost program): at pre-scale traffic the
-# two extra per-AZ gateways (~$85/mo: hours + EIPs) buy egress fault
-# isolation we don't yet need — every private subnet routes to nat[0] and
-# same-VPC cross-AZ transfer to reach it is free. Re-hydrate to 3 with the
-# HA triggers (paying clients / sustained load). ~$11/mo + $0.045/GB after.
-# STAGED FLIP: stage 1 committed the routes-converge change and applied it
-# with the count still 3; THIS commit drops the count to 1 and the apply
-# destroys the two now-idle NAT gateways + EIPs. Never do both in one apply.
+# NAT gateways 3 → 1 (#271, Oct 2026 cost program): saves ~$73/mo (two
+# gateways' hours + two EIPs; full arithmetic in the nat_gateway_count
+# variable description). Every private subnet routes to nat[0]; subnets in
+# other AZs reach it via ~$0.01/GB cross-AZ transfer — the accepted trade
+# at pre-scale bytes. Re-hydrate to 3 with the HA triggers (paying
+# clients / sustained load).
+# STAGING (when changing the count): apply the routes-converge config with
+# the count unchanged FIRST, then lower it — never both in one apply.
 nat_gateway_count = 1
 
 # ---------------------------------------------------------------------------

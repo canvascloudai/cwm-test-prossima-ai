@@ -52,21 +52,24 @@ EOF
 variable "nat_gateway_count" {
   type        = number
   description = <<EOF
-How many NAT Gateways to run (#271, Oct 2026 cost program). Every private
-subnet's 0.0.0.0/0 route points at nat[0] when this is 1 — subnets in other
-AZs reach it via free same-VPC cross-AZ transfer. 3 (one per AZ) buys
-per-AZ egress fault isolation for ~$85/mo; at pre-scale traffic 1 is the
-right trade. Flip back to 3 alongside the HA re-hydration triggers.
-STAGING NOTE: when reducing, apply in two steps — first with the count
-unchanged (routes converge onto nat[0] while all NATs stay alive), then
-lower the count (destroys the idle NATs). Never in one apply: route updates
-and unrelated NAT destroys can interleave and blackhole a subnet.
+How many NAT Gateways to run (#271, Oct 2026 cost program). SINGLE SOURCE
+for the arithmetic: one gateway ~= $33/mo hours + ~$3.6/mo EIP +
+$0.045/GB processed; 3 -> 1 saves ~$73/mo at pre-scale bytes. Every
+private subnet's 0.0.0.0/0 route points at nat[0] — subnets in other AZs
+reach it via cross-AZ transfer, which bills ~$0.01/GB (NOT free;
+negligible for API chatter at current volume — the accepted trade). 3
+buys per-AZ egress fault isolation; flip back to 3 alongside the HA
+re-hydration triggers. STAGING: when reducing, apply in two steps —
+first the routes-converge config with the count unchanged (all NATs
+stay alive), then lower the count (destroys only idle NATs). Never both
+in one apply: route updates and unrelated NAT destroys can interleave
+and blackhole a subnet.
 EOF
   default     = 3
 
   validation {
-    condition     = var.nat_gateway_count >= 1 && var.nat_gateway_count <= 3
-    error_message = "nat_gateway_count must be 1..3 (az_count is 3)."
+    condition     = var.nat_gateway_count >= 1 && var.nat_gateway_count <= var.az_count
+    error_message = "nat_gateway_count must be between 1 and az_count (the subnet/AZ lists bound it)."
   }
 }
 
