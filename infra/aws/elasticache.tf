@@ -141,7 +141,8 @@ resource "aws_elasticache_replication_group" "cache" {
   num_cache_clusters         = 1
   automatic_failover_enabled = false
   multi_az_enabled           = false
-  apply_immediately          = true
+  # Same rationale as the main group above.
+  apply_immediately = true
 
   transit_encryption_enabled = true
   at_rest_encryption_enabled = true

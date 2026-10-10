@@ -130,17 +130,13 @@ qdrant_deletion_protection   = true
 # PG pin mirrors the app RDS (db_engine_version above); bump both together,
 # reviewed. RDS creates the single `temporal` database at provision (db_name
 # in temporal.tf); auto-setup only applies the schema at boot - no manual SQL
-# step, and no SQL visibility DB (OpenSearch carries visibility).
+# step. Visibility: SQL on temporal_visibility since #274 (the bootstrap
+# task creates that DB + schema; the OpenSearch domain is retired).
 temporal_db_engine_version = "16.14"
 temporal_db_engine_major   = "16"
 
-# 2.x line (REQUIRED pin): auto-setup talks the ES-v7 lineage and OpenSearch
-# 2.x is the ES-7.10-compatible server for it (ES_VERSION=v7 in temporal.tf).
-
 # Exact-tag pinned (multi-arch verified 2026-08-18); bumps are a reviewed
 # tfvars change + apply (the service redeploys the task definition).
-# (Sizing, per D3: t3.small.search x2 zone-aware - visibility is derived/
-# degradable data, same accepted AZ-loss posture as the app domain.)
 # Long-running service = plain server (no bootstrap entrypoint - the
 # auto-setup curl/auth trap, see temporal.tf); one-off bootstrap task uses
 # temporal_bootstrap_image (auto-setup) with the sed-patched entrypoint.
