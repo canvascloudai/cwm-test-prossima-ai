@@ -42,11 +42,32 @@ variable "az_count" {
 variable "enable_nat_gateway" {
   type        = bool
   description = <<EOF
-Whether to provision NAT Gateways (one per AZ). Set false for `terraform plan`
+Whether to provision NAT Gateways. Set false for `terraform plan`
 in a scratch account where egress cost is unwanted; the private subnets then
 rely on VPC endpoints only. Production v1 = true.
 EOF
   default     = true
+}
+
+variable "nat_gateway_count" {
+  type        = number
+  description = <<EOF
+How many NAT Gateways to run (#271, Oct 2026 cost program). Every private
+subnet's 0.0.0.0/0 route points at nat[0] when this is 1 — subnets in other
+AZs reach it via free same-VPC cross-AZ transfer. 3 (one per AZ) buys
+per-AZ egress fault isolation for ~$85/mo; at pre-scale traffic 1 is the
+right trade. Flip back to 3 alongside the HA re-hydration triggers.
+STAGING NOTE: when reducing, apply in two steps — first with the count
+unchanged (routes converge onto nat[0] while all NATs stay alive), then
+lower the count (destroys the idle NATs). Never in one apply: route updates
+and unrelated NAT destroys can interleave and blackhole a subnet.
+EOF
+  default     = 3
+
+  validation {
+    condition     = var.nat_gateway_count >= 1 && var.nat_gateway_count <= 3
+    error_message = "nat_gateway_count must be 1..3 (az_count is 3)."
+  }
 }
 
 variable "allowed_admin_cidr_blocks" {

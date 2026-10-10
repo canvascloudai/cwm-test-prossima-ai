@@ -30,6 +30,16 @@ github_repo_id  = "1318210564"
 # are applied to the real prod account.
 enable_nat_gateway = true
 
+# NAT gateways 3 → 1 (#271, Oct 2026 cost program): at pre-scale traffic the
+# two extra per-AZ gateways (~$85/mo: hours + EIPs) buy egress fault
+# isolation we don't yet need — every private subnet routes to nat[0] and
+# same-VPC cross-AZ transfer to reach it is free. Re-hydrate to 3 with the
+# HA triggers (paying clients / sustained load). ~$11/mo + $0.045/GB after.
+# STAGED FLIP: this file is committed at 3 first (routes converge onto
+# nat[0] while all three NATs stay alive), then flipped to 1 in a second
+# commit+apply that destroys the two idle NATs. Never do both in one apply.
+nat_gateway_count = 3
+
 # ---------------------------------------------------------------------------
 # Phase C1 — Production RDS (Path A, fresh-create)
 # ---------------------------------------------------------------------------
