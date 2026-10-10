@@ -28,6 +28,20 @@ github_repo_id  = "1318210564"
 # regardless — there is no VPC-endpoint path for those. ~$96/mo (3 gateways)
 # + $0.045/GB. This is the flip the first-apply comment anticipated: C1/C2/C6
 # are applied to the real prod account.
+
+# ---------------------------------------------------------------------------
+# Single-AZ + shorter backup window (#272, Oct 2026 cost program): both
+# instances drop Multi-AZ (~$115/mo combined — the standby duplicates the
+# instance bill). CONSEQUENCES (operator-approved with re-hydration
+# triggers): DB failure recovery becomes a restore drill (~30-60 min RTO)
+# instead of ~60s failover; primary PITR window shrinks 30d -> 7d (bad
+# data changes must be caught within a week). Flip BOTH back BEFORE first
+# paying client onboards / sustained DB CPU >40% (see spec #312).
+# ---------------------------------------------------------------------------
+db_multi_az              = false
+temporal_db_multi_az     = false
+db_backup_retention_days = 7
+
 enable_nat_gateway = true
 
 # NAT gateways 3 → 1 (#271, Oct 2026 cost program): saves ~$73/mo (two
