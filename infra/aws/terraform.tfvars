@@ -35,10 +35,10 @@ enable_nat_gateway = true
 # isolation we don't yet need — every private subnet routes to nat[0] and
 # same-VPC cross-AZ transfer to reach it is free. Re-hydrate to 3 with the
 # HA triggers (paying clients / sustained load). ~$11/mo + $0.045/GB after.
-# STAGED FLIP: this file is committed at 3 first (routes converge onto
-# nat[0] while all three NATs stay alive), then flipped to 1 in a second
-# commit+apply that destroys the two idle NATs. Never do both in one apply.
-nat_gateway_count = 3
+# STAGED FLIP: stage 1 committed the routes-converge change and applied it
+# with the count still 3; THIS commit drops the count to 1 and the apply
+# destroys the two now-idle NAT gateways + EIPs. Never do both in one apply.
+nat_gateway_count = 1
 
 # ---------------------------------------------------------------------------
 # Phase C1 — Production RDS (Path A, fresh-create)
