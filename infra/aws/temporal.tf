@@ -553,26 +553,22 @@ resource "aws_ecs_task_definition" "temporal" {
       environment = [
         # SQL persistence. RDS pre-creates the `temporal` database (db_name);
         # auto-setup only applies the schema at boot (it skips createdb when
-        # DBNAME == POSTGRES_USER). VISIBILITY_DBNAME is INERT while
-        # ENABLE_ES=true - no SQL visibility database is created or used;
-        # ES advanced visibility carries it (ES_VIS_TYPE=advanced below).
+        # DBNAME == POSTGRES_USER).
+        # VISIBILITY ON SQL (#274, Oct 2026): visibility lives in the
+        # `temporal_visibility` database on the same Postgres (standard SQL
+        # visibility, full schema applied 2026-10-10 via the bootstrap task
+        # with ENABLE_ES=false — see the (6b) note). ENABLE_ES=false + the
+        # ES_* vars removed: the dedicated OpenSearch visibility domain is
+        # gone; existing ES visibility contents were derived data (history
+        # lists rebuild as workflows are touched; Temporal's reindex tool
+        # exists if a backfill is ever wanted).
         { name = "DB", value = "postgres12" },
         { name = "DB_PORT", value = "5432" },
         { name = "POSTGRES_SEEDS", value = aws_db_instance.temporal.address },
         { name = "POSTGRES_USER", value = "temporal" },
         { name = "DBNAME", value = "temporal" },
         { name = "VISIBILITY_DBNAME", value = "temporal_visibility" },
-        # Advanced visibility on the dedicated OpenSearch domain. ES_VERSION=v7
-        # is deliberate against OpenSearch 2.x: OpenSearch speaks the ES 7.10
-        # lineage and does NOT emit the ES8 product header that a v8 client
-        # requires (a v8 client hard-rejects it). ES_SCHEME=https matches the
-        # enforced-HTTPS domain endpoint.
-        { name = "ENABLE_ES", value = "true" },
-        { name = "ES_SEEDS", value = aws_opensearch_domain.temporal.endpoint },
-        { name = "ES_PORT", value = "443" },
-        { name = "ES_SCHEME", value = "https" },
-        { name = "ES_VERSION", value = "v7" },
-        { name = "ES_VIS_TYPE", value = "advanced" },
+        { name = "ENABLE_ES", value = "false" },
         # Unified Datadog service tagging (logs + traces correlation).
         # Values are public metadata; the KEY is the secret below.
         { name = "DD_ENV", value = "prod" },
@@ -732,18 +728,17 @@ resource "aws_ecs_task_definition" "temporal_bootstrap" {
       ]
 
       environment = [
+        # SQL visibility since #274 (Oct 2026): ENABLE_ES=false makes this
+        # bootstrap create/verify the temporal_visibility database + schema
+        # instead of ES indices. Re-run this task after any temporal RDS
+        # recreation (see README C5).
         { name = "DB", value = "postgres12" },
         { name = "DB_PORT", value = "5432" },
         { name = "POSTGRES_SEEDS", value = aws_db_instance.temporal.address },
         { name = "POSTGRES_USER", value = "temporal" },
         { name = "DBNAME", value = "temporal" },
         { name = "VISIBILITY_DBNAME", value = "temporal_visibility" },
-        { name = "ENABLE_ES", value = "true" },
-        { name = "ES_SEEDS", value = aws_opensearch_domain.temporal.endpoint },
-        { name = "ES_PORT", value = "443" },
-        { name = "ES_SCHEME", value = "https" },
-        { name = "ES_VERSION", value = "v7" },
-        { name = "ES_VIS_TYPE", value = "advanced" },
+        { name = "ENABLE_ES", value = "false" },
       ]
 
       secrets = [
