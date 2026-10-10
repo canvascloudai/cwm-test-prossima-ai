@@ -220,8 +220,10 @@ resource "aws_db_instance" "temporal" {
   storage_type      = "gp3"
   allocated_storage = var.temporal_db_allocated_storage_gb
 
-  multi_az          = var.temporal_db_multi_az
-  availability_zone = var.temporal_db_multi_az ? null : local.az_names[0]
+  multi_az = var.temporal_db_multi_az
+  # NULL in both modes — same #272 near-miss as the primary instance
+  # (pinning forces replace on the MultiAZ->single flip).
+  availability_zone = null
 
   # RDS-managed master secret (never in TF state; ECS reads it via the
   # execution role + ":password::" field extract - see the task definition).
