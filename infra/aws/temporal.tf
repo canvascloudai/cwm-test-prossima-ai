@@ -210,6 +210,9 @@ resource "aws_db_parameter_group" "temporal" {
 resource "aws_db_instance" "temporal" {
   identifier = "${local.name_prefix}-temporal-db"
 
+  # Same rationale as the primary instance (Oct 2026 cost program).
+  apply_immediately = true
+
   engine         = "postgres"
   engine_version = var.temporal_db_engine_version
   instance_class = var.temporal_db_instance_class

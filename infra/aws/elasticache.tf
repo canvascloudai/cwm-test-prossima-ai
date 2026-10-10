@@ -82,6 +82,11 @@ resource "aws_elasticache_replication_group" "main" {
   automatic_failover_enabled = false
   multi_az_enabled           = false
 
+  # Apply modifications immediately (Oct 2026 cost program): node-count
+  # changes must land when applied, not in the group's maintenance window.
+  # The changes ridden (replica removal) are client-non-disruptive.
+  apply_immediately = true
+
   # Encryption: TLS in transit (required by the rediss:// URIs), CMK at rest.
   # transit_encryption is also REQUIRED by AWS when auth_token is set.
   transit_encryption_enabled = true
@@ -136,6 +141,7 @@ resource "aws_elasticache_replication_group" "cache" {
   num_cache_clusters         = 1
   automatic_failover_enabled = false
   multi_az_enabled           = false
+  apply_immediately          = true
 
   transit_encryption_enabled = true
   at_rest_encryption_enabled = true

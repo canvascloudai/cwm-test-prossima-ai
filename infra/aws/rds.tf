@@ -173,6 +173,13 @@ resource "aws_security_group" "rds" {
 resource "aws_db_instance" "primary" {
   identifier = "${local.name_prefix}-db-primary"
 
+  # Apply modifications immediately (Oct 2026 cost program): sizing/HA
+  # flips (MultiAZ, retention) must land when applied, not in the random
+  # per-instance maintenance window. The specific changes ridden so far
+  # (MultiAZ->single, retention) are client-non-disruptive; future engine
+  # version bumps will want a deliberate window instead.
+  apply_immediately = true
+
   engine         = "postgres"
   engine_version = var.db_engine_version
   instance_class = var.db_instance_class
