@@ -1,5 +1,9 @@
 import { pickPreferredLargeModel } from "@app/lib/api/assistant/model_preferences";
-import { getWhitelistedProviders } from "@app/lib/api/assistant/models";
+import {
+  getFastestWhitelistedModel,
+  getSmallWhitelistedModel,
+  getWhitelistedProviders,
+} from "@app/lib/api/assistant/models";
 import { resolveModel } from "@app/lib/api/assistant/resolve_model";
 import { Authenticator } from "@app/lib/auth";
 import * as enabledModels from "@app/lib/model_tiers/enabled_models";
@@ -348,6 +352,41 @@ describe("resolveModel", () => {
       modelId: DEEPSEEK_CHAT_MODEL_CONFIG.modelId,
       reasoningEffort: DEEPSEEK_CHAT_MODEL_CONFIG.defaultReasoningEffort,
     });
+  });
+});
+
+describe("getFastestWhitelistedModel / getSmallWhitelistedModel", () => {
+  // This deployment serves models ONLY through the LiteLLM proxy (Bedrock-
+  // hosted + deepseek). The upstream fast/small picks (Mistral Small, Gemini,
+  // OpenAI, Anthropic, xAI natives) have no staged provider keys and no proxy
+  // model groups here, so a list that resolves to one fails at generation
+  // time — found live as "Unable to generate a schedule. Please try
+  // rephrasing." for every input on the agent trigger schedule form.
+  const SERVABLE_PROVIDERS = new Set<ModelProviderIdType>([
+    "bedrock",
+    "deepseek",
+  ]);
+
+  it("resolves the fast pick to a servable provider", async () => {
+    const workspace = await WorkspaceFactory.basic();
+    const auth = await Authenticator.internalAdminForWorkspace(workspace.sId);
+
+    const fast = getFastestWhitelistedModel(auth);
+    if (!fast) {
+      throw new Error("getFastestWhitelistedModel returned null");
+    }
+    expect(SERVABLE_PROVIDERS.has(fast.providerId)).toBe(true);
+  });
+
+  it("resolves the small pick to a servable provider", async () => {
+    const workspace = await WorkspaceFactory.basic();
+    const auth = await Authenticator.internalAdminForWorkspace(workspace.sId);
+
+    const small = getSmallWhitelistedModel(auth);
+    if (!small) {
+      throw new Error("getSmallWhitelistedModel returned null");
+    }
+    expect(SERVABLE_PROVIDERS.has(small.providerId)).toBe(true);
   });
 });
 
