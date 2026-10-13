@@ -2,6 +2,124 @@
 
 # Work history
 
+## AVADHRAIL WORKSPACE: DOC-COLLECTOR AGENT LIVE + SCHEDULED SWEEP ARMED — the "Collect documents" leg of the tender workflow (agent v1 id 79 `epBKD2Hu47`, trigger id 1 `trg_Q8Ac4uf35L`, Temporal schedule armed + e2e-verified live 2026-10-12)
+
+**The ask**: set up the Avadhrail workspace per the tender-workflow diagram; start
+with stage-2's FIRST item — a DEDICATED agent that collects documents: email a
+person asking for the document, and store the document whenever they reply.
+Shipped end-to-end same session; the other stages (tech/commercial fit, EMD,
+approvals, outcome tracking) remain.
+
+**What now exists in workspace 1** (script
+`.scratch/doc-collector/setup_doc_collector.py`, one transaction, snapshot +
+guards + post-checks — the enable_email.py pattern):
+(1) **Agent `doc-collector`** v1 active, scope visible, requestedSpaceIds [20]
+(Avadhrail Tender Operations), bedrock/glm-5, 7 gmail actions on the GLOBAL
+view 272 (platform_actions → workspace connection con_1479LCtn5s): **send_mail,
+create_draft, get_messages, get_thread, get_attachment, set_message_labels,
+get_labels** (agent_memory retrieve/record_entries is ambient — the ledger needs
+no action rows). (2) **Schedule trigger row** id 1, kind schedule, cron
+`*/30 9-19 * * 1-6` Asia/Kolkata (= every 30 min 09:00–19:30 IST Mon-Sat, 22
+fires/day < the 42/day default limit), editor = user 1, spaceId NULL → runs land
+in the operator's conversations (trigger conversations land in a pod ONLY when
+the space kind is `project`; space 20 is `regular` — re-home in the builder UI
+if wanted). (3) **Temporal schedule** `agent-schedule-txF19TxDsq-trg_Q8Ac4uf35L`
+(task queue agent-schedule-v1, workflow agentTriggerWorkflow, overlap SKIP) —
+created from the bastion with temporalio, because **a DB trigger row does NOT
+arm itself**: only TriggerResource.makeNew/createOrUpdateAgentSchedule (the
+app's own code path) creates the Temporal schedule; raw-SQL rows skip it.
+
+**Agent contract** (instructions): JOB A REQUEST (interactive only — user names
+doc + person; polite specific email from the team Gmail, sign "Avadhrail Tender
+Operations", ledger REQ line with the sent messageId). JOB B COLLECT (scheduled
+sweeps + on-demand): recall ledger → `from:<sender> has:attachment newer_than:21d`
+per OPEN request + a generic `has:attachment is:inbox newer_than:2d` sweep,
+includeAttachments=true → per matching reply: get_thread → **get_attachment per
+attachment (the storage step — file lands in the run's conversation)** → short
+ack reply on the same thread (sweeps ack ONLY matched OPEN requests) → mark read
+via set_message_labels (the ONLY label change allowed) → ledger REQ FILLED +
+RECV lines. JOB C REMIND (sweeps): OPEN >2 days → ONE same-thread reminder per
+7 days (NOTE ledger lines). Hard limits: sweeps never initiate new requests;
+outgoing email only request/reminder/ack, else draft-only; ledger line formats
+fixed so cross-conversation state stays parseable. **Storage model**: files land
+as conversation files in each sweep run (workspace-persistent, files_list/
+files_resolve can get them later) + the memory ledger records file name/sender/
+date — no folder write-path exists for agents (data_sources_file_system tools
+are read-only; a per-tender folder home would need a new tool or Drive sync).
+
+**THE LIVE BUG (found by test-fire, root-caused to the byte): the first fire
+ran the workflow with an EMPTY activity input (`{}`) →
+`UserResource.fetchById(undefined)` → "WHERE parameter \"sId\" has invalid
+undefined value" retried forever.** Diagnosis chain, fully reusable: Temporal
+schedule showed recent_actions=1 but ZERO conversations in the DB → fetch
+history: workflow input payload PERFECT
+(`[{"triggerId":...,"userId":...,"workspaceId":...}]`), activity input `{}` →
+the TS workflow destructured its first arg into all-undefined keys (destructuring
+an ARRAY doesn't throw — it silently yields undefined props). Root cause:
+**python SDK `ScheduleActionStartWorkflow(workflow, arg)` takes the SINGLE arg
+positionally** — `_arg_or_args` wraps whatever you pass, so passing a LIST made
+the list itself the one workflow argument. The TS app passes `args:[obj]`
+(one argument = the object); python must pass `ARG` (the dict) or
+`args=[dict]` keyword — NOT a positional list. Fixed by schedule-handle.update
+replacing the action (note: this SDK's update callback gets a
+ScheduleUpdateInput and wants `ScheduleUpdate(schedule=<Schedule>)`, NOT
+action/spec/policy kwargs), then TERMINATED the poisoned workflows (their args
+were baked in at start — retries could never heal; generic Errors retry
+forever since only TriggerNonRetryableError is non-retryable). Second fire →
+conversation 131 `Ebqs5R6B4I` + agent message 211 **succeeded in 18s** — the
+full chain (schedule → workflow → trigger fetch → conversation → mention +
+customPrompt → agent loop → gmail/ambient tools available) verified live, and
+it re-proves the Oct-10 search-attribute fix holds for triggered launches.
+
+**Worker-boot probe pattern (new, decisive)**: to see whether a Temporal worker
+runs at all, `describe_task_queue` (proto DescribeTaskQueueRequest,
+TaskQueue kind=1 ACTIVITY, report_pollers) from the bastion — agent-schedule-v1
+had 0 pollers while the front-workers container sat healthy, because a worker
+that crash-loops in-process (runWorkerWithRestart) never surfaces in ECS. To
+get the boot ERROR live: throwaway task def cloned from the LIVE front-workers
+def (command overridden to `node dist/start_worker.js -w agent_schedule`,
+firelens sidecars DROPPED + firelensConfiguration removed — "at least one
+container has to be configured with awsfirelens" error otherwise — plain
+awslogs into the existing CW group with a custom stream prefix), run-task with
+the service's networkConfiguration, read CW, stop, deregister. That probe ALSO
+answered the "is the prod worker broken?" question: NO — prod's worker picked
+the activity up the moment the probe task polled (attempt 24); prod's front-workers
+process (image 726f88f, digest 1b188e03) runs agent_schedule fine; the failure
+was purely the arg encoding. Do not assume "0 pollers = worker code missing"
+for a same-image probe — the probe itself becomes the poller.
+
+**Gotchas (new):** fresh AL2023 bastion has NO pip3 — `python3 -m ensurepip
+--user` first (dnf python3-pip fallback); temporalio py3.9 wheel exports no
+ScheduleNotFoundError (don't import it), ScheduleInfo has no `.paused`
+(introspect dir()), ScheduleActionResult attr names differ (don't hardcode
+`start_workflow_result`) — print dir() first. `pg left()` needs `::text` on
+non-text columns. The workspace grew a real tender team since the last record:
+bid-desk, pricing-analyst, tender-ingest, daily-standup, IREPS_Tender_Tracker,
+Ops-Copilot + ireps-scout v6 (all active), and a THIRD gmail view 273 now
+exists on vault/space 20 (added via UI 2026-10-12, platform_actions — correct).
+`conversations.triggerId` is the FK for trigger-run bookkeeping.
+
+**OFF again (2026-10-13, operator request "turn it off")**: the armed schedule
+had fired 10 real sweeps (09:00→17:30 IST, conversations 140–149 + the 131
+test — all "nothing outstanding" one-liner runs, all succeeded). Disabled the
+trigger row (status='disabled', the activity no-ops on non-enabled) AND deleted
+the Temporal schedule agent-schedule-txF19TxDsq-trg_Q8Ac4uf35L (confirmed gone
+— this mirrors TriggerResource.disable's status flip + schedule removal; the
+DB flip alone would leave a firing schedule). Sweep conversations were NOT
+deleted (delete via UI if unwanted). To re-enable: flip the row back to
+'enabled' + re-create the schedule (arm_schedule.py arm — the exact action
+shape that works is recorded there), or toggle the trigger in the builder UI
+and let the app reconcile.
+
+**Operator follow-ups (optional)**: test once in chat ("ask ravi@x for the GST
+certificate") — the ledger seeds from the first real request; sweeps
+acknowledge and store from then on. Tune cron/limits in the builder UI (the
+schedule was armed OUTSIDE TF/app code — a future UI edit of the trigger will
+reconcile the Temporal schedule via the app's own path). Consider a real home
+for collected docs (Drive folder sync or a files tool) if conversation-file
+storage proves awkward. Costs: ~22 LLM runs/day at one-liner size.
+
+
 ## IREPS-SCOUT v6 — incremental fetch by default: memory-ledger dedupe, new-only unless explicitly asked (added 2026-10-12, later)
 
 **User requirement**: "every time I use ireps-scout it fetches me the updated tender
