@@ -11,8 +11,9 @@ try rephrasing."
 **Root cause (live-evidenced end-to-end)**: `POST
 /api/w/:wId/assistant/agent_configurations/text_as_cron_rule` (front-api) →
 `generateScheduleRule` → `getCronTimezoneGeneration` →
-`getFastestWhitelistedModel` → `runMultiActionsAgent`, and the route maps ANY
-error to the generic rephrase message. The fast/small preference lists
+`getFastestWhitelistedModel` → `runMultiActionsAgent`, and the route passes
+only two user-input sentinels verbatim, mapping every other error to the
+generic rephrase message. The fast/small preference lists
 (front/lib/api/assistant/models.ts) led with **mistral-small-latest** — DB
 facts (all 3 workspaces `regionalModelsOnly=false`, mistral whitelisted or
 null=all, plans PRO_PLAN_120/FREE_UPGRADED pass the largeModel gate) pick it
@@ -37,8 +38,13 @@ through the proxy with the generator's exact contract — a FORCED
 so it must NOT lead these lists despite being the large default. Regression
 test in models.test.ts (red-first: failed on main, green after — asserts the
 resolved fast/small picks come from servable providers bedrock|deepseek);
-route now `logger.error`s the underlying generation failure instead of
-swallowing it into the generic message. Deeper follow-up noted: "enabled"
+route now `logger.error`s the underlying generation failure (user-input
+sentinels — bad timezone / too frequent — stay unlogged) instead of
+swallowing it into the generic message. Known limits, recorded on the
+lists: both servable leads are largeModel:true so a NON-upgraded plan still
+falls through to unservable picks (none exists that isn't), and web
+summarization is NOT healed (it prefers hardcoded claude/gemini before
+reaching getSmallWhitelistedModel). Deeper follow-up noted: "enabled"
 (whitelist+plan+region) ≠ "servable" (credentials/endpoint exist) — model
 enablement could filter on resolvable endpoints; #191-class obligation.
 
@@ -50,7 +56,7 @@ first probes look like model failures); `describe_instances` right after
 `run_instances` can InvalidInstanceID.NotFound (eventual consistency —
 retry the describe); deepseek-chat via litellm does not honor forced
 tool_choice; the "servable provider" regression seam lives in the DB-backed
-models.test.ts (WorkspaceFactory.basic = enterprise plan, passes the
+models.test.ts (WorkspaceFactory.basic = PRO_PLAN_SEAT_29, passes the
 largeModel gate).
 
 ## AWS COST WAVE 3 EXECUTED + REVIEWED + MERGED — temporal SQL visibility live (OS domain destroyed), RDS single-AZ, redis 1-node, core/oauth 1; prevent_destroy CAUGHT the replace-both-DBs plan (PR #318 merged, added 2026-10-10)

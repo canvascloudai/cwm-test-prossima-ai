@@ -134,12 +134,18 @@ export function selectEnabledModel(
 // natives) have no staged provider keys and no proxy model groups here, so
 // any list that resolved to one failed at generation time — found live as
 // "Unable to generate a schedule. Please try rephrasing." for every input on
-// the agent trigger schedule form (schedule generation, agent suggestions and
-// web summarization all consume these lists). GLM 4.7 Flash and Nova Lite
-// were verified live through the proxy, including the forced `set_schedule`
-// tool call the cron generator relies on — deepseek-chat answers a forced
-// tool_choice in plain text and must not lead these lists. The upstream picks
-// stay in place and self-heal if their providers are ever staged.
+// the agent trigger schedule form (schedule generation and the agent/template
+// suggestion generators consume these lists directly; web summarization
+// prefers hardcoded providers and is NOT healed by this reorder). GLM 4.7
+// Flash and Nova Lite were verified live through the proxy, including the
+// forced `set_schedule` tool call the cron generator relies on —
+// deepseek-chat answers a forced tool_choice in plain text and must not lead
+// these lists. The upstream picks stay in place and self-heal if their
+// providers are ever staged. Both servable leads are largeModel:true, so a
+// non-upgraded plan still falls through to the unservable upstream picks —
+// no largeModel:false config is servable in this deployment; "enabled"
+// (whitelist+plan+region) ≠ "servable" (credentials/endpoint exist) remains
+// a known gap.
 const ORDERED_FAST_MODEL_CONFIGS: ModelConfigurationType[] = [
   GLM47FLASH_MODEL_CONFIG,
   NOVALITE_MODEL_CONFIG,

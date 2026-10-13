@@ -356,12 +356,11 @@ describe("resolveModel", () => {
 });
 
 describe("getFastestWhitelistedModel / getSmallWhitelistedModel", () => {
-  // This deployment serves models ONLY through the LiteLLM proxy (Bedrock-
-  // hosted + deepseek). The upstream fast/small picks (Mistral Small, Gemini,
-  // OpenAI, Anthropic, xAI natives) have no staged provider keys and no proxy
-  // model groups here, so a list that resolves to one fails at generation
-  // time — found live as "Unable to generate a schedule. Please try
-  // rephrasing." for every input on the agent trigger schedule form.
+  // The rationale for "servable" lives on ORDERED_FAST_MODEL_CONFIGS in
+  // models.ts; here we only lock the seam: the resolved picks must come from
+  // providers this deployment actually serves through the LiteLLM proxy.
+  // (Failed live as "Unable to generate a schedule" for every schedule-form
+  // input when the lists resolved to unstaged native providers.)
   const SERVABLE_PROVIDERS = new Set<ModelProviderIdType>([
     "bedrock",
     "deepseek",
