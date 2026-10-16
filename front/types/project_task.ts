@@ -9,8 +9,19 @@ export const POD_TASK_PRIORITIES = ["P0", "P1", "P2", "P3"] as const;
 
 export type PodTaskPriority = (typeof POD_TASK_PRIORITIES)[number];
 
-export function isPodTaskPriority(v: string): v is PodTaskPriority {
-  return POD_TASK_PRIORITIES.includes(v as PodTaskPriority);
+/**
+ * Whether a task's deadline is in the past. Done tasks are never overdue;
+ * a missing deadline never is either. Shared by agent tool listings, the
+ * task kickoff prompt, and the SPA due chips so the rule cannot drift.
+ */
+export function isPodTaskOverdue(
+  dueAt: Date | string | null,
+  status?: PodTaskStatus
+): boolean {
+  if (dueAt === null || status === "done") {
+    return false;
+  }
+  return new Date(dueAt).getTime() < Date.now();
 }
 
 /**

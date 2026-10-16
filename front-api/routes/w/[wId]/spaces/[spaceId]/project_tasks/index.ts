@@ -6,9 +6,9 @@ import {
   type ConversationDotStatus,
   getConversationDotStatus,
 } from "@app/lib/utils/conversation_dot_status";
+import { PostPodTaskBodySchema } from "@app/types/api/projects/tasks";
 import {
   isPodTaskPeriodScope,
-  POD_TASK_PRIORITIES,
   type PodTaskPeriodScope,
   type PodTaskPriority,
   type PodTaskType,
@@ -19,28 +19,9 @@ import { workspaceApp } from "@front-api/middlewares/ctx";
 import { apiError } from "@front-api/middlewares/utils";
 import { validate } from "@front-api/middlewares/validator";
 import { withSpace } from "@front-api/middlewares/with_space";
-import { z } from "zod";
 import taskId from "./[taskId]";
 import bulkActions from "./bulk-actions";
 import markRead from "./mark_read";
-
-const PostProjectTaskBodySchema = z.object({
-  text: z
-    .string()
-    .trim()
-    .min(1, "Text is required.")
-    .max(256, "Text must be at most 256 characters."),
-  /** Omit to assign to the current user; pass `null` for unassigned (or the sole assignable member if the project has exactly one). */
-  assigneeUserId: z.union([z.string().min(1), z.null()]).optional(),
-  /** ISO 8601 — either a full datetime or a date (`YYYY-MM-DD`, meaning any time during that day). */
-  dueAt: z
-    .string()
-    .refine((v) => parsePodTaskDueAt(v) !== null, {
-      message: "Invalid due date — use ISO 8601 (e.g. 2026-10-24).",
-    })
-    .optional(),
-  priority: z.enum(POD_TASK_PRIORITIES).optional(),
-});
 
 function parseSingleQueryValue(value: string | undefined): string | undefined {
   return value && value.trim().length > 0 ? value.trim() : undefined;
@@ -169,7 +150,7 @@ app.get("/", withSpace({ requireCanRead: true }), async (ctx) => {
 app.post(
   "/",
   withSpace({ requireCanRead: true }),
-  validate("json", PostProjectTaskBodySchema),
+  validate("json", PostPodTaskBodySchema),
   async (ctx) => {
     const auth = ctx.get("auth");
     const space = ctx.get("space");

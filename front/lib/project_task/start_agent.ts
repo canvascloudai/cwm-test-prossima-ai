@@ -22,6 +22,7 @@ import type {
   PodTaskSourceInfo,
   PodTaskType,
 } from "@app/types/project_task";
+import { isPodTaskOverdue } from "@app/types/project_task";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import { resolveDefaultAgentId } from "@app/types/user";
@@ -104,7 +105,7 @@ function buildTaskKickoffPrompt({
 
   const dueLine = dueAt
     ? `Deadline: ${dueAt.toISOString()}${
-        dueAt.getTime() < Date.now() ? " (OVERDUE)" : ""
+        isPodTaskOverdue(dueAt) ? " (OVERDUE)" : ""
       }`
     : null;
   const priorityLine = priority

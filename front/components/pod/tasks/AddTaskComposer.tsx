@@ -1,6 +1,8 @@
 import {
+  localDueDateInDays,
   MANUAL_ADD_TASK_PLACEHOLDER,
   NEW_MANUAL_TASK_MAX_CHARS,
+  QUICK_DUE_OPTIONS,
 } from "@app/components/assistant/conversation/space/conversations/project_tasks/utils";
 import { removeDiacritics } from "@app/lib/utils";
 import {
@@ -206,21 +208,6 @@ function TaskRowAssigneeMenu({
     </DropdownMenu>
   );
 }
-
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-// Local calendar date (YYYY-MM-DD) `days` days from now; the API reads a
-// date-only value as "any time during that day".
-function localDueDateInDays(days: number): string {
-  return new Date(Date.now() + days * DAY_MS).toLocaleDateString("en-CA");
-}
-
-const QUICK_DUE_OPTIONS = [
-  { label: "Today", days: 0 },
-  { label: "Tomorrow", days: 1 },
-  { label: "In 3 days", days: 3 },
-  { label: "Next week", days: 7 },
-] as const;
 
 interface TaskRowDuePriorityMenuProps {
   isAdding: boolean;

@@ -36,6 +36,7 @@ import type {
   PodTaskStatus,
 } from "@app/types/project_task";
 import {
+  isPodTaskOverdue,
   POD_TASK_NO_ASSIGNEE_LABEL,
   parsePodTaskDueAt,
 } from "@app/types/project_task";
@@ -232,8 +233,7 @@ function formatTaskListingLine(row: ProjectTaskResource): string {
     metaParts.push(`Priority: ${json.priority}`);
   }
   if (json.dueAt) {
-    const isOverdue =
-      json.status !== "done" && json.dueAt.getTime() < Date.now();
+    const isOverdue = isPodTaskOverdue(json.dueAt, json.status);
     metaParts.push(
       `Due: ${json.dueAt.toISOString().slice(0, 10)}${isOverdue ? " (OVERDUE)" : ""}`
     );

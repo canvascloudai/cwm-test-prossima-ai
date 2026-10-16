@@ -189,6 +189,12 @@ ProjectTaskModel.init(
         concurrently: true,
       },
       {
+        // Deadline scans (agent reminder sweeps over dueWithinHours windows).
+        name: "project_todos_ws_space_due_idx",
+        fields: ["workspaceId", "spaceId", "dueAt"],
+        concurrently: true,
+      },
+      {
         name: "project_todos_spaceId_idx",
         fields: ["spaceId"],
         concurrently: true,

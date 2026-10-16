@@ -3,6 +3,7 @@ import { useAgentConfigurations } from "@app/lib/swr/assistants";
 import { useUser } from "@app/lib/swr/user";
 import { timeAgoFrom } from "@app/lib/utils";
 import {
+  isPodTaskOverdue,
   POD_MANAGER_AGENT_SID,
   POD_TASK_NO_ASSIGNEE_LABEL,
   type PodTaskActorType,
@@ -290,8 +291,7 @@ export function TaskDuePriorityChips({ task }: { task: PodTaskType }) {
   }
 
   const dueMs = task.dueAt !== null ? new Date(task.dueAt).getTime() : null;
-  const isOverdue =
-    task.status !== "done" && dueMs !== null && dueMs < Date.now();
+  const isOverdue = isPodTaskOverdue(task.dueAt, task.status);
   const isDueSoon =
     task.status !== "done" &&
     !isOverdue &&

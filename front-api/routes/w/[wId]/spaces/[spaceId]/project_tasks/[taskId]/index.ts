@@ -1,11 +1,8 @@
 import { Authenticator } from "@app/lib/auth";
 import { ProjectTaskResource } from "@app/lib/resources/project_task_resource";
+import { PatchProjectTaskBodySchema } from "@app/types/api/projects/tasks";
 import type { PodTaskType } from "@app/types/project_task";
-import {
-  POD_TASK_PRIORITIES,
-  POD_TASK_STATUSES,
-  parsePodTaskDueAt,
-} from "@app/types/project_task";
+import { parsePodTaskDueAt } from "@app/types/project_task";
 import { workspaceApp } from "@front-api/middlewares/ctx";
 import type { HandlerResult } from "@front-api/middlewares/utils";
 import { apiError } from "@front-api/middlewares/utils";
@@ -36,37 +33,6 @@ export interface PatchProjectTaskResponseBody {
 const ParamsSchema = z.object({
   taskId: z.string(),
 });
-
-const PatchProjectTaskBodySchema = z
-  .object({
-    text: z
-      .string()
-      .min(1, "Text cannot be empty.")
-      .max(256, "Text must be at most 256 characters.")
-      .optional(),
-    status: z.enum(POD_TASK_STATUSES).optional(),
-    assigneeUserId: z.union([z.string().min(1), z.null()]).optional(),
-    /** ISO 8601 string to set (full datetime or `YYYY-MM-DD`), or `null` to clear. */
-    dueAt: z
-      .union([z.string(), z.null()])
-      .refine((v) => v === null || parsePodTaskDueAt(v) !== null, {
-        message: "Invalid due date — use ISO 8601 (e.g. 2026-10-24).",
-      })
-      .optional(),
-    priority: z.union([z.enum(POD_TASK_PRIORITIES), z.null()]).optional(),
-  })
-  .refine(
-    (data) =>
-      data.text !== undefined ||
-      data.status !== undefined ||
-      data.assigneeUserId !== undefined ||
-      data.dueAt !== undefined ||
-      data.priority !== undefined,
-    {
-      message:
-        "At least one of text, status, assigneeUserId, dueAt, or priority must be provided.",
-    }
-  );
 
 // Mounted under /api/w/:wId/spaces/:spaceId/project_tasks/:taskId.
 const app = workspaceApp();

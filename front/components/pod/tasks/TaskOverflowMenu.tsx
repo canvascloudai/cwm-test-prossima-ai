@@ -1,5 +1,7 @@
 import {
+  localDueDateInDays,
   normalizePodTaskSearchNeedle,
+  QUICK_DUE_OPTIONS,
   TASK_DESKTOP_HOVER_REVEAL_CLASS,
 } from "@app/components/assistant/conversation/space/conversations/project_tasks/utils";
 import { usePodTasksPanel } from "@app/components/pod/tasks/PodTasksPanelContext";
@@ -33,21 +35,6 @@ import { useMemo, useState } from "react";
 const NO_ASSIGNEE_LABEL_NEEDLE = normalizePodTaskSearchNeedle(
   POD_TASK_NO_ASSIGNEE_LABEL
 );
-
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-// Local calendar date (YYYY-MM-DD) `days` days from now; the API reads a
-// date-only value as "any time during that day".
-function localDueDateInDays(days: number): string {
-  return new Date(Date.now() + days * DAY_MS).toLocaleDateString("en-CA");
-}
-
-const QUICK_DUE_OPTIONS = [
-  { label: "Today", days: 0 },
-  { label: "Tomorrow", days: 1 },
-  { label: "In 3 days", days: 3 },
-  { label: "Next week", days: 7 },
-] as const;
 
 interface TaskOverflowMenuProps {
   task: PodTaskType;
