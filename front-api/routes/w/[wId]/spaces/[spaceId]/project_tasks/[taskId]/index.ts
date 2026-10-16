@@ -1,7 +1,11 @@
 import { Authenticator } from "@app/lib/auth";
 import { ProjectTaskResource } from "@app/lib/resources/project_task_resource";
 import type { PodTaskType } from "@app/types/project_task";
-import { POD_TASK_STATUSES } from "@app/types/project_task";
+import {
+  POD_TASK_PRIORITIES,
+  POD_TASK_STATUSES,
+  parsePodTaskDueAt,
+} from "@app/types/project_task";
 import { workspaceApp } from "@front-api/middlewares/ctx";
 import type { HandlerResult } from "@front-api/middlewares/utils";
 import { apiError } from "@front-api/middlewares/utils";
@@ -11,7 +15,7 @@ import { z } from "zod";
 
 import start from "./start";
 
-// `ProjectTaskType` declares several `Date` fields (`doneAt`,
+// `ProjectTaskType` declares several `Date` fields (`doneAt`, `dueAt`,
 // `agentSuggestionReviewedAt`, `createdAt`, `updatedAt`). On the wire these
 // JSON-serialize to ISO strings, so the response body overrides those fields
 // as `string`. Consumers already accept `Date | string` via
@@ -19,9 +23,10 @@ import start from "./start";
 export interface PatchProjectTaskResponseBody {
   task: Omit<
     PodTaskType,
-    "doneAt" | "agentSuggestionReviewedAt" | "createdAt" | "updatedAt"
+    "doneAt" | "dueAt" | "agentSuggestionReviewedAt" | "createdAt" | "updatedAt"
   > & {
     doneAt: string | null;
+    dueAt: string | null;
     agentSuggestionReviewedAt: string | null;
     createdAt: string;
     updatedAt: string;
@@ -41,15 +46,25 @@ const PatchProjectTaskBodySchema = z
       .optional(),
     status: z.enum(POD_TASK_STATUSES).optional(),
     assigneeUserId: z.union([z.string().min(1), z.null()]).optional(),
+    /** ISO 8601 string to set (full datetime or `YYYY-MM-DD`), or `null` to clear. */
+    dueAt: z
+      .union([z.string(), z.null()])
+      .refine((v) => v === null || parsePodTaskDueAt(v) !== null, {
+        message: "Invalid due date — use ISO 8601 (e.g. 2026-10-24).",
+      })
+      .optional(),
+    priority: z.union([z.enum(POD_TASK_PRIORITIES), z.null()]).optional(),
   })
   .refine(
     (data) =>
       data.text !== undefined ||
       data.status !== undefined ||
-      data.assigneeUserId !== undefined,
+      data.assigneeUserId !== undefined ||
+      data.dueAt !== undefined ||
+      data.priority !== undefined,
     {
       message:
-        "At least one of text, status, or assigneeUserId must be provided.",
+        "At least one of text, status, assigneeUserId, dueAt, or priority must be provided.",
     }
   );
 
@@ -89,13 +104,22 @@ app.patch(
     }
 
     const user = auth.getNonNullableUser();
-    const { text, status, assigneeUserId } = ctx.req.valid("json");
+    const { text, status, assigneeUserId, dueAt, priority } =
+      ctx.req.valid("json");
     const workspace = auth.getNonNullableWorkspace();
 
     const updates: Parameters<typeof task.updateWithVersion>[1] = {};
 
     if (text !== undefined) {
       updates.text = text;
+    }
+
+    if (dueAt !== undefined) {
+      updates.dueAt = dueAt === null ? null : parsePodTaskDueAt(dueAt);
+    }
+
+    if (priority !== undefined) {
+      updates.priority = priority;
     }
 
     if (status !== undefined) {

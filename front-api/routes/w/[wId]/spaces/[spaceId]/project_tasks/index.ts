@@ -8,8 +8,11 @@ import {
 } from "@app/lib/utils/conversation_dot_status";
 import {
   isPodTaskPeriodScope,
+  POD_TASK_PRIORITIES,
   type PodTaskPeriodScope,
+  type PodTaskPriority,
   type PodTaskType,
+  parsePodTaskDueAt,
 } from "@app/types/project_task";
 import type { ModelId } from "@app/types/shared/model_id";
 import { workspaceApp } from "@front-api/middlewares/ctx";
@@ -29,6 +32,14 @@ const PostProjectTaskBodySchema = z.object({
     .max(256, "Text must be at most 256 characters."),
   /** Omit to assign to the current user; pass `null` for unassigned (or the sole assignable member if the project has exactly one). */
   assigneeUserId: z.union([z.string().min(1), z.null()]).optional(),
+  /** ISO 8601 — either a full datetime or a date (`YYYY-MM-DD`, meaning any time during that day). */
+  dueAt: z
+    .string()
+    .refine((v) => parsePodTaskDueAt(v) !== null, {
+      message: "Invalid due date — use ISO 8601 (e.g. 2026-10-24).",
+    })
+    .optional(),
+  priority: z.enum(POD_TASK_PRIORITIES).optional(),
 });
 
 function parseSingleQueryValue(value: string | undefined): string | undefined {
@@ -173,7 +184,15 @@ app.post(
       });
     }
 
-    const { text, assigneeUserId } = ctx.req.valid("json");
+    const {
+      text,
+      assigneeUserId,
+      dueAt: dueAtRaw,
+      priority,
+    } = ctx.req.valid("json");
+    const dueAt: Date | null =
+      dueAtRaw === undefined ? null : parsePodTaskDueAt(dueAtRaw);
+    const taskPriority: PodTaskPriority | null = priority ?? null;
     const workspace = auth.getNonNullableWorkspace();
     const currentUser = auth.getNonNullableUser();
 
@@ -225,6 +244,8 @@ app.post(
       markedAsDoneByAgentConfigurationId: null,
       text,
       status: "todo",
+      dueAt,
+      priority: taskPriority,
       doneAt: null,
       actorRationale: null,
       agentInstructions: null,

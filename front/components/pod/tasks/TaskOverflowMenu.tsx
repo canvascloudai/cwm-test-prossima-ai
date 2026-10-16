@@ -5,11 +5,13 @@ import {
 import { usePodTasksPanel } from "@app/components/pod/tasks/PodTasksPanelContext";
 import {
   POD_TASK_NO_ASSIGNEE_LABEL,
+  POD_TASK_PRIORITIES,
   type PodTaskType,
 } from "@app/types/project_task";
 import {
   Avatar,
   Button,
+  Calendar,
   cn,
   DotsHorizontal,
   DropdownMenu,
@@ -22,6 +24,7 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
+  Flag01,
   Trash01,
   User01,
 } from "@dust-tt/sparkle";
@@ -30,6 +33,21 @@ import { useMemo, useState } from "react";
 const NO_ASSIGNEE_LABEL_NEEDLE = normalizePodTaskSearchNeedle(
   POD_TASK_NO_ASSIGNEE_LABEL
 );
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+// Local calendar date (YYYY-MM-DD) `days` days from now; the API reads a
+// date-only value as "any time during that day".
+function localDueDateInDays(days: number): string {
+  return new Date(Date.now() + days * DAY_MS).toLocaleDateString("en-CA");
+}
+
+const QUICK_DUE_OPTIONS = [
+  { label: "Today", days: 0 },
+  { label: "Tomorrow", days: 1 },
+  { label: "In 3 days", days: 3 },
+  { label: "Next week", days: 7 },
+] as const;
 
 interface TaskOverflowMenuProps {
   task: PodTaskType;
@@ -172,6 +190,58 @@ export function TaskOverflowMenu({ task }: TaskOverflowMenuProps) {
             </DropdownMenuPortal>
           </DropdownMenuSub>
         )}
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger label="Due date" icon={Calendar} />
+          <DropdownMenuPortal>
+            <DropdownMenuSubContent collisionPadding={8}>
+              {QUICK_DUE_OPTIONS.map((option) => (
+                <DropdownMenuItem
+                  key={`due-${task.sId}-${option.days}`}
+                  label={option.label}
+                  onClick={() => {
+                    void patchTaskItem(task.sId, {
+                      dueAt: localDueDateInDays(option.days),
+                    });
+                  }}
+                />
+              ))}
+              {task.dueAt !== null && (
+                <DropdownMenuItem
+                  key={`due-clear-${task.sId}`}
+                  label="Clear due date"
+                  onClick={() => {
+                    void patchTaskItem(task.sId, { dueAt: null });
+                  }}
+                />
+              )}
+            </DropdownMenuSubContent>
+          </DropdownMenuPortal>
+        </DropdownMenuSub>
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger label="Priority" icon={Flag01} />
+          <DropdownMenuPortal>
+            <DropdownMenuSubContent collisionPadding={8}>
+              {POD_TASK_PRIORITIES.map((priority) => (
+                <DropdownMenuItem
+                  key={`priority-${task.sId}-${priority}`}
+                  label={`${priority}${priority === task.priority ? " ✓" : ""}`}
+                  onClick={() => {
+                    void patchTaskItem(task.sId, { priority });
+                  }}
+                />
+              ))}
+              {task.priority !== null && (
+                <DropdownMenuItem
+                  key={`priority-clear-${task.sId}`}
+                  label="Clear priority"
+                  onClick={() => {
+                    void patchTaskItem(task.sId, { priority: null });
+                  }}
+                />
+              )}
+            </DropdownMenuSubContent>
+          </DropdownMenuPortal>
+        </DropdownMenuSub>
         <DropdownMenuItem
           label="Delete task"
           icon={Trash01}
