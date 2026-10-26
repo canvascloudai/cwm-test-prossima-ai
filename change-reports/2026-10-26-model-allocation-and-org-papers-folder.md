@@ -1,8 +1,11 @@
-# Change Report — Model allocation applied; org-papers/ folder rule (v11)
+# Change report — Model allocation applied; org-papers/ folder rule (v11)
 
-**Task (user's words):** "I am satisfied with your suggestions of models and providers. Provide me a final list of the agents along with the updated models. Yess, this is what i would be telling to do the next(adding the dedicated org-papers/ folder rule). Do this part and how the users will be able to see it?"
-**Date:** 2026-10-26 · **Branch:** `ws-4/docs-ireps-scout-email` (uncommitted) · **Fixed point:** `HEAD` = `e354f45`.
-**Files touched:** `AGENTS.md` (+42) · `.scratch/doc-collector/swap_models.py`, `make_v11.py` (new generators) · `model_swap_*.sql` (5), `make_v11.sql`, `scout_v10-era snapshots/applied json` (new artifacts) · **Prod DB:** 5 agent version-swaps (rows 136–140) + doc-collector v11 (row 141); 40+ action/FK rows carried.
+- **Task (user's words)**: "I am satisfied with your suggestions of models and providers. Provide me a final list of the agents along with the updated models. Yess, this is what i would be telling to do the next(adding the dedicated org-papers/ folder rule). Do this part and how the users will be able to see it?"
+- **Date**: 2026-10-26
+- **Branch**: session uncommitted in the main checkout; shipped on `ws-4/tender-agents-docs` as PR **#331**
+- **Files touched**: this report (+99/−0 in the PR) · `AGENTS.md` (model-allocation + v11 leg of the consolidated program entry committed with this PR) · `.scratch/doc-collector/`: `swap_models.py`, `make_v11.py` (new generators), `model_swap_*.sql` ×5, `make_v11.sql`, snapshots + applied jsons (untracked)
+- **Prod DB**: 5 agent version-swaps (rows 136–140) + doc-collector v11 (row 141); 40+ action/FK rows carried
+- **Note**: the `pod/org-papers/` rule this report ships was **corrected to `pod/org-docs/`** later the same day — see the 2026-10-26 org-docs folder correction report before implementing anything from §2
 
 ---
 
@@ -26,12 +29,14 @@ Generic version-swap parameterized by `(name → (providerId, modelId))`: archiv
 
 **Landed allocations (all post-checked OK):** ireps-scout v8, tender-ingest v3, IREPS_Tender_Tracker v7, Ops-Copilot v3 → `bedrock/glm-4-7-flash`; daily-standup v4 → `bedrock/nova-lite`. Unchanged: doc-collector, comparative-analyst, bid-desk, pricing-analyst (`bedrock/glm-5`).
 
+**Code:** each swap is a normal version row — only `providerId` + `modelId` change; action rows and `agent_skills`/`group_agents`/`tag_agents` FK rows are copied to the new row, sequences setval'd, per-agent post-check re-reads the active row. **Logic:** cheap-tier models on the five highest-volume/lowest-complexity agents; the four capability-critical agents (instruction-heavy contracts like doc-collector's seven-JOB text) stay on glm-5 — the 2026-10-13 finding that glm-4-7-flash and nova-lite are the LiteLLM-servable cheap pair is what the allocation rides. **Technical:** no deploy involved (data-layer only); rollback = re-activating the prior version row; a bad allocation is contained per agent because each swap commits alone.
+
 ### 2. `make_v11.py` — org-papers rule (doc-collector v10→v11, glm-5 kept)
 
 Two surgical edits on the live v10 text (anchors asserted):
 
-- **JOB D item 5 (new):** *"STORE: when an org document arrives, copy it from the conversation to `pod/org-papers/<file>` with files__copy — the organisation's PERMANENT paper home (set once, referenced by every tender's fit check forever). NEVER file org papers under tender-docs/. The org table's 'stored as' column shows pod/org-papers/<file>."*
-- **JOB B step 3 (exception note):** after the `conversation/<file> → pod/tender-docs/<tender>/<file>` line: *"(ORG papers are the exception: they go to pod/org-papers/<file> — JOB D 5)"*.
+- **JOB D item 5 (new):** *"STORE: when an org document arrives, copy it from the conversation to `pod/org-papers/<file>` with files__copy — the organisation's PERMANENT paper home (set once, referenced by every tender's fit check forever). NEVER file org papers under tender-docs/. The org table's 'stored as' column shows pod/org-papers/<file>."* **Code:** a new numbered rule inside JOB D + a "stored as" column contract in the org compliance table. **Logic:** org papers are referenced by EVERY tender's fit check — a per-tender folder would duplicate them N times; a permanent home makes the fit check a lookup, not a re-collection. **Technical:** rides `files__copy` (binary-safe, platform-sanctioned — the v8 §0 finding); one copy per document, then references only. *(Superseded the same day: the folder was renamed to `pod/org-docs/` to match live storage — see the correction report.)*
+- **JOB B step 3 (exception note):** after the `conversation/<file> → pod/tender-docs/<tender>/<file>` line: *"(ORG papers are the exception: they go to pod/org-papers/<file> — JOB D 5)"*. **Code:** a parenthetical exception on the existing store rule. **Logic:** JOB B is the code path that actually executes copies on arrival — without the exception it would faithfully file org papers into the per-tender folder the general rule names. **Technical:** the cross-reference ("JOB D 5") couples two instruction regions; a future renumber of JOB D silently dangles it (accepted — instruction-level contracts throughout carry this class of risk). *(Renamed to `pod/org-docs/` in the correction.)*
 
 Invariants: `pod/org-papers` present ≥3×; `JOB E` still absent (v10 state preserved); modelId `glm-5`; 11 actions. Post-checks verbatim: `{"active": "1", "orgpapers": "t", "model": "glm-5", "actions": "11"}`.
 
@@ -62,10 +67,10 @@ flowchart LR
   TT[IREPS_Tender_Tracker] --> F
   OC[Ops-Copilot — was DEAD on mistral] --> F
   DS[daily-standup] --> N
-  DC --> POD[(pod files: org-papers/ · tender-docs/&lt;t&gt;/)]
+  DC --> POD[(pod files, v11 contract: org-papers/ — RENAMED to org-docs/ same day, see correction report · tender-docs/&lt;t&gt;/)]
 ```
 
-Model choice is a per-version row attribute — every swap is a normal version bump (builder UI shows the new model; rollback = re-activate the prior version).
+Model choice is a per-version row attribute — every swap is a normal version bump (builder UI shows the new model; rollback = re-activate the prior version). The `org-papers/` label above is the v11 contract as shipped; the org-docs correction report later the same day renamed it to `pod/org-docs/` (the folder the agent had already used in live storage).
 
 ## Pros and cons
 
@@ -77,7 +82,7 @@ Model choice is a per-version row attribute — every swap is a normal version b
 - **Scout quality watch:** first real tender fetch on flash — compare extraction quality vs the glm-5 runs; if degraded, revert to the archived glm-5 version (one swap).
 - daily-standup/tender-ingest/Tracker have no action rows (0 carried) — expected for UI-built agents, verified unchanged.
 - Deepseek DSML fix still undeployed (front roll owed) — irrelevant to the new allocation but blocks deepseek reuse for tool agents.
-- Operator-visible next steps unchanged: sheets scope fix, sweep re-arm decision.
+- Operator-visible next steps unchanged: the sheets scope-fix **deploy** + re-connect (the code fix itself landed 2026-10-22, PR #325), sweep re-arm decision.
 
 ## Verification
 

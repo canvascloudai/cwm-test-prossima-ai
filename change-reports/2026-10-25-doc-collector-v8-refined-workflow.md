@@ -1,16 +1,11 @@
-# Change Report — doc-collector v8: the operator's refined tender workflow
+# Change report — doc-collector v8: the operator's refined tender workflow
 
-**Task (user's words):** "There is a list of improvements into the full workflow of this Tender Management pod… technical and commercial fit is done before document collection (checking papers/docs of company or organization)… mail to the person of contact … with a template mentioning the details of that tender… store them into the pods safely… reminders via mail … over 3 to 4 days (configured by user) to pay the bid … until the user replies with the 'bidding is done'."
-**Date:** 2026-10-25 · **Branch:** `ws-4/docs-ireps-scout-email` (uncommitted) · **Repo fixed point:** `HEAD` = `e354f45` — all task artifacts are new untracked files plus one modified tracked file.
-**Files touched:**
-- `AGENTS.md` (modified, +45 lines: v8 work-history entry)
-- `.scratch/doc-collector/make_v8.py` (new, 402 lines — the v7→v8 swap script)
-- `.scratch/doc-collector/make_v8.sql` (new — generated transaction, applied to prod DB)
-- `.scratch/doc-collector/scout_v7_snapshot.json` (new — pre-swap snapshot)
-- `.scratch/doc-collector/applied_v8.json` (new — post-swap record)
-- **Production database** (the real target of the change — see Walkthrough): `agent_configurations` row id 132 inserted, row 96 (v7) archived, 11 `agent_mcp_server_configurations` rows carried to the new version.
-
-**Counts:** +~450 lines across artifacts; prod DB: +12 rows, 1 UPDATE (archive), 0 deletes.
+- **Task (user's words)**: "There is a list of improvements into the full workflow of this Tender Management pod… technical and commercial fit is done before document collection (checking papers/docs of company or organization)… mail to the person of contact … with a template mentioning the details of that tender… store them into the pods safely… reminders via mail … over 3 to 4 days (configured by user) to pay the bid … until the user replies with the 'bidding is done'."
+- **Date**: 2026-10-25
+- **Branch**: session uncommitted in the main checkout; shipped on `ws-4/tender-agents-docs` as PR **#331** (cut fresh from `main` @ `f2063cab`)
+- **Files touched**: this report (+142/−0 in the PR) · `AGENTS.md` (the v8 leg of the tender-program work-history entry — consolidated entry of +109 lines committed with this PR) · `.scratch/doc-collector/`: `make_v8.py` (new, 402 lines — the v7→v8 swap script), `make_v8.sql` (new, 257 lines — generated transaction, applied to prod DB), `scout_v7_snapshot.json` (new — pre-swap snapshot), `applied_v8.json` (new — post-swap record) — all untracked by convention
+- **Prod DB (the real target of the change)**: `agent_configurations` row id 132 inserted, row 96 (v7) archived, 11 `agent_mcp_server_configurations` rows carried to the new version
+- **Totals**: report +147/−0 committed; session artifacts ~1,200 lines untracked scratch; prod DB +12 rows, 1 UPDATE (archive), 0 deletes
 
 ---
 
@@ -31,9 +26,9 @@
 
 `front/lib/api/actions/servers/files/tools/copy.ts` was read in full before designing the storage step. The handler stats the source through the DustFileSystem (scoped `conversation/…` and `pod/…` prefixes), blocks only interactive Frame content, then performs a GCS-level `dustFs.copy` — binary-safe, no text-content restriction like `files__create`. **Conclusion encoded into JOB B:** `files__copy conversation/<file> → pod/tender-docs/<tender>/<file>` is the sanctioned pod-storage mechanism from a pod conversation.
 
-### 1. `AGENTS.md` — v8 work-history entry (+45)
+### 1. `AGENTS.md` — v8 leg of the tender-program work-history entry
 
-> Added a dated block recording the reframing, the swap (row 132), the drill evidence, and one gotcha (the v7 limits anchor carried no leading "- " — anchors must be taken from live SQL text, not memory).
+> Added a dated block recording the reframing, the swap (row 132), the drill evidence, and one gotcha (the v7 limits anchor carried no leading "- " — anchors must be taken from live SQL text, not memory). The session's intended +45-line hunk never shipped; the consolidated program entry (+109 lines) lands with this PR's fix commit — the reports below reference that entry.
 
 **Code:** documentation only. **Logic:** future sessions inherit the semantics change (fit = org papers) and the anchor lesson without re-deriving them. **Technical:** no runtime effect; part of the repo's operational memory.
 
@@ -85,7 +80,7 @@ The generator+executor (dry-run unless `EXECUTE=1`). Structure identical to make
 
 Transaction (ON_ERROR_STOP, one COMMIT): archive v7 (`UPDATE agent_configurations SET status='archived' WHERE sId='epBKD2Hu47' AND status='active'`); insert v8 row id 132 (same sId, version 8, new instructions, everything else carried); insert 11 action rows (7 gmail on view 272 + 4 memory on view 8) pointed at row 132; setval both sequences. Post-checks (verbatim): `{"active": "1", "orgfit": "t", "template": "t", "podsafe": "t", "window": "t", "actions": "11"}`. Snapshot before, `applied_v8.json` after.
 
-**Code:** the standard version-swap; actions are copied because version rows own their action sets by FK. **Logic:** atomicity means a failed apply leaves v7 active (bumped into practice when an earlier tunnel died mid-apply — see AGENTS.md 2026-10-19). **Technical:** raw-SQL rows skip the app's Temporal side-effects — irrelevant here (no schedule objects at stake); the trigger row is untouched and remains `disabled`.
+**Code:** the standard version-swap; actions are copied because version rows own their action sets by FK. **Logic:** atomicity means a failed apply leaves v7 active (bumped into practice when an earlier tunnel died mid-apply during the v7 era — the "SSM tunnels die with their shell" gotcha in AGENTS.md). **Technical:** raw-SQL rows skip the app's Temporal side-effects — irrelevant here (no schedule objects at stake); the trigger row is untouched and remains `disabled`.
 
 ---
 

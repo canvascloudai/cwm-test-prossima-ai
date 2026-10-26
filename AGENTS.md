@@ -2,7 +2,7 @@
 
 # Work history
 
-## TENDER AGENT PROGRAM COMPLETE — doc-collector v1→v13 + comparative-analyst v1→v3, model allocation (4× glm-4-7-flash + nova-lite), org-docs folder; the MEMORY-TOOLS AMBIENT-ASSEMBLY P1 (every "saved to memory" was narration only); v14 (fit = two email confirmations) DRAFTED NOT APPLIED; change reports committed on PR #331 (added 2026-10-26)
+## TENDER AGENT PROGRAM COMPLETE — doc-collector v1→v14 + comparative-analyst v1→v3, model allocation (4× glm-4-7-flash + nova-lite), org-docs folder; the MEMORY-TOOLS AMBIENT-ASSEMBLY P1 (every "saved to memory" was narration only); change reports committed on PR #331 (added 2026-10-26)
 
 **The arc (all swaps = the enable_email.py DB-swap pattern: snapshot →
 guards → one transaction → post-checks; artifacts in
@@ -82,13 +82,21 @@ docs → `pod/tender-docs/<tender-no>/`, trackers at pod root
 The ONE price source of truth is the analyst's sheet (not yet created —
 deploy + re-connect owed).
 
-**v14 PENDING (drafted Oct-26 16:10, NEVER applied — no applied_v14.json,
-snapshot scout_v13 taken)**: fit REDEFINED again — no longer org papers;
-TWO EMAIL CONFIRMATIONS from internal teams (technical: supply route/
-quantity OK; commercial: organisation has funds to bid) gate collection,
-and org papers (MOA/COI/AOA) move INTO the per-tender collection
-checklist. make_v14.py exists in scratch; apply only when the operator
-asks.
+**v14 APPLIED same day (row 144 active, drilled msg 320, trigger restored
+disabled — change report committed on this PR):** fit REDEFINED — no longer
+org papers; TWO EMAIL CONFIRMATIONS from internal teams gate collection:
+technical ("supply route, product quantity and other technical aspects…
+fine, no issue") and commercial ("the organisation has sufficient funds to
+bid"), each its own request-email thread, FIT ledger lines, reply-matched
+CONFIRMED/DECLINED (declined = loud relay), verdict `"TENDER X FIT: YES
+(tech CONFIRMED <d>, comm CONFIRMED <d>)"` gates Phase 1. The org trio
+(MOA/COI/AOA) moved INTO the per-tender collection checklist (prepended to
+the uploaded items); their storage home stays `pod/org-docs/` (JOB B
+exception — the only place the storage rule now lives, hence v14's
+post-check incident: the ok-line still expected `orgdocs==3` while the
+replaced JOB D legitimately carried two of the three references — lesson:
+REGENERATE post-check constants per design change, never carry them
+forward).
 
 **The four change reports** (committed on PR #331, branch
 `ws-4/tender-agents-docs`) are the detailed record for v8+ (each with

@@ -1,8 +1,9 @@
-# Change Report — org papers folder corrected to pod/org-docs/ (v12+v13); session artifacts committed
+# Change report — org papers folder corrected to pod/org-docs/ (v12+v13); session artifacts committed
 
-**Task (user's words):** "commit, push and raise a pr for these changes and i think organisation papers for now are stored into the wrong folder path i.e. tender/org/files. If it is so, correct this thing"
-**Date:** 2026-10-26 · **Branch:** `ws-4/docs-ireps-scout-email` (uncommitted → committed this task) · **Fixed point:** `HEAD` = `e354f45` before this task's commit.
-**Files touched (repo):** `AGENTS.md` (+40) · `change-reports/2026-10-25-doc-collector-v8-refined-workflow.md`, `2026-10-25-l1-removal-and-sheet-append-semantics.md`, `2026-10-26-model-allocation-and-org-papers-folder.md` (committed from earlier today's tasks) · this report. **Prod DB:** doc-collector v12 (row 142, flawed) → **v13 (row 143, active, correct)** · no S3 object moves.
+- **Task (user's words)**: "commit, push and raise a pr for these changes and i think organisation papers for now are stored into the wrong folder path i.e. tender/org/files. If it is so, correct this thing"
+- **Date**: 2026-10-26
+- **Branch**: shipped on `ws-4/tender-agents-docs` as PR **#331** (cut fresh from `main` @ `f2063cab`; see §4 for how the session's original commit was lost and re-cut)
+- **Files touched (repo)**: this report (+74/−0 in the PR, including this correction) · `AGENTS.md` (program work-history entry — committed with this PR's fix commit) · the three earlier change reports committed alongside · **Prod DB**: doc-collector v12 (row 142, flawed) → **v13 (row 143, active, correct)** · no S3 object moves
 
 ---
 
@@ -25,17 +26,17 @@
 
 ### 2. `make_v12.py` — the rename (and its bug)
 
-Replaced `pod/org-papers` → `pod/org-docs` in the v11-added blocks; guards re-aimed (expect v11; refuse if org-docs already present). Applied (row 142). **Bug:** the JOB-B and JOB-D edits anchored on *substrings* of the live blocks, so `str.replace` **inserted the new text beside the old** — the live instructions briefly carried both names and duplicated item-5/parenthetical blocks. The post-check (marker present) couldn't see duplication. Caught by inspecting the applied SQL (`org-docs`×3 **and** `org-papers`×3) before declaring success.
+Replaced `pod/org-papers` → `pod/org-docs` in the v11-added blocks; guards re-aimed (expect v11; refuse if org-docs already present). Applied (row 142). **Bug:** the JOB-B and JOB-D edits anchored on *substrings* of the live blocks, so `str.replace` **inserted the new text beside the old** — the live instructions briefly carried both names and duplicated item-5/parenthetical blocks. The post-check (marker present) couldn't see duplication. Caught by inspecting the applied SQL (`org-docs`×3 **and** `org-papers`×3) before declaring success. **Code:** a string-level rename generator whose anchors matched multiple/partial regions. **Logic:** the rename intent was correct; the anchor strategy made it a two-step edit instead of one. **Technical:** a marker-present post-check is necessary but not sufficient — duplication needs a COUNT check (marker N times) or a live-text dump; both are now the pattern (see AGENTS.md generator gotchas).
 
 ### 3. `make_v13.py` — the repair (live-text-anchored deletions)
 
-Dumped the **live** duplicated regions from the DB and built two verbatim deletions: the old JOB-B parenthetical line (org-papers) and the entire old JOB-D item-5 block (org-papers). Applied as v13 (row 143, glm-5 kept, 11 actions).
+Dumped the **live** duplicated regions from the DB and built two verbatim deletions: the old JOB-B parenthetical line (org-papers) and the entire old JOB-D item-5 block (org-papers). Applied as v13 (row 143, glm-5 kept, 11 actions). **Code:** exact-text deletions against the dumped live bytes — no pattern matching at all. **Logic:** verbatim anchors can't insert-beside; the failure mode of v12 is structurally impossible here. **Technical:** depends on the dump being current (a concurrent edit to the same region would stale the anchor — guards refuse on mismatch, so the failure is loud, not silent).
 
 **Post-check saga (documented honestly):** the count check failed twice on a **correct** apply — `'pod/org-docs'` is **12 characters**; I divided the length-diff by 14, then by 13. Raw diff = 36 = 3×12: exactly the three intended references (JOB-B exception, JOB-D item-5 head, item-5 stored-as), zero org-papers, no duplicates — confirmed by both a live-text dump and the SQL-file grep.
 
-### 4. Commit + PR
+### 4. Commit + PR — what actually happened
 
-Staged: `AGENTS.md` + this session's four `change-reports/*.md` (other sessions' untracked reports left alone; `.scratch/` stays untracked per repo convention). Committed on `ws-4/docs-ireps-scout-email`, pushed, PR opened to `main`.
+The session staged `AGENTS.md` + the four change reports and committed (`21f13c36`) — but on `ws-4/selfhosted-ci`, the branch the checkout happened to sit on, and the AGENTS.md hunk in that commit was the selfhosted-CI entry (+60), not the tender-program entries the reports referenced. That commit was then **reset away** (kept only in reflog), and the PR branch `ws-4/tender-agents-docs` was cut fresh from `main` (`f2063cab`) carrying only the four reports. The PR's review (see PR comments) flagged that the reports' AGENTS.md claims had nothing pointing at them; this fix commit adds the consolidated tender-program entry (+109 lines) to `AGENTS.md` and corrects all four reports' headers. Lesson recorded in AGENTS.md: check `git branch` + `git status` before a closing commit; never trust a header template's branch field over the live reflog.
 
 ---
 
@@ -70,4 +71,4 @@ Contract and storage now name the same path; the agents' pod rule, the UI folder
 | v13 applied | post-checks + live dump + SQL grep | `v13 active, 0× org-papers, 3× org-docs` (raw diff 36 = 3×12) |
 | Count-check arithmetic | manual | both failing divisors (14, then 13) wrong; correct = 12 |
 | Bastion | terminated | confirmed |
-| Commit/PR | git + gh | branch pushed, PR opened (link in chat) |
+| Commit/PR | git + gh | original session commit `21f13c36` reset away (reflog-only); PR **#331** opened from `ws-4/tender-agents-docs` with the four reports; AGENTS.md program entry + these corrections land in the PR's fix commit (see PR review thread) |
