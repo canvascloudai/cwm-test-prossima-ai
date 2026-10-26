@@ -154,19 +154,6 @@ set_secret() {
   warn "skipped GitHub secret $name — gh not ready; set it later"
 }
 
-# set_var NAME VALUE — set a GitHub Actions repo variable (non-secret).
-set_var() {
-  local name="$1" value="$2"
-  if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
-    if gh variable set "$name" --body "$value" >/dev/null 2>&1; then
-      printf '  %s✓ set%s GitHub variable %s\n' "$GREEN" "$RESET" "$name"
-      return
-    fi
-  fi
-  SKIPPED+=("GitHub variable $name")
-  warn "skipped GitHub variable $name — gh not ready; set it later"
-}
-
 # finish — clear, then a closing summary of everything configured.
 finish() {
   _clear
@@ -186,9 +173,60 @@ finish() {
 # ──────────────────────────────────────────────────────────────────────────
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# Run from the repo root: ENV_FILE lands next to it deterministically and
+# `gh secret set` detects THIS repo instead of whatever the caller's cwd is.
+cd "$REPO_ROOT"
 MANIFEST_JSON="$REPO_ROOT/.github/configs/slack/app-manifest.json"
 AUTHORS_FILE="$REPO_ROOT/.authors"
-BOT_DISPLAY_NAME="uday-deploy"
+BOT_DISPLAY_NAME=$(python3 -c \
+  'import json,sys; print(json.load(open(sys.argv[1]))["features"]["bot_user"]["display_name"])' \
+  "$MANIFEST_JSON")
+
+# slack_api METHOD [key=value…] — call a Slack Web API method with the bot
+# token. The token rides a curl --config file (process substitution — printf
+# is a shell builtin), so it never appears in argv or ps output. Prints the
+# response JSON; a network failure yields {"ok":false} so callers see one
+# shape.
+slack_api() {
+  local method="$1"
+  shift
+  local -a data=()
+  local kv
+  for kv in "$@"; do
+    data+=(--data-urlencode "$kv")
+  done
+  curl -sS --max-time 15 \
+    --config <(printf 'header = "Authorization: Bearer %s"\n' "$SLACK_BOT_TOKEN") \
+    "${data[@]}" \
+    "https://slack.com/api/${method}" \
+    || echo '{"ok":false,"error":"curl_failed"}'
+}
+
+# jget FIELD… — print one line per (dotted-path) field from the JSON on
+# stdin; "" when absent or not JSON. python3 stands in for jq — this host
+# has no jq (AGENTS.md), so the wizard must not require it.
+jget() {
+  python3 -c '
+import json, sys
+try:
+    d = json.load(sys.stdin)
+except Exception:
+    d = {}
+for field in sys.argv[1:]:
+    v = d
+    for part in field.split("."):
+        v = v.get(part) if isinstance(v, dict) else None
+        if v is None:
+            break
+    if isinstance(v, bool):
+        v = "true" if v else "false"
+    elif v is None:
+        v = ""
+    elif not isinstance(v, str):
+        v = json.dumps(v)
+    print(v)
+' "$@"
+}
 
 TOTAL_STAGES=8
 
@@ -200,7 +238,7 @@ if ! python3 "$REPO_ROOT/scripts/check_slack_manifest.py" >/dev/null; then
   warn "manifest check failed — run: python3 scripts/check_slack_manifest.py"
   exit 1
 fi
-for tool in curl jq python3 gh; do
+for tool in curl python3 gh; do
   command -v "$tool" >/dev/null 2>&1 || { warn "missing required tool: $tool"; exit 1; }
 done
 gh auth status >/dev/null 2>&1 || warn "gh not authenticated — secret-setting stages will be skipped"
@@ -267,51 +305,50 @@ stage "Verify the token against the Slack API"
 say "Running auth.test, users.lookupByEmail, and a test chat.postMessage."
 say "The token stays in this shell — it is never printed or put on argv."
 
-# curl with the bearer token sourced from a config file (process
-# substitution) so the token never appears in ps output.
 TOKEN_OK=false
-if RESP=$(curl -sS --max-time 15 \
-      --config <(printf 'header = "Authorization: Bearer %s"\n' "$SLACK_BOT_TOKEN") \
-      https://slack.com/api/auth.test); then
-  if [[ "$(echo "$RESP" | jq -r '.ok')" == "true" ]]; then
-    printf '  %s✓ auth.test:%s bot @%s in workspace %s\n' \
-      "$GREEN" "$RESET" \
-      "$(echo "$RESP" | jq -r '.user')" \
-      "$(echo "$RESP" | jq -r '.team')"
-    TOKEN_OK=true
-  else
-    warn "auth.test failed: $(echo "$RESP" | jq -r '.error')"
-  fi
-else
+RESP=$(slack_api auth.test)
+if [[ "$(printf '%s' "$RESP" | jget ok)" == "true" ]]; then
+  printf '  %s✓ auth.test:%s bot @%s in workspace %s\n' \
+    "$GREEN" "$RESET" \
+    "$(printf '%s' "$RESP" | jget user)" \
+    "$(printf '%s' "$RESP" | jget team)"
+  TOKEN_OK=true
+elif [[ "$(printf '%s' "$RESP" | jget error)" == "curl_failed" ]]; then
   warn "auth.test request failed (network?)"
-fi
-
-if [[ "$TOKEN_OK" == true ]] && AUTHOR_EMAIL=$(grep -E "^[A-Za-z0-9-]+: " "$AUTHORS_FILE" | grep -iE "avanish" | head -n1 | cut -d' ' -f2) && [[ -n "$AUTHOR_EMAIL" ]]; then
-  RESP=$(curl -sS --max-time 15 \
-    --config <(printf 'header = "Authorization: Bearer %s"\n' "$SLACK_BOT_TOKEN") \
-    --data-urlencode "email=$AUTHOR_EMAIL" \
-    https://slack.com/api/users.lookupByEmail || echo '{"ok":false,"error":"curl_failed"}')
-  if [[ "$(echo "$RESP" | jq -r '.ok')" == "true" ]]; then
-    printf '  %s✓ users.lookupByEmail:%s %s → <@%s> mentions will resolve\n' \
-      "$GREEN" "$RESET" "$AUTHOR_EMAIL" "$(echo "$RESP" | jq -r '.user.id')"
-  else
-    note "users.lookupByEmail: $(echo "$RESP" | jq -r '.error') — non-fatal;"
-    note "notifications fall back to the plain GitHub handle."
-    note "For @mentions, the Slack account email must equal the .authors entry ($AUTHOR_EMAIL)."
-  fi
+else
+  warn "auth.test failed: $(printf '%s' "$RESP" | jget error)"
 fi
 
 if [[ "$TOKEN_OK" == true ]]; then
-  RESP=$(curl -sS --max-time 15 \
-    --config <(printf 'header = "Authorization: Bearer %s"\n' "$SLACK_BOT_TOKEN") \
-    --data-urlencode "channel=$SLACK_CHANNEL_ID" \
-    --data-urlencode "text=✅ Slack deploy bot wired up — test message from setup_slack_deploy_app.sh" \
-    https://slack.com/api/chat.postMessage || echo '{"ok":false,"error":"curl_failed"}')
-  if [[ "$(echo "$RESP" | jq -r '.ok')" == "true" ]]; then
+  # The mention test resolves THIS operator's .authors email via the GitHub
+  # login gh is authenticated as — no operator identity baked into the script.
+  AUTHOR_EMAIL=""
+  if GH_LOGIN=$(gh api user --jq .login 2>/dev/null) && [[ -n "$GH_LOGIN" ]]; then
+    AUTHOR_EMAIL=$(grep -E "^${GH_LOGIN}: " "$AUTHORS_FILE" | head -n1 | cut -d' ' -f2 || true)
+  fi
+  if [[ -n "$AUTHOR_EMAIL" ]]; then
+    RESP=$(slack_api users.lookupByEmail "email=${AUTHOR_EMAIL}")
+    if [[ "$(printf '%s' "$RESP" | jget ok)" == "true" ]]; then
+      printf '  %s✓ users.lookupByEmail:%s %s → <@%s> mentions will resolve\n' \
+        "$GREEN" "$RESET" "$AUTHOR_EMAIL" "$(printf '%s' "$RESP" | jget user.id)"
+    else
+      note "users.lookupByEmail: $(printf '%s' "$RESP" | jget error) — non-fatal;"
+      note "notifications fall back to the plain GitHub handle."
+      note "For @mentions, the Slack account email must equal the .authors entry ($AUTHOR_EMAIL)."
+    fi
+  else
+    note "users.lookupByEmail: skipped — no .authors entry for this GitHub"
+    note "account (non-fatal; mentions fall back to the plain handle)."
+  fi
+
+  RESP=$(slack_api chat.postMessage \
+    "channel=${SLACK_CHANNEL_ID}" \
+    "text=✅ Slack deploy bot wired up — test message from setup_slack_deploy_app.sh")
+  if [[ "$(printf '%s' "$RESP" | jget ok)" == "true" ]]; then
     printf '  %s✓ chat.postMessage:%s test message sent to %s\n' "$GREEN" "$RESET" "$SLACK_CHANNEL_ID"
   else
-    warn "chat.postMessage failed: $(echo "$RESP" | jq -r '.error')"
-    [[ "$(echo "$RESP" | jq -r '.error')" == "not_in_channel" ]] && \
+    warn "chat.postMessage failed: $(printf '%s' "$RESP" | jget error)"
+    [[ "$(printf '%s' "$RESP" | jget error)" == "not_in_channel" ]] && \
       warn "the bot isn't in the channel yet — redo stage 5 (/invite @${BOT_DISPLAY_NAME})"
   fi
 fi
