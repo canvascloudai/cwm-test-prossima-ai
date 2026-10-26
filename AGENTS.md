@@ -412,6 +412,30 @@ deleted (delete via UI if unwanted). To re-enable: flip the row back to
 shape that works is recorded there), or toggle the trigger in the builder UI
 and let the app reconcile.
 
+**ANALYST v4 — PHASE-4 RECONFIRMATION + WORDING ALIGNMENT (2026-10-26,
+final)**: the operator re-stated phase 4 (login → vndrDirectoryAnon.do form
+fill from tender details → store to sheet → PO form later) and asked for a
+diff. VERDICT: no material difference — the encoded flow matches (UVM exact
+URL incl. the Oct-19 params; UVM first; PO after award per the Oct-19
+instruction; sheet append semantics). Alignment applied as v4 (row 1441):
+the FORM-DATA RULE in JOB B and JOB C now names the tender-details sources
+explicitly — the confirmed comparative, pod/tenders-tracker.csv (files__cat),
+and the NIT emails — "our data first, ask the user only for what none of it
+carries". OPERATIONAL REALITIES: the UVM page sits behind IREPS's mobile+OTP
+gate and guest sessions are SHORT — the login must happen in the same
+sitting as the UVM visit; the sheet write is pending the operator's one
+chat test ("Set up the team database"). THE APPLY SAGA (three failed
+ECS-swap attempts, partial states, all recovered same-session; final
+STATE_OK 12 actions / 7 sheets on view 349 / tracker rule present): null
+timestamp → "'null'"; requestedSpaceIds [20] → JSON literal instead of a
+postgres array; and node-pg returns BIGINT IDS AS STRINGS → the id counter
+STRING-CONCATENATED into bigint overflow after 9 rows. LESSON: raw-row
+copies via node-pg need a typed encoder (null/bool/number/array/jsonb) +
+Number() on every pg bigint; partial-apply recovery must be idempotent
+(0-active → base on max-version archived row; partial actions →
+delete+re-copy). ECS route remains the proven DB path while bastion
+tunnels are down.
+
 **Operator follow-ups (optional)**: test once in chat ("ask ravi@x for the GST
 certificate") — the ledger seeds from the first real request; sweeps
 acknowledge and store from then on. Tune cron/limits in the builder UI (the
