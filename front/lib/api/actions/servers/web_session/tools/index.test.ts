@@ -89,8 +89,39 @@ describe("web_session_fetch", () => {
     }
     expect(mockedClient.fetch).toHaveBeenCalledWith(
       "https://www.ireps.gov.in/epsn/anonymSearch.do",
+      undefined,
       undefined
     );
+  });
+
+  it("passes actions through to the sidecar", async () => {
+    mockedClient.fetch.mockResolvedValue({
+      outcome: "ok",
+      url: "https://www.ireps.gov.in/epsn/anonymSearch.do",
+      title: "Search",
+      content: "# tender rows after click",
+      sessionUsed: true,
+      actionsApplied: ["click"],
+    });
+    const actions = [
+      { type: "click" as const, selector: "input[value='Show Results']" },
+    ];
+    const result = await callTool("web_session_fetch", {
+      url: "https://www.ireps.gov.in/epsn/anonymSearch.do",
+      actions,
+    });
+    expect(result.isOk()).toBe(true);
+    expect(mockedClient.fetch).toHaveBeenCalledWith(
+      "https://www.ireps.gov.in/epsn/anonymSearch.do",
+      undefined,
+      actions
+    );
+    if (result.isOk()) {
+      const parsed = JSON.parse(textOf(result.value)) as {
+        actionsApplied?: string[];
+      };
+      expect(parsed.actionsApplied).toEqual(["click"]);
+    }
   });
 
   it("includes the screenshot as an image content block when requested", async () => {
@@ -229,7 +260,10 @@ describe("login relay tools", () => {
       state: "awaiting_captcha",
       captcha: { mimeType: "image/png", data: "aXJlcHM=" },
     });
-    const result = await callTool("web_session_login_start", { site: "ireps" });
+    const result = await callTool("web_session_login_start", {
+      site: "ireps",
+      mobile: "9999999999",
+    });
     expect(result.isOk()).toBe(true);
     if (result.isOk()) {
       const blocks = result.value as Array<{
@@ -241,12 +275,37 @@ describe("login relay tools", () => {
       expect(image?.mimeType).toBe("image/png");
       expect(image?.data).toBe("aXJlcHM=");
     }
-    expect(mockedClient.loginStart).toHaveBeenCalledWith("ireps");
+    expect(mockedClient.loginStart).toHaveBeenCalledWith(
+      "ireps",
+      "9999999999",
+      undefined
+    );
+  });
+
+  it("login_start forwards the solve mode when the user wants to type the captcha", async () => {
+    mockedClient.loginStart.mockResolvedValue({
+      state: "awaiting_captcha",
+      captcha: { mimeType: "image/png", data: "aXJlcHM=" },
+    });
+    const result = await callTool("web_session_login_start", {
+      site: "ireps",
+      mobile: "9999999999",
+      solve: "human",
+    });
+    expect(result.isOk()).toBe(true);
+    expect(mockedClient.loginStart).toHaveBeenCalledWith(
+      "ireps",
+      "9999999999",
+      "human"
+    );
   });
 
   it("login_start degrades to guided text when no captcha is present", async () => {
     mockedClient.loginStart.mockResolvedValue({ state: "expired" });
-    const result = await callTool("web_session_login_start", { site: "ireps" });
+    const result = await callTool("web_session_login_start", {
+      site: "ireps",
+      mobile: "9999999999",
+    });
     expect(result.isOk()).toBe(true);
     if (result.isOk()) {
       const blocks = result.value as Array<{ type: string }>;
@@ -262,7 +321,10 @@ describe("login relay tools", () => {
 
   it("login_start on an already-live session says so and points at the fetch", async () => {
     mockedClient.loginStart.mockResolvedValue({ state: "logged_in" });
-    const result = await callTool("web_session_login_start", { site: "ireps" });
+    const result = await callTool("web_session_login_start", {
+      site: "ireps",
+      mobile: "9999999999",
+    });
     expect(result.isOk()).toBe(true);
     if (result.isOk()) {
       const parsed = JSON.parse(textOf(result.value)) as {

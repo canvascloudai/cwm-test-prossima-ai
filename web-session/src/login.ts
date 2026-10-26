@@ -1,4 +1,4 @@
-import type { SiteAdapter } from "./adapters.js";
+import type { CaptchaImage, SiteAdapter } from "./adapters.js";
 import {
   type BrowserDriver,
   errorText,
@@ -65,6 +65,10 @@ export class LoginRelay {
   private liveResolve: (() => void) | null = null;
   private liveSweeper: ReturnType<typeof setInterval> | null = null;
   private mutex: Promise<unknown> = Promise.resolve();
+  /** The mobile the CURRENT login flow started with (caller data, set by
+   * start()) — replayed to submitOtp because only cookies survive the
+   * hydrated session and the site re-validates the mobile on OTP submit. */
+  private flowMobile: string | null = null;
 
   constructor(opts: {
     driver: BrowserDriver;
@@ -140,6 +144,12 @@ export class LoginRelay {
     this.liveSweeper.unref();
   }
 
+  /** Undoes the consumeOtpBudget() charge made by THIS submit — valid only
+   * under the exclusive() mutex, before any other submit can interleave. */
+  private refundOtpBudget(): void {
+    this.otpRequests.pop();
+  }
+
   /** True when the site's hourly OTP budget still allows a request. */
   private consumeOtpBudget(): boolean {
     const now = Date.now();
@@ -167,15 +177,31 @@ export class LoginRelay {
 
   /**
    * Opens the login page, captures the captcha, and PARKS the browser in
-   * the background for the captcha submit. The HTTP call returns as soon as
-   * the captcha image exists.
+   * the background for the captcha submit — UNLESS the adapter can
+   * auto-solve the captcha from the page itself (IREPS leaks the answer in
+   * a hidden field), in which case the Get OTP click happens right here,
+   * the relay jumps straight to awaiting_otp, and the human never sees a
+   * captcha. `solve: "human"` opts OUT of the fast path entirely: the
+   * captcha image is always parked for a human to read (the OTP budget is
+   * untouched by start — the human submit spends it).
+   *
+   * `mobile` is CALLER data (the agent collects it from the user per
+   * login): it fills the login form now and is replayed to submitOtp —
+   * only cookies survive hydration, and the site's OTP submit re-validates
+   * the mobile field.
    */
-  start(): Promise<CaptchaResult> {
+  start(opts: {
+    mobile: string;
+    solve?: "auto" | "human";
+  }): Promise<CaptchaResult> {
+    const solve = opts.solve ?? "auto";
+    const mobile = opts.mobile;
     return this.exclusive(async () => {
+      this.flowMobile = mobile;
       if (this.live) {
         this.closeLive();
       }
-      const captchaReady = new Promise<{ mimeType: string; data: string }>(
+      const captchaReady = new Promise<CaptchaImage | null>(
         (resolve, reject) => {
           this.captchaResolve = resolve;
           this.captchaReject = reject;
@@ -186,14 +212,64 @@ export class LoginRelay {
       void this.driver
         .withSession(async (page, capture) => {
           try {
-            const image = await this.adapter.startLogin(page);
+            const image = await this.adapter.startLogin(page, mobile);
+            // Fast path first: solve + click while the page is live. Only
+            // attempt when the caller did not ask for the human relay and
+            // the hourly budget allows a real Get OTP click.
+            if (
+              solve === "auto" &&
+              this.adapter.autoSolveCaptcha &&
+              this.consumeOtpBudget()
+            ) {
+              const outcome = await this.adapter.autoSolveCaptcha(page);
+              if (outcome === null) {
+                // Auto-solve not possible on this page — nothing was clicked.
+                this.refundOtpBudget();
+                this.reason = undefined;
+              } else {
+                if (outcome.otpSent === false) {
+                  this.refundOtpBudget();
+                }
+                if (outcome.accepted) {
+                  const state = await capture();
+                  if (state) {
+                    this.jar.set("state", state);
+                  }
+                  this.state = "awaiting_otp";
+                  this.reason = undefined;
+                  this.captchaResolve?.(null);
+                  return; // nothing to park — the captcha leg is DONE
+                }
+                if (outcome.captchaStale) {
+                  // The page's captcha regenerated — the start-time image is
+                  // stale; never park it for a human retry on the same page.
+                  this.state = "login_failed";
+                  this.reason = outcome.reason;
+                  this.captchaResolve?.(null);
+                  return;
+                }
+                if (outcome.otpSent !== false) {
+                  // Unknown outcome: never re-click the same page on a guess.
+                  this.state = "login_failed";
+                  this.reason = outcome.reason ?? "captcha auto-solve failed";
+                  this.captchaResolve?.(null);
+                  return;
+                }
+                // Provably nothing sent (wrong code / throttle / pre-click
+                // failure): the human relay on the same page is a safe
+                // retry — the captcha image and answer survive a rejected
+                // attempt.
+                this.reason = outcome.reason;
+              }
+            } else {
+              this.reason = undefined;
+            }
             this.live = {
               page,
               capture,
               expiresAt: Date.now() + this.captchaWindowMs,
             };
             this.state = "awaiting_captcha";
-            this.reason = undefined;
             this.captchaResolve?.(image);
             await new Promise<void>((resolve) => {
               this.liveResolve = resolve;
@@ -214,7 +290,7 @@ export class LoginRelay {
         const captcha = await captchaReady;
         this.captchaResolve = null;
         this.captchaReject = null;
-        return { ...this.status(), captcha };
+        return captcha ? { ...this.status(), captcha } : this.status();
       } catch (error) {
         this.captchaResolve = null;
         this.captchaReject = null;
@@ -230,9 +306,7 @@ export class LoginRelay {
     });
   }
 
-  private captchaResolve:
-    | ((image: { mimeType: string; data: string }) => void)
-    | null = null;
+  private captchaResolve: ((image: CaptchaImage | null) => void) | null = null;
   private captchaReject: ((error: unknown) => void) | null = null;
 
   async submitCaptcha(captchaText: string): Promise<LoginStatus> {
@@ -263,6 +337,13 @@ export class LoginRelay {
           this.live.page,
           captchaText
         );
+        if (outcome.otpSent === false) {
+          // The site provably did NOT send an OTP (wrong captcha, throttle,
+          // failed-before-the-click): only real sends may consume the hourly
+          // budget — misread captchas are the expected human case and must
+          // stay free to retry.
+          this.refundOtpBudget();
+        }
         const state = await this.live.capture();
         if (state) {
           this.jar.set("state", state);
@@ -303,7 +384,11 @@ export class LoginRelay {
       try {
         const outcome = await this.driver.withSession(
           async (page, capture) => {
-            const result = await this.adapter.submitOtp(page, otp);
+            const result = await this.adapter.submitOtp(
+              page,
+              otp,
+              this.flowMobile ?? ""
+            );
             if (result.accepted) {
               const state = await capture();
               if (state) {

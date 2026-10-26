@@ -2,8 +2,9 @@
 # ECR — one repo per service image. Phase B4's build-aws.yml pushes here;
 # Phase D's ECS tasks pull from here over the ecr.dkr VPC endpoint.
 #
-# 8 components: front-api, front-workers (both built from front.Dockerfile,
-# different targets), core, connectors, oauth, egress-proxy, litellm, tika.
+# 10 components: front-api, front-workers (both built from front.Dockerfile,
+# different targets), core, connectors, oauth, egress-proxy, litellm, tika,
+# web-session, datadog-agent (the DBM thin build, spec #283).
 # ---------------------------------------------------------------------------
 
 locals {
@@ -20,6 +21,7 @@ locals {
     "dust/litellm",
     "dust/tika",
     "dust/web-session",
+    "dust/datadog-agent",
   ]
 }
 
@@ -58,9 +60,16 @@ resource "aws_ecr_repository" "main" {
 # Account-level scan-on-push (AWS provider v6 idiom — replaces the removed
 # per-repo `image_scanning` block). The v6 resource only accepts
 # filter_type="WILDCARD", so we match every repo under the `dust/*` namespace
-# (all 7 live there) with one rule. Cheap security signal surfaced in Phase F.
+# (all 10 service repos + sbx-bedrock live there) with one rule. Cheap
+# security signal surfaced in Phase F.
+#
+# BASIC, not ENHANCED (#269, Oct 2026): ENHANCED bills per-image Inspector
+# scans (~$29-79/mo measured) to deep-scan layers that the lifecycle policy
+# deletes within days. BASIC keeps OS-level scan-on-push findings at no
+# additional charge. Flip back to ENHANCED if/when images ship to customers
+# or a compliance regime demands deep CVE coverage.
 resource "aws_ecr_registry_scanning_configuration" "main" {
-  scan_type = "ENHANCED"
+  scan_type = "BASIC"
 
   rule {
     scan_frequency = "SCAN_ON_PUSH"
@@ -72,8 +81,15 @@ resource "aws_ecr_registry_scanning_configuration" "main" {
   }
 }
 
-# Lifecycle policy: keep the last 30 images + expire untagged (>7d).
-# `latest` is re-pushed every main build so it is always under the 30-tag floor.
+# Lifecycle policy: keep the last 8 images + expire untagged (>7d).
+# `latest` is re-pushed every main build so it is always under the 8-tag floor.
+# 30 -> 8 (#309, Oct 2026): 11 repos x 30 fat images = 117GB of ECR storage
+# for images nothing ever pulls again. Running tasks are digest-pinned INSIDE
+# the keep-8 floor, but that is not an absolute guarantee — the #249 class
+# (ECS pins a digest at registration; a lifecycle-pruned blob = CannotPull on
+# the next launch) means a task def older than 8 newer pushes must be
+# re-registered before any relaunch. At deploy cadence that is ~2 days of
+# coverage; the #249 tripwire ticket carries the systemic fix.
 locals {
   ecr_lifecycle_policy = jsonencode({
     rules = [
@@ -92,14 +108,14 @@ locals {
       },
       {
         # tagStatus="any" + tagPrefixList is mutually exclusive — AWS rejects it
-        # on apply. A true catch-all on image count gives the 30-image floor
+        # on apply. A true catch-all on image count gives the 8-image floor
         # regardless of tag shape (semver, `sha-…`, or bare SHA).
         rulePriority = 2
-        description  = "Keep the 30 most recent images (any tag)."
+        description  = "Keep the 8 most recent images (any tag)."
         selection = {
           tagStatus   = "any"
           countType   = "imageCountMoreThan"
-          countNumber = 30
+          countNumber = 8
         }
         action = {
           type = "expire"
@@ -352,4 +368,102 @@ resource "aws_iam_role_policy" "gha_model_config_read" {
       },
     ]
   })
+}
+
+# ---------------------------------------------------------------------------
+# Sandbox bedrock image repo (E4, #24) — the dual-tool image (gcsfuse +
+# Mountpoint-for-S3) E2B templates are built from, pulled via fromAWSRegistry.
+#
+# Deliberately NOT in local.ecr_repositories: that list feeds the
+# build-aws.yml GHA push role, and the service-CI workflow must not gain
+# push rights on the sandbox image. Today the image is built and pushed
+# host-side (operator-gated, the E0-proven path); repointing
+# sandbox-bedrock-release.yml at this repo via its own WIF role is a
+# recorded fast-follow. Conventions mirror the service repos above:
+# immutable tags except the rolling `latest`, SSE-KMS under the foundation
+# key, shared lifecycle policy. The account-level dust/* scan filter covers
+# it automatically.
+# ---------------------------------------------------------------------------
+resource "aws_ecr_repository" "sbx_bedrock" {
+  name                 = "dust/sbx-bedrock"
+  image_tag_mutability = "IMMUTABLE_WITH_EXCLUSION"
+  force_delete         = false # never silently drop prod images; operator deletes explicitly.
+
+  image_tag_mutability_exclusion_filter {
+    filter      = "latest"
+    filter_type = "WILDCARD"
+  }
+
+  encryption_configuration {
+    encryption_type = "KMS"
+    kms_key         = aws_kms_key.foundation.arn
+  }
+
+  tags = merge(local.common_tags, {
+    Name  = "dust/sbx-bedrock"
+    Phase = "E"
+  })
+}
+
+resource "aws_ecr_lifecycle_policy" "sbx_bedrock" {
+  repository = aws_ecr_repository.sbx_bedrock.name
+  policy     = local.ecr_lifecycle_policy
+}
+
+# ---------------------------------------------------------------------------
+# E2B template-builder pull identity (E4, #24). E2B's fromAWSRegistry takes a
+# LONG-LIVED accessKeyId/secretAccessKey (no session-token support — E0
+# live-verified), so template builds need a dedicated static key. Scope is
+# exactly the fromAWSRegistry read surface on the ONE repo above; never a
+# broad key, never push. The key material lands in the gitignored operator
+# env (.env.aws-prod-sbx-ecr.local) for host-side template builds; rotation
+# = replace the aws_iam_access_key resource. No Secrets-Manager plumbing:
+# nothing consumes this key from SM (host scripts read the local env file;
+# the GHA fast-follow uses WIF, not a key).
+# ---------------------------------------------------------------------------
+resource "aws_iam_user" "sbx_ecr_pull" {
+  name = "${local.name_prefix}-sbx-ecr-pull"
+
+  tags = merge(local.common_tags, {
+    Name  = "${local.name_prefix}-sbx-ecr-pull"
+    Phase = "E"
+  })
+}
+
+resource "aws_iam_user_policy" "sbx_ecr_pull" {
+  name = "${local.name_prefix}-sbx-ecr-pull"
+  user = aws_iam_user.sbx_ecr_pull.name
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid    = "GetAuthorizationToken"
+        Effect = "Allow"
+        Action = [
+          "ecr:GetAuthorizationToken",
+        ]
+        Resource = "*" # token endpoint is not resource-scoped
+      },
+      {
+        Sid    = "PullSandboxBedrockOnly"
+        Effect = "Allow"
+        Action = [
+          "ecr:BatchGetImage",
+          "ecr:GetDownloadUrlForLayer",
+          "ecr:BatchCheckLayerAvailability",
+        ]
+        Resource = [
+          aws_ecr_repository.sbx_bedrock.arn,
+        ]
+      },
+    ]
+  })
+}
+
+# Sensitive: the secret key material lives in TF state (the encrypted S3
+# backend) and the operator's gitignored env file. The outputs.tf entries
+# give the operator a retrieval path for staging the local env file.
+resource "aws_iam_access_key" "sbx_ecr_pull" {
+  user = aws_iam_user.sbx_ecr_pull.name
 }

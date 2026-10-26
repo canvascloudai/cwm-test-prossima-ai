@@ -54,13 +54,24 @@ export type SandboxStartupPhase =
   | "gcs.mint_token"
   | "gcs.token_server"
   | "gcs.gcsfuse_mount"
+  // S3 (Mountpoint) session minting and individual mount-s3 mount commands
+  // (E2, #22; the s3fuse capability is registered since E4 #24 — dormant in
+  // production only because the tree still selects the GCS backend).
+  // s3.remount is the wake ladder's mount step (remount-on-wake contract).
+  | "s3.mint_session"
+  | "s3.mount"
+  | "s3.remount"
   // Pod state bring-up (cold start only, after gcs_mount): restore replicated
-  // SQLite databases, then start the daemon (its static directory-watcher
-  // config is baked in the image).
+  // SQLite databases, then start the daemon (its config is baked on the GCS
+  // arm, staged on the S3 arm).
   | "pod_state_setup"
   | "pod_state.enumerate"
   | "pod_state.restore_db"
-  | "pod_state.start_daemon";
+  | "pod_state.start_daemon"
+  // E5 (#25) S3-arm sub-steps: the litestream session mint/stage (shared by
+  // cold start, pre-sleep refresh and wake) and the replica-config staging.
+  | "pod_state.stage_session"
+  | "pod_state.mint_session";
 
 // Opens a parent APM span for a startup phase. The provider.* child spans nest
 // underneath automatically, so this adds semantic grouping (and a per-phase

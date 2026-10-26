@@ -42,11 +42,35 @@ variable "az_count" {
 variable "enable_nat_gateway" {
   type        = bool
   description = <<EOF
-Whether to provision NAT Gateways (one per AZ). Set false for `terraform plan`
+Whether to provision NAT Gateways. Set false for `terraform plan`
 in a scratch account where egress cost is unwanted; the private subnets then
 rely on VPC endpoints only. Production v1 = true.
 EOF
   default     = true
+}
+
+variable "nat_gateway_count" {
+  type        = number
+  description = <<EOF
+How many NAT Gateways to run (#271, Oct 2026 cost program). SINGLE SOURCE
+for the arithmetic: one gateway ~= $33/mo hours + ~$3.6/mo EIP +
+$0.045/GB processed; 3 -> 1 saves ~$73/mo at pre-scale bytes. Every
+private subnet's 0.0.0.0/0 route points at nat[0] — subnets in other AZs
+reach it via cross-AZ transfer, which bills ~$0.01/GB (NOT free;
+negligible for API chatter at current volume — the accepted trade). 3
+buys per-AZ egress fault isolation; flip back to 3 alongside the HA
+re-hydration triggers. STAGING: when reducing, apply in two steps —
+first the routes-converge config with the count unchanged (all NATs
+stay alive), then lower the count (destroys only idle NATs). Never both
+in one apply: route updates and unrelated NAT destroys can interleave
+and blackhole a subnet.
+EOF
+  default     = 3
+
+  validation {
+    condition     = var.nat_gateway_count >= 1 && var.nat_gateway_count <= var.az_count
+    error_message = "nat_gateway_count must be between 1 and az_count (the subnet/AZ lists bound it)."
+  }
 }
 
 variable "allowed_admin_cidr_blocks" {
@@ -263,6 +287,17 @@ variable "app_s3_multipart_abort_days" {
   validation {
     condition     = var.app_s3_multipart_abort_days >= 1
     error_message = "app_s3_multipart_abort_days must be >= 1."
+  }
+}
+
+variable "app_s3_intelligent_tiering_days" {
+  type        = number
+  description = "Days before CURRENT objects in the app buckets transition to INTELLIGENT_TIERING (#310). IT has no retrieval or monitoring fee, so this only moves untouched objects to cheaper tiers; objects still read monthly stay Standard-priced. 30d default."
+  default     = 30
+
+  validation {
+    condition     = var.app_s3_intelligent_tiering_days >= 1
+    error_message = "app_s3_intelligent_tiering_days must be >= 1."
   }
 }
 
@@ -494,39 +529,6 @@ variable "temporal_db_skip_final_snapshot" {
   type        = bool
   description = "Skip the final snapshot on destroy (teardown convenience; default false = keep a final snapshot)."
   default     = false
-}
-
-variable "temporal_opensearch_engine_version" {
-  type        = string
-  description = "OpenSearch engine version for the Temporal visibility domain. REQUIRED (no default - the operator pins explicitly, C1/C3 house pattern). Pinned to the 2.x line: auto-setup talks the ES-v7 lineage (ES_VERSION=v7) and OpenSearch 2.x is the ES-7.10-compatible server for it."
-}
-
-variable "temporal_opensearch_instance_type" {
-  type        = string
-  description = "Instance class for the Temporal visibility domain. t3.small.search x2 per operator decision 2026-08-18 (D3) - visibility is derived/degradable data."
-  default     = "t3.small.search"
-}
-
-variable "temporal_opensearch_instance_count" {
-  type        = number
-  description = "Data-node count for the Temporal visibility domain (2 = zone-aware pair; same accepted AZ-loss posture as the app domain)."
-  default     = 2
-
-  validation {
-    condition     = var.temporal_opensearch_instance_count == 2
-    error_message = "temporal_opensearch_instance_count must be 2 (zone-aware pair across 2 AZs; 1 disables zone awareness, >2 changes the recorded D3 sizing decision)."
-  }
-}
-
-variable "temporal_opensearch_ebs_size_gb" {
-  type        = number
-  description = "gp3 per-node volume for the Temporal visibility domain. 20 matches the app domain; visibility indices are small at beta scale."
-  default     = 20
-
-  validation {
-    condition     = var.temporal_opensearch_ebs_size_gb >= 10 && var.temporal_opensearch_ebs_size_gb <= 100
-    error_message = "temporal_opensearch_ebs_size_gb must be 10-100 GB (t3.small.search gp3 ceiling, verified via describe-instance-type-limits at C3)."
-  }
 }
 
 variable "temporal_bootstrap_image" {

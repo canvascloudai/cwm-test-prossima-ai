@@ -93,11 +93,34 @@ function getCommandPath(command: string): string {
 }
 
 describe("sandbox image registry", () => {
-  test("pins the current dust-base image tag", () => {
-    expect(getDustBaseImage().imageId).toEqual({
+  test("pins the current dust-base image tag and dual mount capabilities", () => {
+    const image = getDustBaseImage();
+    expect(image.imageId).toEqual({
       imageName: "dust-base",
-      tag: "0.8.59",
+      tag: "0.8.61",
     });
+    // Dual-tool transition image (E4, #24): BOTH capabilities stay
+    // registered until the S3 data-plane cutover completes — dropping
+    // gcsfuse breaks every production mount, dropping s3fuse re-dorms the
+    // S3 adapter.
+    expect(image.hasCapability("gcsfuse")).toBe(true);
+    expect(image.hasCapability("s3fuse")).toBe(true);
+    // E5 (#25): the pod-state arm's gate — s3_pod_state, never s3fuse
+    // (1.11.0 carried s3fuse with GCS-path pod-state).
+    expect(image.hasCapability("s3_pod_state")).toBe(true);
+  });
+
+  test("network policy allowlists both mount backends' endpoints", () => {
+    // A registered fuse capability is only exercisable if the E2B-level
+    // allowOut list carries that backend's root-dialed endpoints (the E2B
+    // provider enforces this at create; the in-sandbox proxy path is
+    // separate). The pairing tripwire for the dual-capability pin above —
+    // a fuse stack without its endpoint fails here (G1, reviewer round on
+    // PR #281).
+    const allowlist = getDustBaseImage().network.allowlist ?? [];
+    expect(allowlist).toContain("storage.googleapis.com");
+    expect(allowlist).toContain("s3.ap-southeast-2.amazonaws.com");
+    expect(allowlist).toContain("*.s3.ap-southeast-2.amazonaws.com");
   });
 
   test("creates the dormant proxied user and shared-path permissions", () => {

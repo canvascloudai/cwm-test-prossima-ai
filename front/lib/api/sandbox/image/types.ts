@@ -117,6 +117,14 @@ export const PROXY_ONLY_NETWORK_POLICY: NetworkPolicy = {
   allowlist: [
     // GCS — gcsfuse mounts run as root
     "storage.googleapis.com",
+    // S3 — mount-s3 mounts run as root (E4, #24): the regional endpoint in
+    // both addressing forms (path-style and virtual-host <bucket>.s3.…).
+    // Region pinned to the deployment's ap-southeast-2 like the egress IPs
+    // below (D6 single-region); a region change is a coordinated edit here.
+    // Root-direct egress only — uid-1003 traffic is redirected wholesale to
+    // the forwarder, whose allowlist is separate.
+    "s3.ap-southeast-2.amazonaws.com",
+    "*.s3.ap-southeast-2.amazonaws.com",
     // Datadog EU — sandbox telemetry runs as root
     "http-intake.logs.datadoghq.eu",
     "api.datadoghq.eu",
@@ -125,6 +133,16 @@ export const PROXY_ONLY_NETWORK_POLICY: NetworkPolicy = {
     "*.sandbox-egress.dust.tt",
     "104.199.4.80/32", // eu.sandbox-egress.dust.tt
     "104.154.146.142/32", // us.sandbox-egress.dust.tt
+    // AWS egress proxy (E6, #26): NLB with per-AZ Elastic IPs and an ACM
+    // certificate for the hostname. ADDITIVE ONLY until the GCP proxy
+    // decommissions (post-soak): every GCP entry above is load-bearing for
+    // production sandbox egress. The two EIP /32s below are the LIVE NLB
+    // node addresses (pinned 2026-09-30 at the E6 deploy, post-apply; the
+    // forwarder connects by resolved IP) — the network-policy tripwire test
+    // guards the shape and the GCP entries.
+    "sandbox-egress.prossimatech.com",
+    "13.211.13.108/32",
+    "16.176.213.201/32",
   ],
 };
 
@@ -155,8 +173,20 @@ export interface ToolManifest {
  * Declarative tags describing what a sandbox template supports.
  * The Docker image must actually have the corresponding tooling installed. The capability tag tells
  * orchestration it is safe to attempt the feature.
+ *
+ * `s3fuse` (Mountpoint-for-S3) is registered on dust-base since E4 (#24),
+ * alongside gcsfuse — the dual-tool transition image carries both binaries.
+ * Inert in production until the file-system backend cutover constructs the
+ * S3 mount adapter; capability gating remains that adapter's safety rail
+ * (E2, #22).
+ *
+ * `s3_pod_state` (E5, #25) marks images whose pod-state replica runs on
+ * litestream's native S3 driver (no FUSE in the durability path). It must
+ * NOT be conflated with `s3fuse`: 1.11.0 already carried s3fuse while
+ * pod-state still rode the GCS replica mount, so only this capability
+ * discriminates the two pod-state arms.
  */
-export type SandboxCapability = "gcsfuse";
+export type SandboxCapability = "gcsfuse" | "s3fuse" | "s3_pod_state";
 
 // ---------------------------------------------------------------------------
 // Base Image

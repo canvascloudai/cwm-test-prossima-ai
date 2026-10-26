@@ -714,6 +714,22 @@ const config = {
       domain: EnvironmentConfig.getOptionalEnvVariable("E2B_DOMAIN"),
     };
   },
+  // Sandbox lifetime passed to every E2B create/connect. The E2B account
+  // TIER caps it: the current (free) tier rejects >1h with "Timeout cannot
+  // be greater than 1 hours" (found live 2026-10-01 - every sandbox bash
+  // call died at connect under the previous hard-coded 24h, which requires
+  // Pro). Default 1h; set E2B_SANDBOX_LIFETIME_MS=86400000 when the account
+  // upgrades to Pro.
+  getE2BSandboxLifetimeMs: (): number => {
+    const value =
+      EnvironmentConfig.getOptionalEnvVariable("E2B_SANDBOX_LIFETIME_MS") ??
+      "3600000";
+    const lifetime = Number.parseInt(value, 10);
+    if (Number.isNaN(lifetime) || lifetime <= 0) {
+      throw new Error("E2B_SANDBOX_LIFETIME_MS must be a positive integer");
+    }
+    return lifetime;
+  },
   getDatadogApiKey: (): string | undefined => {
     return EnvironmentConfig.getOptionalEnvVariable("DD_API_KEY");
   },
@@ -745,6 +761,72 @@ const config = {
     return EnvironmentConfig.getOptionalEnvVariable(
       "SBX_GCP_ARTIFACT_REGISTRY"
     );
+  },
+  // ECR path for sandbox template builds (E4, #24) — the fromAWSRegistry
+  // counterpart of the GCP pair above. SBX_AWS_ECR_REGISTRY carries the full
+  // registry + repository path (…amazonaws.com/dust/sbx-bedrock); the two
+  // key getters carry the dedicated E2B pull-only IAM user's LONG-LIVED key
+  // (fromAWSRegistry has no session-token support). Deliberately a separate
+  // namespace from the ambient AWS_* chain: a host running the verification
+  // battery carries deploy-role STS credentials for minting AND this pull
+  // key at once. Selection is by presence (sandbox_image_build.ts): AWS when
+  // SBX_AWS_ECR_REGISTRY is set, else the unchanged GCP path.
+  getSandboxAwsEcrRegistry: (): string | undefined => {
+    return EnvironmentConfig.getOptionalEnvVariable("SBX_AWS_ECR_REGISTRY");
+  },
+  getSandboxAwsEcrAccessKeyId: (): string | undefined => {
+    return EnvironmentConfig.getOptionalEnvVariable(
+      "SBX_AWS_ECR_ACCESS_KEY_ID"
+    );
+  },
+  getSandboxAwsEcrSecretAccessKey: (): string | undefined => {
+    return EnvironmentConfig.getOptionalEnvVariable(
+      "SBX_AWS_ECR_SECRET_ACCESS_KEY"
+    );
+  },
+  // Optional explicit ARN of the IAM role assumed (STS AssumeRole) to mint
+  // per-mount, prefix-scoped sandbox storage sessions (E1, issue #21). When
+  // unset, the ARN is constructed from the caller account via
+  // getSandboxStorageMountRoleArn (sandbox/s3/token.ts) using the TF-managed
+  // role name — set this only to override (non-prod account, renamed role).
+  // Deliberately NOT in env_check.ts: unset is the prod default (the
+  // constructed-ARN path), so a missing-value warn would be permanent noise —
+  // the DUST_AUTH_REDIRECT_BASE_URL precedent. Register there (critical:false)
+  // when E2 makes this load-bearing.
+  getOptionalSandboxStorageMountRoleArn: (): string | undefined => {
+    return EnvironmentConfig.getOptionalEnvVariable(
+      "DUST_SANDBOX_STORAGE_MOUNT_ROLE_ARN"
+    );
+  },
+  // Optional ARN of the foundation KMS key encrypting the private-uploads
+  // bucket (SSE-KMS). REQUIRED for S3 sandbox mounts to WRITE: the minted
+  // session policy must carry the unconditional kms pair or every PutObject
+  // dies in the policy intersection (E1 battery lesson, #21). Read by the S3
+  // sandbox mount adapter (E2, #22), which warns loudly when the s3fuse
+  // capability is present but this is unset. TF/task-def wiring lands with the
+  // S3 backend cutover (recorded on #22 — E4 ships the image + registration
+  // but no production consumer); deliberately NOT in env_check.ts until then
+  // (unset is the dormant default — the DUST_SANDBOX_STORAGE_MOUNT_ROLE_ARN
+  // precedent).
+  getOptionalSandboxStorageKmsKeyArn: (): string | undefined => {
+    return EnvironmentConfig.getOptionalEnvVariable(
+      "DUST_SANDBOX_STORAGE_KMS_KEY_ARN"
+    );
+  },
+  /**
+   * Optional AssumeRole DurationSeconds override for the pod-state litestream
+   * session (E5) — the host-side battery knob, mirroring the S3 adapter's
+   * sessionDurationSeconds constructor param: the battery's ambient principal
+   * is itself an assumed-role session, and AWS caps CHAINED AssumeRole at
+   * 3600s regardless of the role's max_session_duration (E1 live lesson — a
+   * larger explicit request fails with ValidationError). Production (ECS task
+   * role, unchained) leaves it unset and keeps the token module's 12h default.
+   */
+  getOptionalSandboxSessionDurationSeconds: (): number | undefined => {
+    const v = EnvironmentConfig.getOptionalEnvVariable(
+      "DUST_SANDBOX_SESSION_DURATION_SECONDS"
+    );
+    return v === undefined ? undefined : Number(v);
   },
   getGoogleCloudProjectId: (): string => {
     return EnvironmentConfig.getEnvVariable("GOOGLE_CLOUD_PROJECT_ID");

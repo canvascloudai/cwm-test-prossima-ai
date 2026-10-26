@@ -57,6 +57,7 @@ const fetchResponseSchema = z.discriminatedUnion("outcome", [
     title: z.string(),
     content: z.string(), // readable page content (markdown)
     sessionUsed: z.boolean(), // a stored login session was replayed
+    actionsApplied: z.array(z.string()).optional(), // fill/click outcomes
     screenshot: imageSchema.optional(),
   }),
   z.object({
@@ -115,16 +116,24 @@ async function callSidecar<T>(
 }
 
 export const webSessionClient = {
-  fetch: (url: string, screenshot?: boolean) =>
-    callSidecar(fetchResponseSchema, "POST", "/fetch", { url, screenshot }),
+  fetch: (url: string, screenshot?: boolean, actions?: unknown) =>
+    callSidecar(fetchResponseSchema, "POST", "/fetch", {
+      url,
+      screenshot,
+      actions,
+    }),
   loginStatus: (site: string) =>
     callSidecar(
       loginStatusSchema,
       "GET",
       `/login/status?site=${encodeURIComponent(site)}`
     ),
-  loginStart: (site: string) =>
-    callSidecar(loginStartSchema, "POST", "/login/start", { site }),
+  loginStart: (site: string, mobile: string, solve?: "auto" | "human") =>
+    callSidecar(loginStartSchema, "POST", "/login/start", {
+      site,
+      mobile,
+      ...(solve ? { solve } : {}),
+    }),
   loginSubmitCaptcha: (site: string, captchaText: string) =>
     callSidecar(loginStepSchema, "POST", "/login/captcha", {
       site,

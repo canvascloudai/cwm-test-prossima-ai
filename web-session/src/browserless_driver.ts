@@ -1,8 +1,10 @@
 import { chromium, type Browser, type Page } from "playwright-core";
 
 import type { Config } from "./config.js";
+import { logError } from "./logger.js";
 import {
   type BrowserDriver,
+  type DialogEvent,
   errorText,
   type HandshakeResult,
   type PageHandle,
@@ -29,6 +31,21 @@ export function browserlessWsUrl(cfg: Config): string {
 
 /** Wraps a Playwright page into the driver-seam PageHandle. */
 function wrapPage(page: Page): PageHandle {
+  const dialogs: DialogEvent[] = [];
+  // Playwright auto-DISMISSES dialogs with no handler — the site's answer
+  // would vanish unseen (the IREPS bug class). Accept like a user clicking
+  // OK and record; adapters drain after the action that triggers them.
+  page.on("dialog", (dialog) => {
+    dialogs.push({ type: dialog.type(), message: dialog.message() });
+    void dialog.accept().catch((error) => {
+      // A wedged dialog would stall the next page action with no trace —
+      // log it so the stall is explainable from the service logs.
+      logError({
+        msg: "browserless: dialog accept failed",
+        error: errorText(error),
+      });
+    });
+  });
   return {
     url: () => Promise.resolve(page.url()),
     title: () => page.title(),
@@ -47,10 +64,21 @@ function wrapPage(page: Page): PageHandle {
         .isVisible()
         .catch(() => false),
     text: () =>
+      // IIFE form is REQUIRED here: Browserless's playwright evaluates a
+      // bare arrow-function STRING to a function object it never calls —
+      // text() silently returned undefined on EVERY page since creation
+      // (titles worked, content came back empty; hit live 2026-09-16). The
+      // immediately-invoked form is the one the adapter's working evaluate
+      // calls already use.
       page.evaluate<string>(
-        "() => document.body.innerText.replace(/\\s+/g, ' ')"
+        "(() => { return document.body.innerText.replace(/\\s+/g, ' '); })()"
       ),
     evaluate: <T>(script: string) => page.evaluate<T>(script),
+    drainDialogs: async () => {
+      const out = [...dialogs];
+      dialogs.length = 0;
+      return out;
+    },
     screenshot: () => page.screenshot({ type: "png" }) as Promise<Buffer>,
     waitFor: (ms) => page.waitForTimeout(ms),
   };
@@ -96,11 +124,20 @@ export function createBrowserlessDriver(cfg: Config): BrowserDriver {
       try {
         const browser = await connect();
         try {
-          const context = opts?.storageState
-            ? await browser.newContext({
-                storageState: toPlaywrightStorageState(opts.storageState),
-              })
-            : (browser.contexts()[0] ?? (await browser.newContext()));
+          // ONLY the default context inherits the connection's residential
+          // proxy — browser.newContext({storageState}) dials the gateway
+          // without the proxy credentials and every navigation fails the
+          // CONNECT (hit live 2026-10-04: submitOtp's hydration died with
+          // ERR_TUNNEL_CONNECTION_FAILED 3/3 while default-context sessions
+          // reached the same URL fine). Hydrate onto the default context
+          // instead: the login flows depend on cookies only ("only cookies
+          // survive the hydration"), and each withSession opens a throwaway
+          // browser, so nothing leaks across requests. localStorage origins
+          // are deliberately not restored — no login flow relies on them.
+          const context = browser.contexts()[0] ?? (await browser.newContext());
+          if (opts?.storageState && opts.storageState.cookies.length > 0) {
+            await context.addCookies(toPlaywrightCookies(opts.storageState));
+          }
           const page = await context.newPage();
           let captured: SessionState | null = null;
           const capture = async (): Promise<SessionState | null> => {
@@ -147,21 +184,26 @@ type PwStorageObject = Extract<PwStorageState, { cookies: unknown }>;
  * storageState: map cookie records field-by-field instead of casting, so a
  * malformed cookie fails loudly here rather than corrupting a login session.
  */
+type PwCookie = PwStorageObject["cookies"][number];
+function toPlaywrightCookies(state: SessionState): PwCookie[] {
+  return state.cookies.map((c) => ({
+    name: String(c.name ?? ""),
+    value: String(c.value ?? ""),
+    domain: String(c.domain ?? ""),
+    path: String(c.path ?? "/"),
+    expires: typeof c.expires === "number" ? c.expires : -1,
+    httpOnly: c.httpOnly === true,
+    secure: c.secure === true,
+    sameSite:
+      c.sameSite === "Strict" || c.sameSite === "Lax" || c.sameSite === "None"
+        ? c.sameSite
+        : "Lax",
+  }));
+}
+
 function toPlaywrightStorageState(state: SessionState): PwStorageState {
   return {
-    cookies: state.cookies.map((c) => ({
-      name: String(c.name ?? ""),
-      value: String(c.value ?? ""),
-      domain: String(c.domain ?? ""),
-      path: String(c.path ?? "/"),
-      expires: typeof c.expires === "number" ? c.expires : -1,
-      httpOnly: c.httpOnly === true,
-      secure: c.secure === true,
-      sameSite:
-        c.sameSite === "Strict" || c.sameSite === "Lax" || c.sameSite === "None"
-          ? c.sameSite
-          : "Lax",
-    })),
+    cookies: toPlaywrightCookies(state),
     origins: (state.origins ?? []).map((o) => ({
       origin: String(o.origin ?? ""),
       localStorage: Array.isArray(o.localStorage)

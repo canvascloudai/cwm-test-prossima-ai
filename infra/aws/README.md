@@ -14,14 +14,15 @@ infra/aws/
 ├── vpc.tf            # VPC, 3-AZ pub/private subnets, IGW, NAT, VPC endpoints
 ├── cloudtrail.tf     # org trail → S3
 ├── account.tf        # root MFA detection (Config) + account password policy
-├── ecr.tf            # 7 ECR repos + lifecycle + registry scanning + GitHub OIDC build role
+├── ecr.tf            # ECR repos (one per image component, see local.ecr_repositories) + lifecycle + registry scanning + GitHub OIDC build role
 ├── rds.tf            # Phase C1: prod RDS fresh-create (primary + replica + force_ssl)
-├── elasticache.tf    # Phase C2: two Multi-AZ Redis replication groups (REDIS_URI + REDIS_CACHE_URI)
+├── elasticache.tf    # Phase C2: two single-node Redis replication groups since #273 (REDIS_URI + REDIS_CACHE_URI)
 ├── s3.tf             # Phase C6: 9 app S3 buckets (versioned, SSE-KMS+bucket keys, TLS-only) + front task policy
 ├── opensearch.tf     # Phase C3: OpenSearch domain (FGAC master user, CMK, VPC-only, Multi-AZ)
 ├── qdrant.tf         # Phase C4: Qdrant 2-node cluster on EC2 (authenticated, pinned IPs, EBS + AWS Backup)
-├── temporal.tf       # Phase C5: self-hosted Temporal on ECS (own RDS + own OpenSearch visibility domain)
+├── temporal.tf       # Phase C5: self-hosted Temporal on ECS (own RDS; SQL visibility in temporal_visibility since #274)
 ├── alarms.tf         # Phase D7: SNS alerts topic, 17 metric alarms, essential-exit EventBridge page, temporal readiness canary
+├── budget.tf         # Oct 2026 cost program (#313): gross-spend budget, $1,200 actual+forecast → alerts SNS (credits excluded)
 ├── route53.tf        # D1: app.prossimatech.com zone (DORMANT) + ACM certs — app-family (ISSUED, SAN set FROZEN) + dedicated connectors.prossimatech.com (08-29)
 ├── alb.tf            # D1: public ALB — TLS 443 (default app cert + connectors cert via SNI listener_certificate), 80→443 redirect, front-api target group, access logs
 ├── outputs.tf        # exported ids (vpc, subnets, kms, rds endpoints, etc.)
@@ -30,6 +31,22 @@ infra/aws/
 ├── lambda/           # C5 rotation-redeploy Lambda + D7 temporal canary (EventBridge → probe/page)
 └── scripts/          # operator helpers (init-app-databases.sql, qdrant-smoke.sh, qdrant-user-data.sh.tftpl, deploy_gate.sh, test_*)
 ```
+
+## Public topology (current)
+
+- **SPA** — `https://uday.prossimatech.com` (renamed from
+  `app.prossimatech.com` on 2026-09-19): Hostinger static hosting, uploaded
+  as tarballs built from `front-spa` (`.htaccess` rides in the build; see
+  AGENTS.md). The old `app.*` Hostinger website stays up during the
+  transition; CORS (`front/config/cors.ts`) keeps both origins until it is
+  retired.
+- **API** — `https://api.prossimatech.com` (ALB → front-api; unchanged by
+  the rename — the WorkOS callback redirect_uri is API-origin and needs no
+  WorkOS dashboard change).
+- Hostnames are single-sourced in `ecs_app.tf`: `local.app_hostname` (SPA)
+  and `local.public_urls` — the rename is a one-local change plus the SPA
+  rebuild (`NEXT_PUBLIC_DUST_APP_URL` is baked into the bundle via
+  `.github/configs/us-central1/.env.prossima`).
 
 ## Why in-repo
 
@@ -45,20 +62,27 @@ multi-account or regulated-environment isolation forces it.
 `ecr.tf` provisions the image registry that B4's `build-aws.yml` pushes to and
 Phase D's ECS tasks pull from.
 
-- **7 repositories** under `dust/*`: `front-api`, `front-workers`, `core`,
-  `connectors`, `oauth`, `egress-proxy`, `litellm`. SSE-KMS with the foundation
-  CMK; account-wide ENHANCED scan-on-push.
+- **10 repositories** under `dust/*`: `front-api`, `front-workers`, `core`,
+  `connectors`, `oauth`, `egress-proxy`, `litellm`, `tika`, `web-session`,
+  `datadog-agent` (the DBM thin build, spec #283). SSE-KMS with the foundation
+  CMK; account-wide scan-on-push at **BASIC** (Oct 2026 #269: ENHANCED's
+  per-image Inspector billing outpaced the risk while the lifecycle deletes
+  layers within days; flip back when compliance demands deep CVE coverage).
 - **Tag mutability** = `IMMUTABLE_WITH_EXCLUSION` (AWS provider v6): every tag
   is tamper-proof except the rolling `latest`, which is the only overwritable
   tag (re-pushed each main build).
-- **Lifecycle policy**: expire untagged images > 7 days, then keep the 30 most
-  recent images (any tag). The catch-all count floor covers semver, `sha-…`,
-  and bare-SHA tags uniformly.
+- **Lifecycle policy**: expire untagged images > 7 days, then keep the **8**
+  most recent images (any tag; 30 → 8 Oct 2026 #309 — 11 repos × 30 fat images
+  was 117GB). The catch-all count floor covers semver, `sha-…`, and bare-SHA
+  tags uniformly. CAVEAT (#249 class): ECS pins digests at task-def
+  registration; a def older than 8 newer pushes must be re-registered before
+  any relaunch.
 - **GitHub OIDC build role** (`<prefix>-gha-build-aws`): assumable with no
   long-lived keys. The trust policy matches the exact OIDC `:sub` in the new
   immutable-ID format (`repo:<owner_id>@<repo_id>:ref:refs/heads/main`) and
   requires `job_workflow_ref` to equal `build-aws.yml`. Push rights are scoped
-  to the 7 repo ARNs only; no `kms:Decrypt` (ECR SSE-KMS uses internal grants).
+  to the `local.ecr_repositories` ARNs only (count-free on purpose — the list is
+  derived, prose numbers rot); no `kms:Decrypt` (ECR SSE-KMS uses internal grants).
 
 ### Operator verification steps (prerequisites for the OIDC trust)
 
@@ -144,17 +168,18 @@ where this PR goes beyond issue #2's original scope.
 
 | Item | Estimate | Note |
 |---|---|---|
-| S3 VPC interface endpoints (6) | ~$7/mo each ≈ **$42/mo** | `ecr.api`, `ecr.dkr`, `sts`, `secretsmanager`, `logs`, `monitoring` **(added: monitoring endpoint)** |
+| S3 VPC interface endpoints (2) | ~$7.3/mo per ENI × 3 AZ × 2 ≈ **$44/mo** | `ecr.api`, `ecr.dkr` only since the Oct 2026 prune (#270) — was 6 × 3 ENIs ≈ $132/mo — ~$88/mo saved (#270). ECR stays on endpoints: ~$0.01/GB processing vs the NAT's $0.045/GB, and image layers are the only GB-scale traffic. Restore an entry in `vpc.tf`'s `interface_endpoints` to re-provision. |
 | AWS Config | **~$2/region + $0.003/configuration-item** | Recorder + managed rules **(added beyond issue #2)** |
 | CloudTrail Insights | metered on anomalous API volume | **(added)**; base management-event trail is free |
 | CloudTrail S3 storage | trivial for v1 | lifecycle expires at `cloudtrail_s3_retention_days` (365d default) |
 | Foundation KMS CMK | **$1/mo** + negligible per-request | one key, shared across services |
-| NAT Gateways (3) | **~$32/mo each ≈ $96/mo** + $0.045/GB | set `enable_nat_gateway = false` to skip in scratch accounts |
+| NAT Gateway (1) | **~$33/mo hours + ~$3.6 EIP + $0.045/GB** since Oct 2026 (#271; was 3 ≈ $110/mo — ~$73/mo saved) | `nat_gateway_count = 1`: all private subnets route to nat[0]; cross-AZ transfer to reach it bills ~$0.01/GB (negligible for API chatter — the accepted trade; arithmetic in the variable). Two-step staging when changing the count — see the variable description. `enable_nat_gateway = false` skips in scratch accounts. |
 
-**Added scope beyond issue #2:** AWS Config, the `monitoring` VPC endpoint, and
-CloudTrail Insights. The dominant fixed cost is the 6 interface endpoints (~$42)
-+ 3 NAT gateways (~$96); Config and Insights are small unless the account is
-noisy. The full estimate is also summarized in the PR description.
+**Added scope beyond issue #2:** AWS Config, CloudTrail Insights (the
+`monitoring` VPC endpoint was added then pruned Oct 2026, #270). Post-Oct-2026
+fixed network cost is 2 interface endpoints (~$44) + 1 NAT (~$37 incl. EIP); Config and
+Insights are small unless the account is noisy. The full estimate is also
+summarized in the PR description.
 
 ## Region
 
@@ -1044,27 +1069,28 @@ table; it is load-bearing for Phase D regardless).
 ## Phase C5 — Self-hosted Temporal on ECS
 
 `temporal.tf` provisions the platform's workflow engine as self-hosted
-`temporalio/auto-setup` (exact-tag pinned, arm64/Graviton) — with **its own
-RDS** (a single `temporal` database — RDS itself creates it at provision via
-`db_name`; there is **no SQL visibility DB**: with `ENABLE_ES=true`,
-auto-setup skips SQL visibility setup entirely, and the dedicated
-**OpenSearch domain** below is the visibility store — the 3 custom search
-attributes REQUIRE it, SQL-only visibility does not carry them). No shared
-resources with C1/C3 — pattern reuse only.
+`temporalio/server` (exact-tag pinned, arm64/Graviton) — with **its own
+RDS** carrying BOTH databases: `temporal` (RDS creates it at provision via
+`db_name`) and `temporal_visibility` (**SQL standard visibility since
+#274, Oct 2026** — schema applied by the bootstrap task with
+ENABLE_ES=false; the dedicated OpenSearch visibility domain is RETIRED and
+destroyed). No shared resources with C1/C3 — pattern reuse only.
 
-**Decisions (operator, 2026-08-18):** D1 — this file creates the **ECS
-cluster** (`prossima-prod-ecs`); **D2 reuses it** for the app tasks. D2
-sizing — `db.t4g.small` **Multi-AZ** + 7d backups (PITR). D3 — visibility
-domain `t3.small.search ×2` zone-aware (derived/degradable data; same
-accepted AZ-loss posture as the app domain). D4 — **plaintext in the VPC**:
+**Decisions (operator, 2026-08-18; updated Oct 2026 cost program):** D1 —
+this file creates the **ECS cluster** (`prossima-prod-ecs`); **D2 reuses
+it** for the app tasks. D2 sizing — `db.t4g.small`, **single-AZ + 7d
+backups** since #272 (was Multi-AZ; re-hydration triggers on record). D3 —
+visibility ran on a `t3.small.search ×2` domain until #274 retired it onto
+the temporal_visibility Postgres DB. D4 — **plaintext in the VPC**:
 the server serves 7233 plaintext; app clients opt in via
 `TEMPORAL_MTLS=off` (explicit only — never inferred; env-check warns at
 boot). "TLS everywhere" in the GO gate is scoped to internet-facing
 endpoints; this is the documented exception.
 
-**D4-adjacent posture (do not "fix" drive-by):** the Temporal OpenSearch
-domain has **no FGAC** and the Temporal RDS pins **`rds.force_ssl=0`** —
-auto-setup's ES/Postgres clients don't authenticate/negotiate TLS. Isolation
+**D4-adjacent posture (do not "fix" drive-by):** the (retired #274)
+visibility domain carried no FGAC, and the Temporal RDS pins
+**`rds.force_ssl=0`** — auto-setup's Postgres client doesn't negotiate TLS.
+Isolation
 = VPC-private subnets + task-SG-scoped security groups + CMK at rest. Server
 mTLS + PG TLS are the recorded post-cutover hardening items.
 
@@ -1072,8 +1098,10 @@ mTLS + PG TLS are the recorded post-cutover hardening items.
 **RDS-managed** (`manage_master_user_password`) — never in TF state, no
 `TF_VAR_*`, no `.env.aws-prod-temporal.local`. ECS injects it from the
 RDS-managed secret (`:password::` field extract) via the execution-role grant.
-The secret **rotates every 7 days** (RDS-managed default, not changeable via
-Terraform) — a rule → Lambda → redeploy path keeps the task in step
+The secret **rotates every 30 days** (Oct 2026 #308; was the 7-day RDS-managed
+default — the interval lives on the SECRET's Secrets Manager RotationRules,
+not in Terraform or the RDS API; see the runbook note in temporal.tf) — a rule →
+Lambda → redeploy path keeps the task in step
 (**"Password rotation & recovery"** below).
 
 ### Pre-apply (operator)
@@ -1144,10 +1172,13 @@ test "$ATTR_COUNT" -eq 3 \
 
 ### Password rotation & recovery
 
-The RDS-managed master secret **rotates every 7 days** by default (AWS
-default for RDS-managed master user passwords; the schedule is not settable
-through Terraform). ECS resolves a task's `secrets` **only at container
-start**, so the rotation needs a redeploy path:
+The RDS-managed master secret **rotates every 30 days** (Oct 2026 #308; was
+the AWS 7-day default — the interval is NOT settable through Terraform or the
+RDS API; the knob is the secret's Secrets Manager RotationRules:
+`aws secretsmanager rotate-secret --secret-id <rds-managed-arn>
+--rotation-rules AutomaticallyAfterDays=30`, re-apply if the instance is ever
+recreated). ECS resolves a task's `secrets` **only at container start**, so
+the rotation needs a redeploy path:
 
 - **Automatic (the fix):** the rotation moves the secret's `AWSCURRENT`
   staging label → EventBridge rule `prossima-prod-temporal-db-rotation`
@@ -1199,15 +1230,15 @@ codepath). The app task SGs are granted 7233 ingress against the
 The Temporal RDS carries `prevent_destroy` (workflow history is not
 reproducible from any other store). Teardown = flip it to false IN CODE and
 set `temporal_db_deletion_protection=false` + `temporal_db_skip_final_snapshot=true`
-in tfvars, apply, then destroy. The OpenSearch visibility domain has NO
-prevent_destroy deliberately (derived data — re-create + re-register the
-search attributes + Temporal's reindex tool rebuilds it).
+in tfvars, apply, then destroy. (The retired #274 visibility domain had
+NO prevent_destroy deliberately — derived data; it is now simply gone.)
 
 ### Cost (ap-southeast-2, ballpark)
 
-`db.t4g.small` Multi-AZ ≈ **$50/mo** + 20 GB gp3 ≈ **$2/mo** +
-`t3.small.search ×2` ≈ **$53/mo** + 2 × 20 GB gp3 ≈ **$4/mo** + Fargate
-1 vCPU/2 GB arm64 (1 task, ~730 h) ≈ **$22/mo** ≈ **~$131/mo**.
+`db.t4g.small` single-AZ ≈ **$25/mo** (#272; was Multi-AZ $50) + 20 GB
+gp3 ≈ **$2/mo** + SQL visibility on the same instance (no extra cost;
+#274 removed the old `t3.small.search ×2` ≈ $53 + $4 EBS) + Fargate
+1 vCPU/2 GB arm64 (1 task, ~730 h) ≈ **$22/mo** ≈ **~$49/mo**.
 
 ## Phase D1 — Public ALB (internet TLS entry point)
 
@@ -1461,7 +1492,8 @@ per use. `TEXT_EXTRACTION_URL` on every consumer family points at tika.
   script's REQUIRED lists stay set-equal per family — run it after any
   edit to either file. **Why not the C5 RDS-managed-secret
   precedent**: no service composes DSNs from parts (full `postgresql://` /
-  `rediss://` URIs are the unit), the master secret rotates every 7d while
+  `rediss://` URIs are the unit), the master secret rotates every 30d (Oct 2026
+#308) while
   ECS resolves only at container start, and the apps connect as
   `prossima_app` (operator-held) — not `postgres`.
 - **Cloud Map pulled forward from D5**: `CORE_API`/`CONNECTORS_API`/
@@ -1698,15 +1730,15 @@ saved-plan gate, targets explicit):
 
 Post-apply DoD: all three `/ready` answer 200 in-VPC; TG healthy. The
 503-on-DB-down path is proven by construction (unit-tested classification +
-review) — a live failure drill is optional (a Multi-AZ failover exercises
+review) — a live failure drill is optional (an instance restart exercises (single-AZ since #272; Multi-AZ failover drill is moot)
 it incidentally).
 
 ### TEMPORAL_ADDRESS (Cloud Map — #111)
 
 `TEMPORAL_ADDRESS` on every consumer task family is the stable Cloud Map
 name `temporal.prossima.internal:7233`. The DNS record follows the
-temporal task's ENI across redeploys and the ~weekly rotation-Lambda
-force-deployment — **the old IP-refresh runbook is obsolete** (pre-#111,
+temporal task's ENI across redeploys and the ~monthly (since Oct 2026 #308;
+was ~weekly) rotation-Lambda force-deployment — **the old IP-refresh runbook is obsolete** (pre-#111,
 tfvars carried the live ENI IP and every temporal restart required
 fetch+tfvars+apply+roll). If `temporal.prossima.internal` ever fails to
 resolve from a task, check the service's Cloud Map registration
@@ -1888,8 +1920,8 @@ Anthropic-on-Bedrock is a Marketplace subscription; until then Claude legs
 return INVALID_PAYMENT_INSTRUMENT and the workspace default assistant runs
 deepseek-chat). The 5 newest-gen Claude models (sonnet-5/fable-5/opus-5/
 opus-4-8/opus-4-7) are ACCOUNT-GATED by AWS ("contact AWS Sales") — mapped
-but dark until granted. The rotation Lambda that guards temporal's 7-day
-RDS password was fixed the same day (PR #151: boto3 ECS wants the literal
+but dark until granted. The rotation Lambda that guards temporal's RDS
+password (30-day rotation since Oct 2026 #308) was fixed the same day (PR #151: boto3 ECS wants the literal
 camelCase `forceNewDeployment`; + self-healing log-group perms).
 
 **Why the apply order below is load-bearing (incident L4, 2026-08-22):**
@@ -1936,7 +1968,7 @@ stop and reconcile first.
    ```bash
    cd <repo root>
    openssl rand -hex 32   # append to .env.aws-prod-d2.local as LITELLM_MASTER_KEY= (keep 0600)
-   infra/aws/scripts/populate_d2_secrets.sh --dry-run   # expect litellm: 1 key, front: 28 required (+ optionals if set)
+   infra/aws/scripts/populate_d2_secrets.sh --dry-run   # expect litellm: 1 key, front: 31 required (+ optionals if set)
    infra/aws/scripts/populate_d2_secrets.sh             # put-secret-value x6 (litellm + re-populated front)
    ```
 
@@ -2235,6 +2267,7 @@ pages flow (the apply-time verification asserts every subscription reaches
 | `front-workers-memory-high` | ≥85% of the 4096 MB task for 15 min — the pre-OOM warning (the incident peaked at 99.49%). The NODE_OPTIONS heap cap is 3072 of the 4096 MB, so >85% means native/stack/buffers are eating the remainder (V8 alone OOMs nearer the cap) — the pre-OOM signature. | Check what the workers churn on — **check temporal first** (the incident playbook); an essential-exit page after this is the OOM landing. |
 | `canary-lambda-errors` | The canary itself cannot run (≥3 errors/hour) — monitoring-of-monitoring. | `/aws/lambda/prossima-prod-temporal-canary` logs. |
 | *EventBridge page* (not an alarm) | ANY essential-container exit in the 9 services — pages within seconds, i.e. within one ~4-min OOM loop. Deploys (`UserInitiated`) and migration gate tasks (`family:*` groups) are excluded by construction. | The email carries service, task ARN, stoppedReason, container exit code + reason. Workers OOM → check temporal first. |
+| *Budgets page* (not an alarm; #313) | GROSS monthly spend ACTUAL or FORECASTED > $1,200 (credits/refunds EXCLUDED from tracked spend — the org's promo credits mask ~100% of net, so gross is the only honest signal). | Run the measurement seam (`.scratch/aws-cost/ce_audit.py`), diff by service in Cost Explorer, kill whatever line grew. TF-managed in `budget.tf`. |
 
 ### The temporal canary (the incident-class detector)
 

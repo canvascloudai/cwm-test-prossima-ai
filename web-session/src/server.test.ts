@@ -6,6 +6,7 @@ import {
   type PageHandle,
   type SessionState,
 } from "./driver.js";
+import type { LoginRelay } from "./login.js";
 import { createAppServer } from "./server.js";
 
 function fakeDriver(result: HandshakeResult): BrowserDriver {
@@ -29,6 +30,7 @@ function fakeDriver(result: HandshakeResult): BrowserDriver {
         isVisible: async () => false,
         text: async () => "example page text",
         evaluate: async <T>() => undefined as T,
+        drainDialogs: async () => [],
         screenshot: async () => Buffer.from("png"),
         waitFor: async () => {},
       } as PageHandle;
@@ -39,9 +41,10 @@ function fakeDriver(result: HandshakeResult): BrowserDriver {
 
 async function withServer<T>(
   driver: BrowserDriver,
-  fn: (base: string) => Promise<T>
+  fn: (base: string) => Promise<T>,
+  relays: Map<string, LoginRelay> = new Map()
 ): Promise<T> {
-  const server = createAppServer(driver, new Map());
+  const server = createAppServer(driver, relays);
   await new Promise<void>((resolve) => server.listen(0, () => resolve()));
   const address = server.address();
   if (address === null || typeof address === "string") {
@@ -82,7 +85,9 @@ describe("config (fail loud at boot)", () => {
     );
     expect(cfg.sessionTimeoutMs).toBe(105_000);
     expect(cfg.captchaWindowMs).toBe(95_000);
-    expect(cfg.irepsLoginMobile).toBe("");
+    // The login mobile is per-CALL data (the agent asks the user), never
+    // deployment config — the key must not exist at all.
+    expect(cfg).not.toHaveProperty("irepsLoginMobile");
   });
 });
 
@@ -138,5 +143,130 @@ describe("unknown routes", () => {
           : "";
       expect(error).toContain("/nope");
     });
+  });
+});
+
+describe("POST /login/start solve mode", () => {
+  function fakeRelayRecordingStart(calls: unknown[]): LoginRelay {
+    return {
+      async start(opts?: unknown) {
+        calls.push(opts);
+        return { state: "awaiting_captcha" };
+      },
+      async verify() {
+        return { state: "none" };
+      },
+      hasSession() {
+        return false;
+      },
+      domain: "site.test",
+      async submitCaptcha() {
+        return { state: "none" };
+      },
+      async submitOtp() {
+        return { state: "none" };
+      },
+      async withLoginSession<T>(fn: (page: PageHandle) => Promise<T>) {
+        throw new Error("not used in this test");
+      },
+    } as unknown as LoginRelay;
+  }
+
+  it("forwards solve:'human' and normalizes an absent solve to 'auto'", async () => {
+    const calls: unknown[] = [];
+    const relays = new Map([["test", fakeRelayRecordingStart(calls)]]);
+    await withServer(
+      fakeDriver({ ok: true, userAgent: "x" }),
+      async (base) => {
+        const human = await fetch(`${base}/login/start`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            site: "test",
+            mobile: "9999999999",
+            solve: "human",
+          }),
+        });
+        expect(human.status).toBe(200);
+
+        const defaulted = await fetch(`${base}/login/start`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ site: "test", mobile: "9999999999" }),
+        });
+        expect(defaulted.status).toBe(200);
+
+        expect(calls).toEqual([
+          { solve: "human", mobile: "9999999999" },
+          { solve: "auto", mobile: "9999999999" },
+        ]);
+      },
+      relays
+    );
+  });
+
+  it("rejects an unknown solve value with 400 and never reaches the relay", async () => {
+    const calls: unknown[] = [];
+    const relays = new Map([["test", fakeRelayRecordingStart(calls)]]);
+    await withServer(
+      fakeDriver({ ok: true, userAgent: "x" }),
+      async (base) => {
+        const res = await fetch(`${base}/login/start`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            site: "test",
+            mobile: "9999999999",
+            solve: "robot",
+          }),
+        });
+        expect(res.status).toBe(400);
+        expect(calls).toEqual([]);
+      },
+      relays
+    );
+  });
+
+  it("requires the caller's mobile — the number is user data, never config", async () => {
+    const calls: unknown[] = [];
+    const relays = new Map([["test", fakeRelayRecordingStart(calls)]]);
+    await withServer(
+      fakeDriver({ ok: true, userAgent: "x" }),
+      async (base) => {
+        for (const body of [
+          { site: "test" }, // absent
+          { site: "test", mobile: "" }, // empty
+          { site: "test", mobile: "12345" }, // too short
+          { site: "test", mobile: "98seven891" }, // non-digits
+        ]) {
+          const res = await fetch(`${base}/login/start`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          });
+          expect(res.status).toBe(400);
+        }
+        expect(calls).toEqual([]);
+      },
+      relays
+    );
+  });
+
+  it("trims the mobile before validating and forwarding", async () => {
+    const calls: unknown[] = [];
+    const relays = new Map([["test", fakeRelayRecordingStart(calls)]]);
+    await withServer(
+      fakeDriver({ ok: true, userAgent: "x" }),
+      async (base) => {
+        const res = await fetch(`${base}/login/start`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ site: "test", mobile: " 9999999999 " }),
+        });
+        expect(res.status).toBe(200);
+        expect(calls).toEqual([{ solve: "auto", mobile: "9999999999" }]);
+      },
+      relays
+    );
   });
 });

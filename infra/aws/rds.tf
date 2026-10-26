@@ -54,6 +54,11 @@ resource "aws_db_subnet_group" "app" {
 # collide and the hook could never fire.
 resource "aws_db_parameter_group" "app" {
   name_prefix = "${local.name_prefix}-postgres16-"
+  # NOTE: description is left EXACTLY as-is on purpose - changing it forces a
+  # PG REPLACEMENT (provider ForceNew; the name_prefix then regenerates the
+  # name and create_before_destroy stands up a new PG), which the in-place
+  # parameter additions do not need. The DBM parameters below are the change;
+  # keep the diff minimal.
   description = "PostgreSQL 16 params for ${local.name_prefix} - force_ssl."
   family      = "postgres16"
 
@@ -61,6 +66,39 @@ resource "aws_db_parameter_group" "app" {
     name         = "rds.force_ssl"
     value        = "1"
     apply_method = "pending-reboot"
+  }
+
+  # DBM (spec #283): pg_stat_statements preload + sampling. The three
+  # postmaster-level GUCs (shared_preload_libraries, pg_stat_statements.max,
+  # track_activity_query_size) are STATIC -> pending-reboot; they land at the
+  # T2 maintenance-window reboot, not at the parameter-group association
+  # modify. The three dynamic ones apply immediately on association.
+  parameter {
+    name         = "shared_preload_libraries"
+    value        = "pg_stat_statements"
+    apply_method = "pending-reboot"
+  }
+  parameter {
+    name         = "track_activity_query_size"
+    value        = "4096"
+    apply_method = "pending-reboot"
+  }
+  parameter {
+    name         = "pg_stat_statements.max"
+    value        = "10000"
+    apply_method = "pending-reboot"
+  }
+  parameter {
+    name  = "pg_stat_statements.track"
+    value = "ALL"
+  }
+  parameter {
+    name  = "pg_stat_statements.track_utility"
+    value = "off"
+  }
+  parameter {
+    name  = "track_io_timing"
+    value = "on"
   }
 
   # create_before_destroy so a param change that requires a new PG does not
@@ -90,6 +128,16 @@ resource "aws_security_group" "rds" {
     to_port         = 5432
     protocol        = "tcp"
     security_groups = [aws_security_group.d2_app_task.id]
+  }
+
+  # DBM (spec #283): the dedicated datadog-agent monitoring task - 5432 only,
+  # no other widening.
+  ingress {
+    description     = "Postgres from the DBM datadog-agent task SG"
+    from_port       = 5432
+    to_port         = 5432
+    protocol        = "tcp"
+    security_groups = [aws_security_group.datadog_agent.id]
   }
 
   egress {
@@ -125,6 +173,13 @@ resource "aws_security_group" "rds" {
 resource "aws_db_instance" "primary" {
   identifier = "${local.name_prefix}-db-primary"
 
+  # Apply modifications immediately (Oct 2026 cost program): sizing/HA
+  # flips (MultiAZ, retention) must land when applied, not in the random
+  # per-instance maintenance window. The specific changes ridden so far
+  # (MultiAZ->single, retention) are client-non-disruptive; future engine
+  # version bumps will want a deliberate window instead.
+  apply_immediately = true
+
   engine         = "postgres"
   engine_version = var.db_engine_version
   instance_class = var.db_instance_class
@@ -132,8 +187,13 @@ resource "aws_db_instance" "primary" {
   storage_type      = "gp3"
   allocated_storage = var.db_allocated_storage_gb
 
-  multi_az          = var.db_multi_az
-  availability_zone = var.db_multi_az ? null : local.az_names[0]
+  multi_az = var.db_multi_az
+  # availability_zone stays NULL in BOTH modes (#272 near-miss, Oct 2026):
+  # pinning it on a Multi-AZ->single-AZ flip forces Terraform to plan a
+  # full REPLACE of the instance (prevent_destroy caught it). Leave null
+  # and RDS keeps the primary's current AZ when the standby drops — an
+  # in-place modify.
+  availability_zone = null
 
   # Master user: `postgres` is the RDS default and is valid. The app never logs
   # in as the master — it uses the prossima_app role created post-apply. The

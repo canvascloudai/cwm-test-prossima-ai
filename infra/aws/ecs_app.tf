@@ -86,10 +86,17 @@ locals {
       #   DUST_MANAGED_BROWSERLESS_API_KEY (#182: webbrowser's browser-based
       #   browse provider - default when present; the REAL token must be
       #   populated first, a stand-in 401s every browse).
+      #   SENDGRID_API_KEY (2026-09-15: transactional email went live -
+      #   now REQUIRED + referenced by the front secrets blocks, with the
+      #   three SENDGRID_*_TEMPLATE_ID plain env entries in
+      #   d2_front_common_env; source: .env.aws-prod-d2.local).
+      #   STRIPE_SECRET_KEY + STRIPE_SECRET_WEBHOOK_KEY (spec #251: prepaid
+      #   credit packs - REQUIRED + referenced by the front secrets blocks;
+      #   the credit-purchase PRICE id override rides PLAIN env
+      #   STRIPE_CREDIT_PURCHASE_PRICE_ID).
       # (Optional keys the script may also carry - unreferenced, inert until
       # a task-def secrets entry exists: E2B_DOMAIN,
-      # VIZ_JWT_SECRET, DUST_SANDBOX_JWT_SECRET,
-      # SENDGRID_API_KEY, STRIPE_SECRET_KEY.
+      # VIZ_JWT_SECRET, DUST_SANDBOX_JWT_SECRET.
       # WORKOS_API_HOSTNAME and
       # WORKOS_SESSION_COOKIE_DOMAIN are PLAIN task-def env, not secret
       # payload - see d2_front_common_env.)
@@ -138,8 +145,9 @@ locals {
     # precedent - rotation stays single-point).
     web-session = {
       name = "${local.name_prefix}-secret-web-session"
-      # BROWSERLESS_API_KEY, IREPS_LOGIN_MOBILE (#207: the login relay's
-      # registered mobile - PII, never plain env)
+      # BROWSERLESS_API_KEY only - the login relay's registered mobile is
+      # NOT here: it is per-call caller data (the agent asks the user), never
+      # deployment config.
     }
     # D8: the shared Datadog API key - ONE secret read by EVERY service
     # family's log_router (fluent-bit resolves ${DD_API_KEY} placeholders in
@@ -151,6 +159,27 @@ locals {
     datadog = {
       name = "${local.name_prefix}-secret-datadog"
       # DD_API_KEY
+    }
+    # DBM (spec #283): the datadog DB monitoring user's passwords, ONE key
+    # per RDS instance (app primary + temporal). Deliberately NOT keys on
+    # the shared `datadog` secret above: that payload is read by EVERY
+    # family's log_router execution role, so a DB password there would hand
+    # DB credentials to every family. This secret is read only by the
+    # dedicated datadog-agent monitoring task (T6); the keys are OPTIONAL in
+    # the populate script until that task-def secrets block lands (the
+    # contract test enforces REQUIRED-ness from that point).
+    datadog-db = {
+      name = "${local.name_prefix}-secret-datadog-db"
+      # DATADOG_DB_APP_PASSWORD, DATADOG_DB_TEMPORAL_PASSWORD
+    }
+    # E6 (#26): the egress proxy's ONE app secret - the SAME source value as
+    # the front family's EGRESS_PROXY_JWT_SECRET (one operator-held value in
+    # .env.aws-prod-d2.local feeds both payload keys, the
+    # DUST_MANAGED_BROWSERLESS_API_KEY precedent): front mints the sandbox
+    # egress JWTs, the proxy validates them, and the pair cannot diverge.
+    egress-proxy = {
+      name = "${local.name_prefix}-secret-egress-proxy"
+      # EGRESS_PROXY_JWT_SECRET
     }
   }
 }
@@ -183,8 +212,12 @@ locals {
     tika               = { log_group = "/aws/ecs/${local.name_prefix}-tika" }
     litellm            = { log_group = "/aws/ecs/${local.name_prefix}-litellm" }
     web-session        = { log_group = "/aws/ecs/${local.name_prefix}-web-session" }
-    front-api          = { log_group = "/aws/ecs/${local.name_prefix}-front-api" }
-    front-workers      = { log_group = "/aws/ecs/${local.name_prefix}-front-workers" }
+    # E6 (#26): the 7th service (sandbox egress proxy) - same FireLens shape
+    # as every family (the datadog_firelens_log/datadog_log_router maps below
+    # derive from this local).
+    egress-proxy  = { log_group = "/aws/ecs/${local.name_prefix}-egress-proxy" }
+    front-api     = { log_group = "/aws/ecs/${local.name_prefix}-front-api" }
+    front-workers = { log_group = "/aws/ecs/${local.name_prefix}-front-workers" }
   }
 }
 
@@ -219,6 +252,129 @@ resource "aws_iam_role_policy_attachment" "d2_front_task_s3" {
   # read-only on egress-policy. Created in C6 precisely for this attach.
   role       = aws_iam_role.d2_front_task.name
   policy_arn = aws_iam_policy.front_task_s3.arn
+}
+
+# E1 (#21): the SANDBOX STORAGE MOUNT role - assumed by the front task role
+# (STS AssumeRole with an inline session policy built host-side by
+# front/lib/api/sandbox/s3/token.ts) to mint per-mount, prefix-scoped sessions
+# for sandbox S3 mounts. Deliberately a SEPARATE role, not an existing admin
+# role: AWS evaluates the inline session policy in INTERSECTION with this
+# role's identity policy, so this policy IS the blast-radius floor. Any gap in
+# a session policy then exposes at most private-uploads-wide access for the
+# session's lifetime - never account-admin. Scoping must ride AssumeRole: E0
+# verified live that GetSessionToken silently IGNORES its Policy parameter
+# (issue #20, 2026-09-21).
+resource "aws_iam_role" "sandbox_storage_mount" {
+  name = "${local.name_prefix}-sandbox-storage-mount-role"
+  # 12h - the STS AssumeRole hard ceiling; matches
+  # DEFAULT_SANDBOX_MOUNT_SESSION_DURATION_SECONDS in
+  # front/lib/api/sandbox/s3/token.ts. The role name literal is reconstructed
+  # by that module's SANDBOX_STORAGE_MOUNT_ROLE_NAME constant (or overridden
+  # via the DUST_SANDBOX_STORAGE_MOUNT_ROLE_ARN env) - keep them in lockstep.
+  max_session_duration = 43200
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid    = "FrontTaskAndDeployAdminAssume"
+        Effect = "Allow"
+        Action = "sts:AssumeRole"
+        Principal = {
+          AWS = [
+            aws_iam_role.d2_front_task.arn,
+            # Out-of-band deploy admin role - local.sandbox_battery_admin_role_arn
+            # (locals.tf, the cloudtrail_arn class of external literal). Exists
+            # here ONLY as the host-side verification battery's principal
+            # (front/scripts/e1_verify_session_scoping.ts); it grants the
+            # battery nothing beyond this role's own contents.
+            local.sandbox_battery_admin_role_arn
+          ]
+        }
+      },
+    ]
+  })
+
+  tags = merge(local.common_tags, {
+    Name  = "${local.name_prefix}-sandbox-storage-mount-role"
+    Phase = "E"
+  })
+}
+
+# E1 (#21): the identity-policy floor for the intersection semantics. The
+# inline session policy (built app-side per mount) NARROWS this grant to a
+# prefix; AWS evaluates the two in INTERSECTION. DO NOT "tighten" this below
+# what any session policy expects - that silently breaks every sandbox mount
+# (diagnostic rule: a probe showing MORE access than expected means THIS
+# policy is too fat; LESS and the session policy typo'd the prefix).
+# private-uploads ONLY for s3 - no wildcard buckets - plus the foundation CMK
+# crypto pair the bucket's SSE-KMS encryption makes mandatory for object
+# writes/reads (same statement front_task_s3 carries for the same key).
+resource "aws_iam_role_policy" "sandbox_storage_mount_private_uploads" {
+  name = "${local.name_prefix}-sandbox-storage-mount-private-uploads"
+  role = aws_iam_role.sandbox_storage_mount.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid    = "PrivateUploadsBucketLevel"
+        Effect = "Allow"
+        Action = ["s3:ListBucket"]
+        Resource = [
+          aws_s3_bucket.app["private-uploads"].arn,
+        ]
+      },
+      {
+        Sid    = "PrivateUploadsObjectsAllPrefixes"
+        Effect = "Allow"
+        Action = [
+          "s3:GetObject",
+          "s3:PutObject",
+          "s3:DeleteObject",
+        ]
+        Resource = [
+          "${aws_s3_bucket.app["private-uploads"].arn}/*",
+        ]
+      },
+      {
+        # Live-caught by the E1 battery (2026-09-21): the C6 app buckets are
+        # SSE-KMS with the foundation CMK, so EVERY PutObject additionally
+        # needs kms:GenerateDataKey (and reading existing objects
+        # kms:Decrypt) - without this statement writes fail AccessDenied
+        # even with s3:PutObject granted, in-prefix and floor alike.
+        Sid    = "FoundationKmsForSseS3"
+        Effect = "Allow"
+        Action = [
+          "kms:Decrypt",
+          "kms:GenerateDataKey",
+        ]
+        Resource = [
+          aws_kms_key.foundation.arn,
+        ]
+      },
+    ]
+  })
+}
+
+# E1 (#21): the front task role may assume the sandbox storage mount role -
+# and nothing else (scoped resource, never "*"). This is the only
+# privilege-granting change to d2_front_task from E1.
+resource "aws_iam_role_policy" "d2_front_task_assume_sandbox_storage_mount" {
+  name = "${local.name_prefix}-front-task-assume-sandbox-storage-mount"
+  role = aws_iam_role.d2_front_task.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid      = "AssumeSandboxStorageMountRoleOnly"
+        Effect   = "Allow"
+        Action   = ["sts:AssumeRole"]
+        Resource = [aws_iam_role.sandbox_storage_mount.arn]
+      },
+    ]
+  })
 }
 
 resource "aws_iam_role" "d2_connectors_task" {
@@ -343,8 +499,10 @@ locals {
     }
     # core: TWO app secrets since D4 (#16) - the core-migrate run-task (init_db)
     # initializes BOTH stores, so the core execution role also reads the oauth
-    # family secret (exactly one extra key: OAUTH_DATABASE_URI).
-    core       = { images = ["dust/core"], log_groups = ["/aws/ecs/${local.name_prefix}-core"], secrets = ["core", "oauth", "datadog"] }
+    # family secret (exactly one extra key: OAUTH_DATABASE_URI). Plus litellm
+    # since the Bedrock-embeddings change: core injects the proxy master key
+    # as CORE_DATA_SOURCES_OPENAI_API_KEY.
+    core       = { images = ["dust/core"], log_groups = ["/aws/ecs/${local.name_prefix}-core"], secrets = ["core", "oauth", "litellm", "datadog"] }
     oauth      = { images = ["dust/oauth"], log_groups = ["/aws/ecs/${local.name_prefix}-oauth"], secrets = ["oauth", "datadog"] }
     connectors = { images = ["dust/connectors"], log_groups = ["/aws/ecs/${local.name_prefix}-connectors", "/aws/ecs/${local.name_prefix}-connectors-workers"], secrets = ["connectors", "datadog"] }
     # tika: thin upstream image, no APP secrets - but D8 gave it a log_router,
@@ -363,6 +521,24 @@ locals {
       images     = ["dust/web-session"]
       log_groups = ["/aws/ecs/${local.name_prefix}-web-session"]
       secrets    = ["web-session", "datadog"]
+    }
+    # DBM (spec #283): the monitoring agent family - the datadog-db secret
+    # for the DBM check passwords + the shared datadog secret for the agent's
+    # OWN DD_API_KEY (no log_router on this family - the agent's logs go
+    # plain awslogs via the execution role's WriteOwnLogs - but the agent
+    # process itself cannot ship a byte to Datadog without the key).
+    datadog-agent = {
+      images     = ["dust/datadog-agent"]
+      log_groups = ["/aws/ecs/${local.name_prefix}-datadog-agent"]
+      secrets    = ["datadog-db", "datadog"]
+    }
+    # E6 (#26): the egress proxy - own image + ONE app secret (the shared JWT
+    # secret, same source value as the front family's) + the D8 shared
+    # datadog secret for its log_router.
+    egress-proxy = {
+      images     = ["dust/egress-proxy"]
+      log_groups = ["/aws/ecs/${local.name_prefix}-egress-proxy"]
+      secrets    = ["egress-proxy", "datadog"]
     }
   }
 }
@@ -534,6 +710,38 @@ resource "aws_security_group" "d2_app_task" {
     self        = true
   }
 
+  # Egress proxy (E6, #26): the 7th service shares this SG. The task serves
+  # PLAINTEXT in nlb-terminated mode — the task SG, not the process, is the
+  # public guard; front's best-effort /invalidate-policy POSTs ride the self
+  # path over Cloud Map like every inter-service call.
+  # The NLB carries NO security group (see egress.tf): with SG-associated
+  # NLBs the ip-target health checks failed every L4 probe live; SG-less,
+  # the nodes source from their own private IPs - admitted by the public
+  # subnets' CIDRs, a tighter rule than the old SG reference.
+  ingress {
+    description = "egress-proxy 4443 (forwarder traffic) from the egress NLB nodes only"
+    from_port   = 4443
+    to_port     = 4443
+    protocol    = "tcp"
+    cidr_blocks = [for s in aws_subnet.public : s.cidr_block]
+  }
+
+  ingress {
+    description = "egress-proxy 8080 (TG health checks) from the egress NLB nodes only"
+    from_port   = 8080
+    to_port     = 8080
+    protocol    = "tcp"
+    cidr_blocks = [for s in aws_subnet.public : s.cidr_block]
+  }
+
+  ingress {
+    description = "Inter-service: egress-proxy 8080 (front family /invalidate-policy via Cloud Map)"
+    from_port   = 8080
+    to_port     = 8080
+    protocol    = "tcp"
+    self        = true
+  }
+
   egress {
     description = "All egress (ECR pull via NAT, DNS, data stores, SaaS APIs)"
     from_port   = 0
@@ -573,7 +781,7 @@ resource "aws_service_discovery_private_dns_namespace" "app" {
 # of DNS answers); the provider marks the old failure_threshold argument
 # deprecated. D3 owns substantive readiness probes.
 resource "aws_service_discovery_service" "d2" {
-  for_each = toset(["core-api", "oauth", "connectors", "front-api", "tika", "temporal", "litellm", "web-session"])
+  for_each = toset(["core-api", "oauth", "connectors", "front-api", "tika", "temporal", "litellm", "web-session", "egress-proxy"])
 
   name         = each.value
   namespace_id = aws_service_discovery_private_dns_namespace.app.id
@@ -613,6 +821,16 @@ locals {
   # the distribution alias, and public_urls.assets below.
   assets_hostname = "assets.${local.app_domain}"
 
+  # The SPA hostname (2026-09-19 rename: app.prossimatech.com ->
+  # uday.prossimatech.com). A parent-zone name on purpose: Hostinger serves
+  # the SPA as static hosting on it (#112: app.* names are masked by the
+  # website-zone cut, parent-zone names like api/connectors/assets answer).
+  # Single source for public_urls.app below (5 env vars across the front +
+  # connectors task defs). The old app.prossimatech.com Hostinger website
+  # stays up during the transition; CORS keeps both origins until it is
+  # retired.
+  app_hostname = "uday.${local.app_domain}"
+
   # Cloud Map service URLs (the inter-service contract; ports are the service
   # defaults verified against the code: core 3001, oauth 3006, connectors
   # 3002, front-api 3000).
@@ -631,6 +849,10 @@ locals {
     # server's tools call it at this origin (WEB_SESSION_BASE_URL on the
     # front family).
     web_session = "http://web-session.prossima.internal:3010"
+    # Egress proxy (E6, #26): the front families POST /invalidate-policy
+    # cache busts here after policy writes (EGRESS_PROXY_INTERNAL_URL). The
+    # HEALTH listener port - NOT the forwarder port the sandboxes use.
+    egress_proxy = "http://egress-proxy.prossima.internal:8080"
   }
 
   # TEMPORAL_ADDRESS is a bare host:port (NOT a URL like the cloudmap map
@@ -653,7 +875,7 @@ locals {
   # WorkOS redirect_uri is built from it and must land on the API, and the
   # SPA bundle bakes the same value (.github/configs/us-central1/.env.prossima).
   public_urls = {
-    app = "https://app.${local.app_domain}"
+    app = "https://${local.app_hostname}"
     api = "https://api.${local.app_domain}"
     # Parent-zone name (2026-08-29, #112): Hostinger never serves app.*
     # records from the domain panel - see route53.tf cert comment.
@@ -880,6 +1102,11 @@ resource "aws_ecs_task_definition" "core" {
         # core calls oauth lazily (oauth/client.rs); Cloud Map name, no key
         # while the check is disabled.
         { name = "OAUTH_API", value = local.cloudmap.oauth },
+        # Data-source document embeddings: core's OpenAI embedder pointed at
+        # the in-VPC LiteLLM proxy, which serves /v1/embeddings on Bedrock
+        # Titan v2 (1536-dim) under the text-embedding-3-* aliases — keeps
+        # embeddings off public OpenAI on a Bedrock-only stack.
+        { name = "CORE_DATA_SOURCES_OPENAI_EMBEDDINGS_BASE_URL", value = "${local.cloudmap.litellm}/v1" },
       ]
 
       # Readiness on the substantive unauthenticated GET /ready (D3 #15):
@@ -910,6 +1137,11 @@ resource "aws_ecs_task_definition" "core" {
         # panics otherwise) but connections fail per-use until the crate gains
         # TLS. Known-degraded, not boot-fatal.
         { name = "REDIS_URI", valueFrom = "${aws_secretsmanager_secret.d2["core"].arn}:REDIS_URI::" },
+        # The LiteLLM proxy master key — core's embedding auth when
+        # CORE_DATA_SOURCES_OPENAI_EMBEDDINGS_BASE_URL points at the proxy
+        # (the same value the front family injects as
+        # DUST_MANAGED_LITELLM_API_KEY).
+        { name = "CORE_DATA_SOURCES_OPENAI_API_KEY", valueFrom = "${aws_secretsmanager_secret.d2["litellm"].arn}:LITELLM_MASTER_KEY::" },
       ]
 
       # D8: app stdout ships to Datadog via the log_router (see (4b)); the
@@ -1233,11 +1465,15 @@ resource "aws_lb_listener_rule" "connectors_webhooks" {
 # execution-role POLICY - the C5 first-boot lesson: a task that starts
 # before the secret grant propagates crash-loops on "unable to assume the
 # execution role".
+# desired 2 -> 1 (#275, Oct 2026, operator-approved HA stance): reverts
+# the #132 static HA bump; the no-running-task alarm stays the page-on-
+# death net (~4 min) and deploys self-replace. front-api already runs
+# single (the precedent). Re-hydrate to 2 with the HA triggers.
 resource "aws_ecs_service" "core" {
   name            = "${local.name_prefix}-core"
   cluster         = aws_ecs_cluster.main.id
   task_definition = aws_ecs_task_definition.core.arn
-  desired_count   = 2
+  desired_count   = 1
 
   launch_type = "FARGATE"
 
@@ -1259,11 +1495,15 @@ resource "aws_ecs_service" "core" {
   })
 }
 
+# desired 2 -> 1 (#275, Oct 2026, operator-approved HA stance): reverts
+# the #132 static HA bump; the no-running-task alarm stays the page-on-
+# death net (~4 min) and deploys self-replace. front-api already runs
+# single (the precedent). Re-hydrate to 2 with the HA triggers.
 resource "aws_ecs_service" "oauth" {
   name            = "${local.name_prefix}-oauth"
   cluster         = aws_ecs_cluster.main.id
   task_definition = aws_ecs_task_definition.oauth.arn
-  desired_count   = 2
+  desired_count   = 1
 
   launch_type = "FARGATE"
 
@@ -1682,9 +1922,6 @@ resource "aws_ecs_task_definition" "web_session" {
 
       secrets = [
         { name = "BROWSERLESS_API_KEY", valueFrom = "${aws_secretsmanager_secret.d2["web-session"].arn}:BROWSERLESS_API_KEY::" },
-        # The operator's registered mobile for the ireps login relay (#207):
-        # PII as a secret, never plain task-def env.
-        { name = "IREPS_LOGIN_MOBILE", valueFrom = "${aws_secretsmanager_secret.d2["web-session"].arn}:IREPS_LOGIN_MOBILE::" },
       ]
 
       # Explicit empties - the ECS API returns these normalized fields on
@@ -1766,12 +2003,12 @@ locals {
       # reason). The front-migrate mirror below inherits it harmlessly
       # (migrations never call publicUrl()).
       { name = "S3_PUBLIC_BASE_URL", value = local.public_urls.assets },
-      # Computer/code-exec sandbox tools: VISIBLY off until the E-phase
-      # sandbox work (egress proxy E6 + S3 mounts) - without this the tools
-      # appear in the builder but the undeployed egress complex fails them
-      # per use (audit F5/W1-4). REMOVE this entry at E6; the code default
-      # is enabled (config.getDisableSandboxTools).
-      { name = "DISABLE_SANDBOX_TOOLS", value = "true" },
+      # E6 FLIP (2026-09-30): DISABLE_SANDBOX_TOOLS=true was REMOVED here in
+      # the same task-def apply + front roll that set EGRESS_PROXY_HOST
+      # below - the code default (sandbox tools enabled) went live together
+      # with the AWS egress endpoint, so tools never appear while egress
+      # setup would fail per use. Rollback of the flip = re-add the disable
+      # entry AND unset EGRESS_PROXY_HOST in one apply + re-roll.
       # Binary-document text extraction (#104): the tika service on Cloud
       # Map (the TextExtraction client calls ${URL}/tika/). Shared by
       # front-api (processing + files tool) and front-workers.
@@ -1784,6 +2021,12 @@ locals {
       # the official global bundle).
       { name = "REDIS_TLS_CA", value = file("${path.module}/certs/amazon-root-cas.pem") },
       { name = "AWS_REGION", value = var.region },
+      # E5 (#25): the pod-state litestream session needs the foundation CMK in
+      # its session policy or every PutObject to the SSE-KMS private-uploads
+      # bucket dies in the intersection (E1 battery lesson) — replication
+      # would be list-only. Plain non-secret ARN, not an IAM change; E4
+      # deferred the KMS wiring to the first S3-path consumer (this).
+      { name = "DUST_SANDBOX_STORAGE_KMS_KEY_ARN", value = aws_kms_key.foundation.arn },
       # REGION (app-level union; D6 set it to the honest AWS region) is NOT
       # AWS_REGION: getCurrentRegion() (front/lib/api/regions/config.ts)
       # reads it with NO fallback and throws - it is on the login-callback
@@ -1809,6 +2052,14 @@ locals {
       # rendering (the only real viz callers) fails per-use until one exists.
       { name = "VIZ_PUBLIC_URL", value = local.public_urls.app },
       { name = "NEXT_PUBLIC_DUST_API_URL", value = local.public_urls.api },
+      # Stripe credit-purchase PRICE id override (spec #251): a public
+      # price_ identifier that would ride plain env (WORKOS_API_HOSTNAME
+      # precedent) - points the prepaid-pack charge rail at THIS deployment's
+      # Stripe account instead of the hardcoded upstream (dust-tt) ids.
+      # Deliberately UNSET: the setup wizard (.scratch/prepaid-packs/
+      # setup_stripe.sh) stages the real price_ id and the entry is added at
+      # activation - a placeholder here would be consumed as a live price id
+      # (the code also guards REPLACE_WITH_* values).
       { name = "NEXT_PUBLIC_DUST_APP_URL", value = local.public_urls.app },
       { name = "NEXT_PUBLIC_DUST_STATIC_WEBSITE_URL", value = local.public_urls.app },
       # DUST_CLIENT_FACING_URL: front/lib/api/mcp_server/urls.ts reads it via
@@ -1826,6 +2077,18 @@ locals {
       # behavior-neutral; it exists so the origin flows from TF like every
       # sibling endpoint instead of a hardcoded cross-workspace default.
       { name = "WEB_SESSION_BASE_URL", value = local.cloudmap.web_session },
+      # Egress proxy (E6, #26): the sandbox egress forwarder's JWT secret
+      # rides the front family secret (EGRESS_PROXY_JWT_SECRET below); this
+      # env points the best-effort /invalidate-policy cache busts at the
+      # proxy's Cloud Map name (getEgressProxyInternalUrl).
+      { name = "EGRESS_PROXY_INTERNAL_URL", value = local.cloudmap.egress_proxy },
+      # THE E6 FLIP (2026-09-30, post-battery): new sandboxes route their
+      # agent-proxied egress through the AWS-hosted proxy. Battery-proven
+      # first (direct NLB probes + a real sandbox under the edited allowlist
+      # - evidence on #26); GCP entries stay in the network policy until the
+      # post-soak decommission. Rollback = remove this entry + re-add
+      # DISABLE_SANDBOX_TOOLS in one apply + re-roll.
+      { name = "EGRESS_PROXY_HOST", value = local.egress_hostname },
       # GitHub App slug (first wired OAuth provider, per the D2-7 procedure
       # in the file header): getOAuthGithubApp() builds the connector's
       # install URL github.com/apps/<slug>/installations/new (front/lib/
@@ -1870,6 +2133,22 @@ locals {
       # harmlessly (migrations never call LLMs).
       { name = "LITELLM_BASE_URL", value = "${local.cloudmap.litellm}/v1" },
       { name = "PREFERRED_LLM_HOST", value = "litellm" },
+      # SendGrid transactional email (2026-09-15): the three DYNAMIC
+      # template IDs (d-… public identifiers - NOT secret material, so
+      # plain env like WORKOS_API_HOSTNAME, not the secrets payload; the
+      # API key rides the front family secret instead). The getters
+      # (getGenericEmailTemplate / getInvitationEmailTemplate /
+      # getInvitationReminderEmailTemplate, config.ts) THROW when absent -
+      # lazy: absent values 500 the invitation/email-send paths only,
+      # never boot. Template variables contract (email.ts/invitation.ts):
+      # generic = subject/body/buttonLabel/buttonUrl, invitation =
+      # inviterName/workspaceName/inviteLink, reminder =
+      # workspaceName/inviteLink. IDs are stable per SendGrid template;
+      # replacing one in the SendGrid UI means editing this value + a
+      # targeted apply + front roll.
+      { name = "SENDGRID_GENERIC_EMAIL_TEMPLATE_ID", value = "d-bbf7a4c8f2464a9fbc8aba8721de6703" },
+      { name = "SENDGRID_INVITATION_EMAIL_TEMPLATE_ID", value = "d-a4f201ce92774d6884e3f9dc1069b555" },
+      { name = "SENDGRID_INVITATION_REMINDER_EMAIL_TEMPLATE_ID", value = "d-00d9b519081a4f8398644e634d767b08" },
     ],
     # The 9 app buckets via the C6 purpose->env-var pair (zipmap contract -
     # app_bucket_names x app_bucket_env_vars outputs mirror this).
@@ -1909,6 +2188,13 @@ locals {
     # litellm family's LITELLM_MASTER_KEY). The LiteLLMStream client sends
     # it as the proxy's bearer key (LITELLM_API_KEY credential).
     { name = "DUST_MANAGED_LITELLM_API_KEY", valueFrom = "${aws_secretsmanager_secret.d2["front"].arn}:DUST_MANAGED_LITELLM_API_KEY::" },
+    # E6 (#26): the sandbox egress JWT secret - front MINTS the sandbox
+    # egress tokens (mintEgressJwt) and the egress-proxy family validates
+    # them; ONE source value in .env.aws-prod-d2.local feeds both payload
+    # keys so the pair cannot diverge (DUST_MANAGED_BROWSERLESS_API_KEY
+    # precedent). Populate BEFORE the task-def apply: a missing key fails
+    # the front tasks at secret resolution (the loud bootstrap gate).
+    { name = "EGRESS_PROXY_JWT_SECRET", valueFrom = "${aws_secretsmanager_secret.d2["front"].arn}:EGRESS_PROXY_JWT_SECRET::" },
     # Novu: the @novu/framework Client in routes/novu/index.ts reads
     # NOVU_SECRET_KEY at MODULE LOAD (MissingSecretKeyError -> exit 1 if
     # absent - found live at first boot). The value may be a stand-in while
@@ -1940,6 +2226,24 @@ locals {
     # set here (the code defaults to production-sfo.browserless.io); add a
     # plain d2_front_common_env entry only when pointing elsewhere.
     { name = "DUST_MANAGED_BROWSERLESS_API_KEY", valueFrom = "${aws_secretsmanager_secret.d2["front"].arn}:DUST_MANAGED_BROWSERLESS_API_KEY::" },
+    # SendGrid transactional email (2026-09-15): the Web API key (Mail Send
+    # scope only - created Restricted in the operator's SendGrid account).
+    # getSgMailClient() resolves it lazily on first send (email.ts), so an
+    # absent value 500s the email paths only, never boot; REQUIRED here
+    # because this block references it (check_d2_secret_contract.sh) - the
+    # task would fail AT START on an absent payload key, which is the
+    # intended loud gate (front-migrate shares these locals, so an
+    # unpopulated key also fails the D4 pre-deploy gate - blocking every
+    # deploy, not just front rolls: populate before the task-def apply).
+    # The three SENDGRID_*_TEMPLATE_ID companions ride
+    # PLAIN env (d2_front_common_env - public identifiers, not secrets).
+    { name = "SENDGRID_API_KEY", valueFrom = "${aws_secretsmanager_secret.d2["front"].arn}:SENDGRID_API_KEY::" },
+    # Stripe (spec #251, prepaid credit packs): immediate-charge invoices +
+    # webhook signature verification. Populate BEFORE the task-def apply -
+    # referenced-but-absent keys fail the task at start (the intended loud
+    # gate; shared with front-migrate, so the D4 pre-deploy gate blocks too).
+    { name = "STRIPE_SECRET_KEY", valueFrom = "${aws_secretsmanager_secret.d2["front"].arn}:STRIPE_SECRET_KEY::" },
+    { name = "STRIPE_SECRET_WEBHOOK_KEY", valueFrom = "${aws_secretsmanager_secret.d2["front"].arn}:STRIPE_SECRET_WEBHOOK_KEY::" },
   ]
 }
 

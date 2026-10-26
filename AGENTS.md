@@ -2,6 +2,1347 @@
 
 # Work history
 
+## GOOGLE SHEETS WRITE ACCESS FIXED — root cause: the sheets server metadata declared provider "gmail" (the lone google-family outlier); one-line fix rides google_drive like gmail/calendar; the scope-forwarding machinery was never broken (added 2026-10-22)
+
+**The report**: "Google Sheet integration in the web app only provides read
+access, not write access" — the stage-4 comparative-analyst blocker from
+2026-10-20 (list_spreadsheets OK; create_spreadsheet/update_cells 403; the
+workspace connection held a drive-read-only token).
+
+**Root cause (code-pinned this session; CORRECTS the 10-20 spec's
+suspected direction)**: the scope-forwarding machinery the SCOPE_FIX_PLAN
+wanted to fix (dialog → AuthorizationInfo → extraConfig.scope →
+provider.start()) is CORRECT and deployed since September —
+`MCPServerViewResource.getAuthorization()` overrides the server scope with
+the view's oauthScope (mcp_server_view_resource.ts toJSON), the connect
+dialog forwards `authorization.scope` as extraConfig.scope
+(submitConnectMCPServerDialogForm), the setup route parses extraConfig into
+provider.start(), and the Sep-20 SPA bundle already contains both ends
+(live proof: Gmail's connect works, and the gmail provider THROWS without a
+scope so its flow cannot silently drop one). The actual bug:
+`GOOGLE_SHEETS_SERVER.serverInfo.authorization.provider` declared
+**"gmail"** — the ONLY google-family outlier (gmail, google_calendar,
+google_drive all declare "google_drive"). The gmail provider's
+`isExtraConfigValid(platform_actions)` demands client_id+client_secret
+(BYOO creds) which the connect dialog never sends for internal servers → a
+sheets connect through the canonical dialog could never carry the view's
+sheets scope; the connection that did get created rode google_drive with NO
+extraConfig.scope → google_drive's start() silently fell back to
+drive.metadata.readonly + drive.readonly + drive.labels.readonly → exactly
+the observed signature (drive reads OK, Sheets writes 403). The exact
+click-path that produced the default-scope connection was not pinned (the
+gmail-provider dialog flow 500s at validation before reaching Google);
+irrelevant to the fix — the declaration is what every UI surface derives
+the provider from.
+
+**Fix**: metadata one-liner — provider "gmail" → "google_drive" (the
+managed Google OAuth client: platform_actions + {scope} is valid; start()
+uses extraConfig.scope when present; google_drive/finalize redirect already
+registered on the GCP OAuth client). Regression test added in
+mcp_servers_metadata.test.ts: every internal server declaring
+googleapis.com scopes must ride google_drive, and google_sheets's scope
+must contain the spreadsheets scope.
+
+**Still owed at write time (deploy + heal)**: build-aws on merge →
+deploy_gate.sh deploy front-api front-workers (metadata is compiled into
+both; the stale Sep-20 SPA is FINE — it already forwards scope, proven by
+Gmail) → operator re-connects Google Sheets (consent now requests
+spreadsheets + drive.readonly; expect the known view-flip to
+personal_actions → flip views 274/275 back to platform_actions) → verify
+via tokeninfo that the token carries spreadsheets → create the "IREPS
+Comparative Analysis" sheet. If create_spreadsheet HANGS again (the 10-20
+transport hang), check the Sheets API enable is on GCP project
+1008992785046 specifically.
+
+**Gotchas (new)**: `rg -rn` is replace-mode — hit AGAIN this session, stop
+typing it. On a squashed-history fork, `git log -p --follow` reports
+"Initial commit" for every file — history questions need `git show
+<ref>:<path>` comparisons. `git show origin/main:AGENTS.md` FIRST before
+doc entries: the sheets saga lived on an unmerged docs branch, so the PR
+carries the corrected story standalone.
+
+## DSML TOOL-CALL LEAK FIXED IN CODE — `<|DSML|function_calls` junk lines in agent chat root-caused to deepseek-chat via litellm (Bedrock Converse fails to lift DeepSeek's native DSML serialization, emitting a dangling opener as text); streaming filter + parser shipped client-side on 6 litellm endpoints — NOT YET DEPLOYED (added 2026-10-20)
+
+**The bug (screenshot)**: the daily-standup agent's replies showed literal
+`< | DSML | function_calls` lines between narration steps; the user asked to
+"make the real thing show". **Root cause (live-verified end-to-end)**: the
+agent runs on **deepseek-chat via the LiteLLM proxy** (NOT glm-5 as assumed —
+`agent_step_contents.value->'metadata'` says `modelId: deepseek-chat,
+clientId: deepseek, inferenceProvider: litellm` on every leaking row).
+DeepSeek V3.x serializes tool calls in its native **DSML** markup
+(`<｜DSML｜function_calls><｜DSML｜invoke name="…"><｜DSML｜parameter
+name="p" string="true">v</｜DSML｜parameter>…` — **fullwidth U+FF5C bars**, the
+same grammar as vLLM's `deepseek_v32/v4` parsers; ASCII-pipe variants do NOT
+occur, verified against prod bytes). On Bedrock Converse the lift to native
+toolUse mostly works, but the model also emits a **dangling
+`<｜DSML｜function_calls` opener (no close, no invokes) as a text false-start**
+right before the real native call — that orphan line renders in chat. Message
+257 (the screenshot run): 8 steps, each `text_content` ending in the orphan
+opener + a sibling `function_call` with a real `tooluse_…` id — **tools DID
+execute; only the visible junk was wrong**.
+
+**The fix (`front/lib/model_constructors/stream/clients/dsml.ts`, new)**:
+(1) `DsmlStreamFilter` — streaming text filter that passes narration through
+(holding back ≤6 chars that could still grow into a marker), captures complete
+DSML blocks, and at end-of-stream returns a dangling opener as an INCOMPLETE
+block; (2) `parseDsmlBlock` — vLLM-semantics parser (`string="true"` literal,
+else JSON-parse-fallback-literal; missing attr = non-string; JSON-payload
+invoke variant; wrapper-less invokes; `function_calls`/`tool_calls`/
+`toolcalls`/`tool` wrapper spellings; sole `arguments`/`input` wrapper unwrap;
+truncated blocks keep only complete invokes); (3) `extractDsmlToolCallEvents` —
+rewrites the endpoint event stream: strips markup from text, re-emits parsed
+calls as buffered `tool_call_started`+`tool_call` events at the parent's text
+flush (mirrors native text-then-tool_calls ordering; narration between blocks
+is preserved — the screenshot model legitimately narrates between calls);
+a COMPLETE block with zero parseable invokes is restored as visible text
+(false-positive guard for prose about DSML); (4) `DsmlLiteLLMStream` /
+`DsmlFireworksStream` — concrete client subclasses (NOT a generic mixin: TS
+forbids `super.abstractMethod`, and the generic-mixin form broke endpoint
+inference → fireworks.test.ts type errors; concrete subclasses typecheck
+clean). Wired into **6 endpoints**: deepseek-chat + deepseek-v3p2 litellm (the
+actual leakers), bedrock glm-5/glm-4.7/glm-4.7-flash litellm + z_ai glm-5.2
+fireworks (same DSML family, insurance). Tests: 20 in dsml.test.ts incl. the
+exact production dangling-opener bytes. tsgo 0 errors, biome clean,
+model_constructors suite 243 passed.
+
+**Diagnosis chain (reusable)**: simple litellm probes (curl from a bastion,
+single + 10 tools + parallel + forced/required tool_choice + tool-history)
+showed glm-5 AND later deepseek shapes lifting natively → the trigger is
+request-specific, not systematic → stopped guessing and queried prod:
+`agent_step_contents WHERE value::text LIKE '%DSML%'` gave the leaking model,
+the exact bytes (fullwidth confirmed, 2 pipes, zero ASCII) and the
+truncation shape (all texts end AT the opener → parser must tolerate
+unclosed blocks). Bastion probe gotchas: `run_instances` + SSM wait pattern
+in .scratch/model-check/launch_bastion.py; LiteLLM reachable from the
+app-task SG at `http://litellm.prossima.internal:4000/v1`, bearer =
+`DUST_MANAGED_LITELLM_API_KEY` from `prossima-prod-secret-front`; psql from
+the AL2023 bastion needs `dnf install postgresql16`; **bash strips inner
+double quotes in SSM-send-command SQL — write the SQL to a file with a quoted
+heredoc and `psql -f`**; `agent_step_contents` columns are camelCase
+(`"agentMessageId"`, `"createdAt"`) and the text of a text block is
+`value->>'value'`. Bastion terminated, keys shredded.
+
+**DEPLOY OWE**: front-api + front-workers roll carries the fix (model layer
+lives in both). Until then the junk lines keep appearing; after the roll the
+narration stays and the orphan lines vanish. If a future leak shows a
+COMPLETE DSML block in text (tool calls visibly not executing, not just junk
+lines), that's the rarer lift-failure mode — the parser now executes those
+calls synthetically (`dsml_N` ids) instead of dropping them.
+
+## AGENT TRIGGER SCHEDULE GENERATION FIXED — every workspace resolved "fast/small" model picks to unservable providers; lists reordered to LiteLLM-served models, live-probed incl. forced tool call (added 2026-10-13)
+
+**The user's report**: the agent-builder "Create Schedule" form failed on ANY
+input ("run every day at 9 AM") with "Unable to generate a schedule. Please
+try rephrasing."
+
+**Root cause (live-evidenced end-to-end)**: `POST
+/api/w/:wId/assistant/agent_configurations/text_as_cron_rule` (front-api) →
+`generateScheduleRule` → `getCronTimezoneGeneration` →
+`getFastestWhitelistedModel` → `runMultiActionsAgent`, and the route passes
+only two user-input sentinels verbatim, mapping every other error to the
+generic rephrase message. The fast/small preference lists
+(front/lib/api/assistant/models.ts) led with **mistral-small-latest** — DB
+facts (all 3 workspaces `regionalModelsOnly=false`, mistral whitelisted or
+null=all, plans PRO_PLAN_120/FREE_UPGRADED pass the largeModel gate) pick it
+for EVERY workspace — but this deployment has **no MISTRAL_API_KEY staged**
+(secret check: GOOGLE_AI_STUDIO/OPENAI/MISTRAL/XAI/ANTHROPIC keys ALL absent)
+and **no such LiteLLM model group** (probe: HTTP400 "Invalid model name";
+the only registered endpoint is the eu-mistral native client). Every
+fallback was equally unservable (gpt-5-mini 400, gemini-3.5-flash 400,
+claude-haiku-4-5 500 Bedrock-denied) — the whole class
+(getFastestWhitelistedModel/getSmallWhitelistedModel consumers: schedule
+generation, agent name/description/emoji/tag suggestions, template
+suggestion, web summarization) was silently dead in this deployment.
+
+**Fix (PR, the #201 pattern applied to the fast/small lists)**:
+`ORDERED_FAST_MODEL_CONFIGS` and `ORDERED_SMALL_MODEL_CONFIGS` now lead with
+**GLM 4.7 Flash** then **Nova Lite** (Bedrock-hosted via LiteLLM), upstream
+picks retained after as self-healing fallbacks. Candidates were verified LIVE
+through the proxy with the generator's exact contract — a FORCED
+`set_schedule` tool call: glm-4-7-flash and nova-lite return correct
+`{"type":"cron","cron":"0 9 * * *","timezone":"Asia/Kolkata"}` in ~1s;
+**deepseek-chat answers a forced tool_choice in plain text** (no tool call)
+so it must NOT lead these lists despite being the large default. Regression
+test in models.test.ts (red-first: failed on main, green after — asserts the
+resolved fast/small picks come from servable providers bedrock|deepseek);
+route now `logger.error`s the underlying generation failure (user-input
+sentinels — bad timezone / too frequent — stay unlogged) instead of
+swallowing it into the generic message. Known limits, recorded on the
+lists: both servable leads are largeModel:true so a NON-upgraded plan still
+falls through to unservable picks (none exists that isn't), and web
+summarization is NOT healed (it prefers hardcoded claude/gemini before
+reaching getSmallWhitelistedModel). Deeper follow-up noted: "enabled"
+(whitelist+plan+region) ≠ "servable" (credentials/endpoint exist) — model
+enablement could filter on resolvable endpoints; #191-class obligation.
+
+**Gotchas (new):** litellm tool-call verdicts must read
+`choices[0].message.tool_calls` — content-only inspection false-negatives on
+preambling models; SSM bastion runs now need an HTTP readiness poll
+(/v1/models) before first use — tunnel warm-up flaps otherwise (timed-out
+first probes look like model failures); `describe_instances` right after
+`run_instances` can InvalidInstanceID.NotFound (eventual consistency —
+retry the describe); deepseek-chat via litellm does not honor forced
+tool_choice; the "servable provider" regression seam lives in the DB-backed
+models.test.ts (WorkspaceFactory.basic = PRO_PLAN_SEAT_29, passes the
+largeModel gate).
+
+## AVADHRAIL WORKSPACE: DOC-COLLECTOR AGENT LIVE + SCHEDULED SWEEP ARMED — the "Collect documents" leg of the tender workflow (agent v1 id 79 `epBKD2Hu47`, trigger id 1 `trg_Q8Ac4uf35L`, Temporal schedule armed + e2e-verified live 2026-10-12)
+
+**The ask**: set up the Avadhrail workspace per the tender-workflow diagram; start
+with stage-2's FIRST item — a DEDICATED agent that collects documents: email a
+person asking for the document, and store the document whenever they reply.
+Shipped end-to-end same session; the other stages (tech/commercial fit, EMD,
+approvals, outcome tracking) remain.
+
+**What now exists in workspace 1** (script
+`.scratch/doc-collector/setup_doc_collector.py`, one transaction, snapshot +
+guards + post-checks — the enable_email.py pattern):
+(1) **Agent `doc-collector`** v1 active, scope visible, requestedSpaceIds [20]
+(Avadhrail Tender Operations), bedrock/glm-5, 7 gmail actions on the GLOBAL
+view 272 (platform_actions → workspace connection con_1479LCtn5s): **send_mail,
+create_draft, get_messages, get_thread, get_attachment, set_message_labels,
+get_labels** (agent_memory retrieve/record_entries is ambient — the ledger needs
+no action rows). (2) **Schedule trigger row** id 1, kind schedule, cron
+`*/30 9-19 * * 1-6` Asia/Kolkata (= every 30 min 09:00–19:30 IST Mon-Sat, 22
+fires/day < the 42/day default limit), editor = user 1, spaceId NULL → runs land
+in the operator's conversations (trigger conversations land in a pod ONLY when
+the space kind is `project`; space 20 is `regular` — re-home in the builder UI
+if wanted). (3) **Temporal schedule** `agent-schedule-txF19TxDsq-trg_Q8Ac4uf35L`
+(task queue agent-schedule-v1, workflow agentTriggerWorkflow, overlap SKIP) —
+created from the bastion with temporalio, because **a DB trigger row does NOT
+arm itself**: only TriggerResource.makeNew/createOrUpdateAgentSchedule (the
+app's own code path) creates the Temporal schedule; raw-SQL rows skip it.
+
+**Agent contract** (instructions): JOB A REQUEST (interactive only — user names
+doc + person; polite specific email from the team Gmail, sign "Avadhrail Tender
+Operations", ledger REQ line with the sent messageId). JOB B COLLECT (scheduled
+sweeps + on-demand): recall ledger → `from:<sender> has:attachment newer_than:21d`
+per OPEN request + a generic `has:attachment is:inbox newer_than:2d` sweep,
+includeAttachments=true → per matching reply: get_thread → **get_attachment per
+attachment (the storage step — file lands in the run's conversation)** → short
+ack reply on the same thread (sweeps ack ONLY matched OPEN requests) → mark read
+via set_message_labels (the ONLY label change allowed) → ledger REQ FILLED +
+RECV lines. JOB C REMIND (sweeps): OPEN >2 days → ONE same-thread reminder per
+7 days (NOTE ledger lines). Hard limits: sweeps never initiate new requests;
+outgoing email only request/reminder/ack, else draft-only; ledger line formats
+fixed so cross-conversation state stays parseable. **Storage model**: files land
+as conversation files in each sweep run (workspace-persistent, files_list/
+files_resolve can get them later) + the memory ledger records file name/sender/
+date — no folder write-path exists for agents (data_sources_file_system tools
+are read-only; a per-tender folder home would need a new tool or Drive sync).
+
+**THE LIVE BUG (found by test-fire, root-caused to the byte): the first fire
+ran the workflow with an EMPTY activity input (`{}`) →
+`UserResource.fetchById(undefined)` → "WHERE parameter \"sId\" has invalid
+undefined value" retried forever.** Diagnosis chain, fully reusable: Temporal
+schedule showed recent_actions=1 but ZERO conversations in the DB → fetch
+history: workflow input payload PERFECT
+(`[{"triggerId":...,"userId":...,"workspaceId":...}]`), activity input `{}` →
+the TS workflow destructured its first arg into all-undefined keys (destructuring
+an ARRAY doesn't throw — it silently yields undefined props). Root cause:
+**python SDK `ScheduleActionStartWorkflow(workflow, arg)` takes the SINGLE arg
+positionally** — `_arg_or_args` wraps whatever you pass, so passing a LIST made
+the list itself the one workflow argument. The TS app passes `args:[obj]`
+(one argument = the object); python must pass `ARG` (the dict) or
+`args=[dict]` keyword — NOT a positional list. Fixed by schedule-handle.update
+replacing the action (note: this SDK's update callback gets a
+ScheduleUpdateInput and wants `ScheduleUpdate(schedule=<Schedule>)`, NOT
+action/spec/policy kwargs), then TERMINATED the poisoned workflows (their args
+were baked in at start — retries could never heal; generic Errors retry
+forever since only TriggerNonRetryableError is non-retryable). Second fire →
+conversation 131 `Ebqs5R6B4I` + agent message 211 **succeeded in 18s** — the
+full chain (schedule → workflow → trigger fetch → conversation → mention +
+customPrompt → agent loop → gmail/ambient tools available) verified live, and
+it re-proves the Oct-10 search-attribute fix holds for triggered launches.
+
+**Worker-boot probe pattern (new, decisive)**: to see whether a Temporal worker
+runs at all, `describe_task_queue` (proto DescribeTaskQueueRequest,
+TaskQueue kind=1 ACTIVITY, report_pollers) from the bastion — agent-schedule-v1
+had 0 pollers while the front-workers container sat healthy, because a worker
+that crash-loops in-process (runWorkerWithRestart) never surfaces in ECS. To
+get the boot ERROR live: throwaway task def cloned from the LIVE front-workers
+def (command overridden to `node dist/start_worker.js -w agent_schedule`,
+firelens sidecars DROPPED + firelensConfiguration removed — "at least one
+container has to be configured with awsfirelens" error otherwise — plain
+awslogs into the existing CW group with a custom stream prefix), run-task with
+the service's networkConfiguration, read CW, stop, deregister. That probe ALSO
+answered the "is the prod worker broken?" question: NO — prod's worker picked
+the activity up the moment the probe task polled (attempt 24); prod's front-workers
+process (image 726f88f, digest 1b188e03) runs agent_schedule fine; the failure
+was purely the arg encoding. Do not assume "0 pollers = worker code missing"
+for a same-image probe — the probe itself becomes the poller.
+
+**Gotchas (new):** fresh AL2023 bastion has NO pip3 — `python3 -m ensurepip
+--user` first (dnf python3-pip fallback); temporalio py3.9 wheel exports no
+ScheduleNotFoundError (don't import it), ScheduleInfo has no `.paused`
+(introspect dir()), ScheduleActionResult attr names differ (don't hardcode
+`start_workflow_result`) — print dir() first. `pg left()` needs `::text` on
+non-text columns. The workspace grew a real tender team since the last record:
+bid-desk, pricing-analyst, tender-ingest, daily-standup, IREPS_Tender_Tracker,
+Ops-Copilot + ireps-scout v6 (all active), and a THIRD gmail view 273 now
+exists on vault/space 20 (added via UI 2026-10-12, platform_actions — correct).
+`conversations.triggerId` is the FK for trigger-run bookkeeping.
+
+**OFF again (2026-10-13, operator request "turn it off")**: the armed schedule
+had fired 10 real sweeps (09:00→17:30 IST, conversations 140–149 + the 131
+test — all "nothing outstanding" one-liner runs, all succeeded). Disabled the
+trigger row (status='disabled', the activity no-ops on non-enabled) AND deleted
+the Temporal schedule agent-schedule-txF19TxDsq-trg_Q8Ac4uf35L (confirmed gone
+— this mirrors TriggerResource.disable's status flip + schedule removal; the
+DB flip alone would leave a firing schedule). Sweep conversations were NOT
+deleted (delete via UI if unwanted). To re-enable: flip the row back to
+'enabled' + re-create the schedule (arm_schedule.py arm — the exact action
+shape that works is recorded there), or toggle the trigger in the builder UI
+and let the app reconcile.
+
+**Operator follow-ups (optional)**: test once in chat ("ask ravi@x for the GST
+certificate") — the ledger seeds from the first real request; sweeps
+acknowledge and store from then on. Tune cron/limits in the builder UI (the
+schedule was armed OUTSIDE TF/app code — a future UI edit of the trigger will
+reconcile the Temporal schedule via the app's own path). Consider a real home
+for collected docs (Drive folder sync or a files tool) if conversation-file
+storage proves awkward. Costs: ~22 LLM runs/day at one-liner size.
+
+
+## IREPS-SCOUT v6 — incremental fetch by default: memory-ledger dedupe, new-only unless explicitly asked (added 2026-10-12, later)
+
+**User requirement**: "every time I use ireps-scout it fetches me the updated tender
+data which has NOT been fetched yet, not the one already fetched last time — until I
+specifically ask for previous data." Implemented as an instructions contract on
+**active v6** (same DB-swap pattern, script `.scratch/ireps-scout-email/make_v6.py`):
+the agent keeps a **fetched-tender ledger in the ambient `agent_memory` tools**
+(`retrieve` / `record_entries` — availability "auto", already ambient on every agent,
+no attachment needed): recall the ledger at the start of every fetch → filter out
+already-reported tender/PIN numbers → report NEW only + one line noting how many
+skipped → `record_entries` one compact line per batch after presenting. Explicit
+overrides ("show previously fetched", "fetch everything again", "re-check tender X")
+skip the filter; **corrigenda/changed due dates on old tenders COUNT as new**
+information and are reported as "corrigendum for <tender no>". Portal session check
+now only runs when the task actually needs the portal (v5 made email-only asks probe
+the IREPS sidecar first). First run after the change seeds the ledger from scratch
+(prior conversations are not retroactively remembered). Caveat: memory is
+user-scoped — with one operator user the shared ledger is fine; a second workspace
+user would get their own ledger.
+
+## INCIDENT FIXED LIVE — ALL AGENT LOOPS DEAD Oct-10 12:23Z → Oct-12: PR #318's visibility cutover silently dropped the Temporal custom search-attribute mapping; re-registered from the bastion (added 2026-10-12, later)
+
+**Symptom**: every chat with every agent after 2026-10-10 12:23 UTC froze on an
+infinite spinner — agent_messages stuck in status `created` (no steps, no model
+interaction, nothing in Temporal). The user's first ireps-scout email-tender run was
+the visible casualty. **Root cause chain**: PR #318 (cost wave 3, merged 12:24 UTC
+Oct-10) destroyed the OpenSearch visibility domain and cut Temporal to SQL visibility
+— the namespace's CUSTOM SEARCH ATTRIBUTE mapping (`conversationId`, `workspaceId`,
+both KeywordList) was lost with it. EVERY workflow launch that passes custom
+`searchAttributes` (agent loop, compaction, analytics queue, usage queue, sandbox
+functions — all use exactly these two names) then failed at StartWorkflowExecution
+with `Namespace default has no mapping defined for search attribute workspaceId`, and
+`void launchAgentLoopWorkflow` (conversation/agent_loop.ts) SWALLOWS the error — the
+message row sits in `created` forever while the UI spins. Workflows without custom
+attributes (sandbox reaper, upsert queue) kept working, which masked the outage; all
+16 alarms stayed green (the D7 set has no "message created but workflow absent"
+sensor).
+
+**Diagnosis path (reusable)**: DB — agent_messages frozen at `created` on two
+DIFFERENT agents (sidekick + ireps-scout) → systemic, not config; ECS 1/1 steady +
+alarms green → infra nominally fine; temporalio SDK from the SSM bastion (pip install
+--user temporalio, gRPC 7233 reachable from the app-task SG; the HTTP API 7243 is
+canary-SG-only) → `list_workflows` had ZERO agent-loop executions ever, while
+reaper/upsert completed minutes-fresh; then the decisive A/B: diagnostic start WITHOUT
+searchAttributes → OK, WITH `{"conversationId": ["x"], "workspaceId": ["y"]}` → the
+exact mapping error.
+
+**Fix (live, one-shot)**: OperatorService AddSearchAttributes on namespace `default`
+— `conversationId` + `workspaceId` as **KeywordList (IndexedValueType int 7**; the
+pinned temporalio 1.18.2 api enum predates KEYWORD_LIST, pass the raw int) — verified
+by a diagnostic start with the exact agent-loop attribute shape → OK, cancelled.
+Then DB cleanup: the two stuck messages (204 sidekick Oct-10, 205 ireps-scout Oct-12)
+marked `failed`/`agent_loop_never_started` and both conversations' 
+`isRunningAgentLoop` flags cleared, so the UI shows honest errors and retry works.
+
+**Obligations**: (1) the lost mapping should be re-created in TF/code so the next
+visibility migration can't drop it silently — temporal search-attribute registration
+belongs in the #318-class runbook (a poke/startup check or tctl step); (2) a tripwire
+ticket: "agent_message created → Temporal workflow exists within N minutes" (the
+void-swallowed launch failure class is invisible to every current alarm); (3) the
+analytics/usage events dropped Oct-10 12:24Z→fix are lost (non-fatal queues, accepted).
+Caveat for future audits: zero agent-loop workflows appear in Temporal visibility
+before the Oct-10 cutover (SQL visibility started empty) — absence of old workflows in
+list_workflows is EXPECTED, only absence of RECENT ones is a signal.
+
+## IREPS-SCOUT EMAIL TENDERS LIVE — Gmail MCP server activated + agent v5 published (added 2026-10-12)
+
+**The user asked for the ireps-scout agent to "fetch tenders from the email".** The
+platform answer was already in the tree: the compile-time **gmail internal MCP server**
+(`front/lib/api/actions/servers/gmail/`, present since the initial commit → every
+deployed image knows it) exposes `get_messages` (Gmail-search syntax, maxResults,
+includeAttachments), `get_thread`, `get_attachment` (lands the file in the conversation)
+— reading exactly what a tender inbox needs. Its OAuth rides the **google_drive provider**
+with gmail.readonly/compose/modify scopes, and `GmailOAuthProvider
+.requiresWorkspaceConnectionForPersonalAuth = true`. Activation executed via the
+**proven DB-swap pattern** (swap_opscopilot precedent, script
+`.scratch/ireps-scout-email/enable_email.py`, snapshot + single transaction + setval):
+two `mcp_server_views` rows (system vault 1 + global vault 2, `oAuthUseCase=
+'platform_actions'`, oauthScope = the gmail scope string — mirrors the web_session/
+google_drive row shapes), then **agent v4→v5**: archive actives → insert copy with new
+description/instructions (added the EMAIL TENDER INTAKE section + dual-source PURPOSE +
+Gmail connection-check + READ-ONLY-email limits; deleted the stale "never arrive by
+email" line) → copy the 5 web_session action rows + insert 3 gmail actions
+(get_messages/get_thread/get_attachment) on the global view → copy group_agents →
+setval sequences. Post-checks: exactly one active version, 8 actions (5+3), views
+271/272 platform_actions.
+
+**Wired for the workspace (platform_actions) connection**: at tool execution the view's
+useCase decides the connectionType — anything but personal_actions resolves the
+**workspace** connection (`mcp_metadata.ts` "Determine which connection type to try"),
+so ONE admin consent covers every conversation. COMPLETED + LIVE-VERIFIED same day:
+the operator connected Gmail via the Avadhrail Tender Operations space UI (workspace
+connection con_1479LCtn5s, account theycallmeavanish28@gmail.com, gmail
+readonly/compose/modify granted) — but the UI's connect flow FLIPPED all three gmail
+views to `oAuthUseCase='personal_actions'`, which at execution demands a PERSONAL
+connection with no workspace fallback (`isToolExecution → connectionType="personal"`
+strictly) → flipped the views back to platform_actions (one UPDATE). Second blocker
+found live: **the Gmail API itself was never enabled on the GCP project owning the
+OAuth client** (project 1008992785046) — OAuth consent succeeds but every Gmail API
+call 403s "Gmail API has not been used in project …". Operator enabled it in the
+console; the full chain then verified live from the bastion: OAuth service
+`/connections/{id}/access_token` (note the token nests under `response`) → Gmail
+profile + messages.list green → the operator's own test email ("tender list") found
+by the same query shape get_messages uses. IREPS session still expired (Oct-4) —
+portal queries need the login relay; email fetching does not. Workspace programmatic
+API credits are EXHAUSTED (both sk- keys 429 on /v1 conversations) — blocked an
+API-driven agent-conversation test; browser chat testing is unaffected (seat-based).
+
+**Gotchas:** the private `/api/w/*` routes are SESSION-authed only — the workspace `sk-`
+API keys 401 there (public `/api/v1` agent_configurations is GET-only), so UI-shaped
+mutations need either a browser session or the DB-swap pattern. `rg -rn` is REPLACE
+mode, not recursive+numbers — it silently mangles output (hit twice this session).
+Internal MCP server sIds are sqids of `[firstPrefix, secondPrefix, workspaceId, id]`
+over `INTERNAL_MCP_SERVERS[name].id` (gmail id=15) — compute with
+`internalMCPServerNameToSId` from the repo (verified: web_session → ims_FLGNX2Kv43
+matches prod exactly); never hand-encode. The sidecar `/login/status` needs
+`?site=ireps` (bare /status is the browserless health). When mixing explicit-id INSERTs
+with sequence-default inserts in one transaction, give them ALL explicit ids — the
+sequence can sit exactly at your next explicit id. Two stale sidekick draft rows
+(x53tDDfVGZ Oct-11, Dls8Oz6UAS Oct-10) remain deliberately — inert, identical text to
+the old v4; delete via UI if they clutter the agent page.
+
+## AWS COST WAVE 3 EXECUTED + REVIEWED + MERGED — temporal SQL visibility live (OS domain destroyed), RDS single-AZ, redis 1-node, core/oauth 1; prevent_destroy CAUGHT the replace-both-DBs plan (PR #318 merged, added 2026-10-10)
+
+**Wave 3 (the stateful wave) ran end-to-end**: #274 → #272 (edge order) →
+#273 → #275a, all applied live via targeted saved-plans before the PR,
+evidence on every ticket, two-axis review (Spec PASS; Standards
+CHANGES-REQUESTED on the recurring README class — closed in-PR).
+
+**#274 Temporal visibility → Postgres:** bootstrap re-run with
+ENABLE_ES=false override CREATED temporal_visibility + full schema
+(executions_visibility 0.0→1.6; main schema untouched at 1.14); server def
+flipped (ES vars gone) → rollout COMPLETED on :11, canary healthy→healthy;
+**proof = queried executions_visibility on the RDS: rows arriving minutes
+post-cutover** (sandboxReaper + scheduler visible); domain
+prossima-prod-temporal-vis DESTROYED (only the analytics domain remains).
+
+**#272 RDS single-AZ — THE NEAR-MISS OF THE PROGRAM:** the first plan
+wanted **delete+create on BOTH prod databases** (the availability_zone
+pin null→az[0] on single-AZ forces REPLACE); prevent_destroy refused it.
+Fix: AZ null in BOTH modes → in-place modify (8 updates, 0 destroys);
+apply_immediately added (without it, sizing flips wait for RANDOM
+maintenance windows — a silent cost-lever delay). Verified: both
+multiAZ=False/backup=7d/available.
+
+**#273 redis:** grep verdict — REDIS_CACHE_URI IS load-bearing (stripe
+checkout_status, workos user, utils/cache) → Sep's "eliminate" arm CLOSED;
+both groups 2→1 nodes (~$23/mo honest, not $55). Offered decision on
+ticket: point cache at main to eliminate the group (~$8 more, coupling).
+
+**#275a:** core/oauth desired 2→1 (reverts #132; alarm net stays).
+**tika 4→2GB REMAINS GATED** on the OCR load test (recipe on the ticket).
+**#309p2 image slimming** still open (batches with future rolls). **#311**
+Datadog verify awaits the operator's DD plan page.
+
+**Gotchas (new):** availability_zone ternary = replace-trap on HA flips;
+`aws ecs run-task` overrides on this awscli accept ONLY
+command/env/cpu/memory (no image/entryPoint — register a THROWAWAY task
+def instead: the uday-diag-vis-probe pattern, curlimages/curl or
+postgres:16-alpine + secret valueFrom, deregister after); temporal's
+grpc-gateway rejects unknown JSON bodies with misleading errors
+("WorkflowId is not set") — for visibility proof, QUERY THE TABLE
+(psql task), don't fight the API shape; the temporal SG allows 7243 ONLY
+from the canary's SG (sg-07b63b61fe960ddd0) — probes must carry it;
+SSM send-command InvalidInstanceId persisted even after
+describe-instance-information showed registered (botocore didn't help) —
+the ECS throwaway-def route is strictly better; OpenSearch domain deletes
+take ~10 min (background apply + verify list-domain-names).
+
+**State: waves 1-3 all landed (~$1,583 → ~$1,080/mo expected run-rate;
+CE after-numbers consolidate on #277).** Remaining in the program:
+#275-tika (gated), #309p2, #311, #277 close-out + the budget's
+FORECASTED pages should stop once CE catches up.
+
+## AWS COST WAVE 2 EXECUTED + REVIEWED + MERGED — NAT 3->1 (staged) + endpoints pruned to ECR pair; trip-test PASSED; the "cross-AZ is free" claim corrected (PR #316 merged, added 2026-10-10)
+
+**Wave 2 of the cost program (#312) ran end-to-end**: implement → live
+staged applies → two-axis review → PR #316 MERGED. **#313's trip test
+PASSED**: the throwaway $1 gross budget fired in ~7 min (SNS delivery 1 at
+2026-10-09T12:25Z → alerts email); gross-tracking proven by its ActualSpend
+reading $624.77 where net-of-credits would read ~$0; throwaway deleted, #313
+CLOSED. NOTE: the real $1,200 budget will keep paging FORECASTED until waves
+land (honest — run-rate still ~$1.9k).
+
+**#271 NAT 3→1 via STAGED two-apply flip** (the safety engineering): stage 1
+converged ALL private route tables onto nat[0] with all three NATs alive
+(0 destroy), stage 2 dropped `nat_gateway_count` to 1 (4 destroy). RACE
+HANDLED: EIP release after NAT destroy fails InvalidNetworkInterfaceID.
+NotFound (stale ENI ref mid-deletion) — release directly with retry, then
+state rm the stale entries. Final: 1 NAT, 6 attached EIPs (1 NAT + 2 NLB +
+3 ALB-AZ). **#270 endpoints**: dropped sts/secretsmanager/logs/monitoring
+(12 ENIs, ~$88/mo), kept ecr.api+ecr.dkr (image-layer GBs make endpoints
+~4.5x cheaper per byte). LIVE-FIRE PROOF: a one-off web-session Fargate task
+went PENDING→RUNNING post-prune (pull+secrets+ENI in one shot), then
+stopped. healthz 200 + alarms 19/19 after every apply.
+
+**Review catches (2nd consecutive round paying off):** Spec = endpoint math
+$14→$44/mo + NAT $11→$33/mo (per-AZ arithmetic errors); Standards = the
+load-bearing "**cross-AZ transfer is free**" claim was WRONG (~$0.01/GB —
+conclusion survives at current bytes, wording now honest), validation
+hardcoded 3 → `<= var.az_count`, tfvars comment narrated git history.
+Single source of numbers = the variable description.
+
+**Gotchas (new):** my first stage-1 was a NO-OP (min-index conditional kept
+per-AZ routing while count=3 — convergence must be UNCONDITIONAL nat[0]);
+`<<'EOF'` shell heredoc inside python that prints TF `EOF` markers
+TERMINATES the heredoc (use PYEOF); run-task on a service def needs the
+def's OWN networkConfiguration securityGroups (fetch from the def, not the
+service).
+
+**Next: WAVE 3** — #274 Temporal-vis → Postgres FIRST, then #272 RDS
+single-AZ (edge), #273 Redis (dependency grep first), #275 counts+tika
+(OCR load test), #309p2 image slimming (batch rolls with #275). #311
+Datadog verify awaits the operator's DD plan page. #277 close-out target
+~$855/mo.
+
+## AWS COST WAVE 1 EXECUTED + REVIEWED + MERGED — $1,583/mo prod baseline, ~-$230/mo landed live; the budget-credits trap caught only by review (PR #314 merged 03884cd, added 2026-10-09)
+
+**The Oct cost program (spec #312, tickets #266-#277 + #307-#313) ran its
+WAVE 1 end-to-end**: grilling (2 rounds) → to-spec (#312, amends #265; member
+account OUT per operator — live side-projects) → to-tickets (program map on
+#312 with blocking edges) → implement → two-axis review → PR #314 MERGED.
+All legs applied LIVE (targeted saved-plan 26 changes + CLI legs) before the
+PR; evidence on every ticket; #266 closed on the measurement seam
+(.scratch/aws-cost/ce_audit.py + live_probe.py; baseline prod $1,583/mo,
+org $1,924.63/mo, ~$70-75/day).
+
+**Landed:** #268 duplicate org trail `prossima-workspace-trail` deleted
+(homed eu-north-1!; the $148/mo line was the SECOND copy — first-copy-free
+means dedup alone ≈ full win, reads stay recorded on the TF trail) · #307
+three uday-diag bastions terminated (0 active SSM sessions; remaining 8 EIPs
+ALL legit: 3 NAT + 2 NLB + 3 ALB-AZ) · #269 ECR scan ENHANCED→BASIC · #309
+lifecycle keep-8 (117GB→~30GB over a week; #249 digest-pin caveat documented)
+· #276 Config recorder 32 explicit types (TaskDefinition+NetworkInterface
+excluded = the churn pair) · #308 rotation 7d→30d · #310 S3 30d→IT · #313
+budgets $1,200 ACTUAL+FORECASTED → alerts SNS. Invariants green throughout
+(healthz 200, alarms 19/19, temporal 1/1, recorder SUCCESS).
+
+**THE REVIEW'S CATCH (why review is not optional):** aws_budgets_budget
+DEFAULTS include_credit/include_refund=true — with credits masking ~100% of
+spend the $1,200 tripwire would track ~$0 and NEVER fire (its entire
+purpose). Fixed via cost_types + the throwaway trip-test budget updated
+identically (equally silent otherwise). Also 4 README doc-sync findings + 3
+comment-accuracy calls — all closed in 8f5e22e.
+
+**Gotchas (new):** the temporal secret rotation knob is on the SECRET
+(Secrets Manager RotationRules: `aws secretsmanager rotate-secret
+--rotation-rules AutomaticallyAfterDays=30`), NOT in TF (no
+rotation_period on aws_db_instance in provider v6.58) NOR the RDS API; the
+call did NOT trigger an immediate rotation (LastRotated unchanged — the
+returned VersionId is metadata). `aws budgets update-budget` CostTypes has
+UseAmortized, not IncludeAmortized. A targeted plan can still carry a
+stowaway drift resource (the temporal param-group 1/on spelling alignment
+rode the apply — benign, documented); ALWAYS enumerate plan JSON
+(terraform show -json) and diff against the intended set before apply.
+This awscli build hides describe-registry's scanningConfiguration field and
+`aws config` is `configservice`. #313's trip test (throwaway $1 budget,
+gross-tracked) is ARMED — confirm the alerts email then DELETE the
+throwaway (out-of-TF by design).
+
+**Next: WAVE 2 (#271 NAT 3→1, then #270 endpoint prune blocked-by it,
+48h alarm watch) then WAVE 3 (#274→#272 edge, #273, #275, #309p2; #311
+Datadog verify awaits operator's DD plan page). #277 close-out verifies
+~$855/mo.** Credits still mask ~100% — operator should learn the balance/
+expiry date.
+
+## E5 EXECUTED END-TO-END — litestream native S3 LIVE — battery 32/32; two live bugs caught (restore ?region=, AWS_CA_BUNDLE via runuser pam_env); front rolled with the KMS env (PR #294 merged bb6765f, added 2026-09-29)
+
+**The mission ran E5 (#25, the deepest-coupling ticket) end-to-end**: Phase-0 ground
+truth → plan gate → to-tickets ①-⑤ → implement → two-axis review ×3 (round 2/2b by a
+concurrent session; round-1 anchor 583b2a6) → PR #294 → operator merge → live phase →
+battery 32/32 → front roll. **Census finding that reshaped the transition: production
+has NEVER run a pod sandbox** (DISABLE_SANDBOX_TOOLS=true since 2026-08-24, pre-go-live;
+S3 census zero `pods/` prefixes) — the transition trap was design-time, not live data.
+**Latent divergence found: deletePodStatePrefix deleted S3 while the FUSE replica wrote
+GCS** — E5 resolves it by construction (same prefix, watcher appends {db}.db; ZERO code
+in deletePodStatePrefix). Litestream v0.5.13 verified at the tag: aws-sdk-go-v2 default
+chain (credential_process works for daemon AND restore); region-set config skips
+GetBucketLocation; s3manager ⇒ multipart; **multi-replica is a hard error** ⇒ dual-write
+impossible ⇒ the transition rides the capability gate (NEW `s3_pod_state` — NEVER
+s3fuse, which 1.11.0 already carried) + S3-first restore with file:// fallback.
+
+**Live phase**: dust/sbx-bedrock:1.12.0 (digest a7067c80…) → validation template
+dust-base_0-8-61-e5rc → battery → real **dust-base_0-8-61** (1oxnjmn7g45btgo7fnb4) →
+targeted tf apply **from a detached origin/main worktree** (the first plan, built on the
+stale pre-#293 e5 branch, wanted to DESTROY aws_iam_role.d2_execution["datadog-agent"]
+— "key not in for_each map" — the stale-base artifact; re-planned clean: 3 add/2 change/
+3 destroy, front defs :25/:24/:12) → deploy_gate 3/3 → roll → stable → post-deploy →
+front-api :25 b630fa92 == ECR latest (/api/healthz 200), front-workers :24 f78a22f4 ==
+latest, zero alarms. Evidence on #25 (comment 5897241296).
+
+**Battery 32/32** (main 17 / crash 7 / transition 8, harness
+front/scripts/e5_podstate_battery.ts UNTRACKED, E4-pattern): host-side ListObjectsV2
+BEFORE every restore assert; full-chain LTX upload proof under the KMS'd bucket;
+pre-sleep flush growth; pause/wake + dir-watcher replicates a NEW db; **cold restart
+restores SQLite FROM S3 with rows intact**; empty-vs-garbage-vs-mid-write-vs-double-
+restart matrix; the pre-E5 file:// bridge (seeded replica → fallback restore → S3
+handoff). **Two real bugs, each found only live**: (1) URL-form `litestream restore`
+probes GetBucketLocation (denied by the session policy by design; daemon immune — its
+config carries region) → the driver's own `?region=` URL query (d65641e); (2)
+/etc/environment's AWS_CA_BUNDLE=/etc/dust/ca-bundle.pem leaks through runuser's
+pam_env (systemd units have no PAM — why the daemon works) and litestream's Go SDK
+cannot inject a CA bundle into its custom HTTP client (no WithTransporter) → the
+restore argv env carries an empty AWS_CA_BUNDLE= (7267fa5). Each masked the other in
+run 1.
+
+**Gotchas (new):** `setsid ./tf.sh plan` FORKS and the parent exits 0 immediately —
+poll the output file for "Plan:"/"Saved the plan", never trust the tool return (the
+documented detached-launch pattern bit twice in one session). The E5 base was cut
+BEFORE PR #293 merged: any infra apply from a stale base can DESTROY resources the
+newer main added to a for_each — always re-plan from origin/main when the branch
+predates a merged infra change. The battery's host process needs `REGION=ap-southeast-2`
+(the app-level union) — recordPodStateHealth → buildTags → getCurrentRegion throws
+without it, swallowing the real failure inside pre-sleep's error path. E2B template
+builds need THREE env pieces now: E2B_API_KEY (prod key in .env.aws-prod-d2.local —
+the root .env's is an 11-char local placeholder), SBX_AWS_ECR_REGISTRY + the pull keys
+(.env.aws-prod-sbx-ecr.local in the MAIN checkout, gitignored), and AWS_REGION. The
+healthz path is /api/healthz (200) — /healthz 404s.
+
+**State**: #25, #22, #24 ALL CLOSED 2026-09-29 on the operator's word (E2/E4 on the
+recorded evidence; the E4-era image superseded by 1.12.0/0.8.61); epic #1 reads NEXT:
+E6 #26. The /poke/kill obligation for the old image versions is DISCHARGED with live
+evidence — `Sandbox.list` returns 0 live sandboxes and production sandboxes remain
+RESTRICTED until E6, so no conversation could ever serve a stale image (note on PR
+#294). **Next: E6 (#26) egress** — the last gate before DISABLE_SANDBOX_TOOLS comes
+off and the sandbox subsystem goes visibly live.
+
+## E1 EXECUTED END-TO-END — STS credential model live + battery ALL-GREEN; three live lessons (role-chaining cap, identity-side KMS, session-side KMS-unconditional) — PR #279 merged 4eecf70, #21 closed (added 2026-09-21, later)
+
+**E1 (#21) ran the full matt-pocock flow** (plan → tickets in .scratch/e1-sts/issues/
+→ implement → two-axis review → PR), worktree /home/dust/dust-e1, branch
+ws-4/e1-sandbox-sts off origin/main. Delivered, ADDITIVE-ONLY (zero changes under
+gcs/, file_system/, lifecycle, providers — verified by diff): front/lib/api/sandbox/s3/
+token.ts (session-policy builder in the E0-live-tested shape with the 2048 loud-fail +
+no-slash-prefixes guards, AssumeRole minter w/ 12h default on the ambient chain,
+mount-target-aware RoleSessionName builder, lazy ARN discovery: env override +
+cached GetCallerIdentity), @aws-sdk/client-sts pinned exactly 3.1103.0, DB-free
+vitest.sandbox-s3.config.mjs (27 tests asserting REQUEST shape, never API behavior),
+and the env-gated battery front/scripts/e1_verify_session_scoping.ts. TF: aws_iam_role
+.sandbox_storage_mount (prossima-prod-sandbox-storage-mount-role, max 12h, trust =
+d2_front_task + the admin role as battery principal via locals.sandbox_battery_
+admin_role_arn) + private-uploads-only identity policy + scoped assume grant.
+
+**Live-apply executed WITH the operator (both Gos given in-session):** targeted
+saved plans verified then applied — 3/0/0 (role set) then 0/1/0 (KMS addition).
+**The battery needed THREE live iterations to go 11/11 GREEN — each failure was a
+lesson no mock could teach** (the DoD's "negative battery, not a positive one"
+justified in full): (1) ROLE-CHAINING CAP — the battery's ambient creds are an
+assumed-role session, so its AssumeRole is chained and AWS caps DurationSeconds
+at 3600 regardless of max_session_duration (43200 → ValidationError); battery
+passes 3600, production (ECS task role, unchained) keeps 43200 (commit eaf0534).
+(2) IDENTITY-SIDE KMS — the C6 buckets are SSE-KMS with the foundation CMK, so
+EVERY PutObject needs kms:GenerateDataKey (reads kms:Decrypt); the role's identity
+policy had s3 only → all writes AccessDenied (in-prefix AND floor) while List
+passed; fixed by adding front_task_s3's exact FoundationKmsForSseS3 statement
+(commit 023af6c). (3) SESSION-SIDE KMS, UNCONDITIONAL — with a session policy
+present the embedded KMS call must be allowed in BOTH intersection layers; AND a
+kms:s3:arn condition NEVER matches (StringEquals bucket / StringLike bucket+object
+forms BOTH probed live via a scratch ladder — all denied; no-condition
+Resource-scoped works): containment = named key ∩ identity grant ∩ s3-prefix
+bounds (commits 7909193 + 636a964). E0 never hit 2/3 — its throwaway bucket was
+SSE-S256.
+
+**Final battery (2026-09-21, deploy admin principal, real private-uploads,
+e1-verify/ throwaway prefixes, zero residue verified):** in-prefix Put/Get/List OK ·
+out-of-prefix write DENIED · out-of-scope ListObjectsV2 DENIED (the s3:prefix
+condition bites) · out-of-bucket HeadBucket DENIED · identity floor alone reaches
+the WHOLE bucket but no other bucket — intersection proven both ways. Evidence on
+#21 (comment 5765629702). **#21 closed on that evidence and PR #279 merged by
+the operator after review (4eecf70).**
+
+**Round-2 review note:** a CONCURRENT session ran a fresh two-axis re-review and
+landed 68eba12 on the PR mid-flight — it caught a REAL bug: the /g-flagged
+charset regex under .test() is STATEFUL (lastIndex advances on match; the next
+different invalid name can slip through) → two literals (flagless for validation,
+/g for replace) + a regression test. Verified foreign commits before building on
+them (the D7 precedent).
+
+**Gotchas:** a fresh worktree's TF plan FAILS "No value for required variable"
+(redis/opensearch/qdrant) until you source the operator env recipe
+(set -a; source .env.aws-prod-opensearch.local + qdrant + TF_VAR_redis_auth_token
+from .env.aws-prod-redis.local) — tf.sh assumes the deploy role itself, so run it
+env -u AWS_*. tsx compiles script files WITHOUT package.json "type" as CJS →
+top-level await fails ("cjs output format") — wrap in async main() (the battery
+always did; the scratch probe didn't). User-turn interruptions KILL background
+task wrappers but not setsid-detached processes — launch TF plans/applies
+detached and poll the output file for the EXIT marker. sed over a test file to
+swap a literal for a const rewrites the const's OWN initializer (const ROLE_ARN
+= ROLE_ARN) and the same trap hit resetMockState's body — always re-read edited
+regions after sed. npm install adds deps with ^ unless you re-pin (the repo pins
+@aws-sdk exactly). The standing qdrant-AMI plan noise stays excluded via -target.
+
+## E0 EXECUTED END-TO-END — VERDICT: FAIL (Mountpoint credential model breaks across betaPause); goofys fallback eliminated too; remount-on-wake is the Phase E redesign (added 2026-09-21)
+
+**The Phase E premise gate ran live, both tools, full evidence on #20 (FAIL
+comment 5759700699 + goofys follow-up 5760126172).** Protocol first
+(`.scratch/e0-mountpoint/PROTOCOL.md`), operator-approved, then executed:
+throwaway bucket `prossima-e0-mountpoint-test` (ap-southeast-2) + IAM user +
+15-min GetSessionToken sessions; throwaway images (sandbox-bedrock.Dockerfile
+copies — gcsfuse→mount-s3 1.24.0 .deb sha-pinned / goofys v0.24.0 binary);
+**operator pivoted the registry leg from GCP AR to ECR** — `dust/e0-mountpoint`
+repo + e2b SDK `fromAWSRegistry` (accessKeyId/secret/region shape, no session
+token) — E4's production path proven incidentally (template builds ~43s from
+ECR); scratch driver `front/scripts/e0_sandbox_driver.ts` (untracked, deleted
+after — build-template/create/kill/exec-file/exec-cmd/stage-creds-via-stdin/
+delete-template; template id overridable via E0_TEMPLATE_ID).
+
+**THE RESULT (both tools, symmetric):** FUSE mount entry + mount daemon
+process SURVIVE betaPause wake (three snapshot cycles each, same PID).
+Short pause with valid creds: full PASS (read/write through the same mount
+immediately). **But when the 15-min session expires DURING the pause
+(23-min pause), the daemon's cached credentials are dead forever: real S3
+requests fail (Mountpoint: EIO + Forbidden(400) in ~470ms; goofys: EINVAL on
+new requests) and the E2 `refreshCredential` contract — atomic credential
+file swap, NO remount — DOES NOT RECOVER in either tool.** Mountpoint 1.24.0
+never re-invokes `credential_process` post-restore (likely snapshot clock-rewind
+defeats the CRT expiry math — credproc emitted `Expiration`, so the documented
+no-expiry trap doesn't apply; nearest upstream: awslabs/mountpoint-s3#736);
+goofys v0.24.0 has static in-memory creds and no `--cred-file` at all (reads
+`$HOME/.aws/credentials` at startup only). **Remount recovers BOTH in ~1s
+with the same on-disk creds file.** goofys additionally serves STALE PAGE
+CACHE silently post-expiry (cached reads exit 0 while ls/write fail) — worse
+observability than Mountpoint's honest EIO; plus it's unmaintained since 2019.
+**RECOMMENDATION (pending operator sign-off + epic/E-ticket annotations):
+remount-on-wake on Mountpoint — E2's wake path becomes unmount+remount with
+freshly staged creds; E5's litestream-to-native-S3 becomes MANDATORY (nothing
+may hold fds across the remount); file an upstream repro with awslabs.**
+E1's host-side STS minting is unaffected.
+
+**Live intel for E1 (#21):** the STS service IGNORES the `Policy` parameter
+on GetSessionToken — accepted (HTTP 200) but the session comes back
+UNSCOPED (out-of-prefix writes succeed; only the identity policy bounded it;
+out-of-bucket 403s came from the identity policy alone). Session policies
+must ride assume-role. This host's awscli v2.31.35 also rejects `--policy`
+("Unknown options") — the working path was a HAND-SIGNED SigV4 STS call via
+the vendored botocore (`e0-mint-session.py` pattern in .scratch/e0-mountpoint/
+scripts/).
+
+**Cleanup verified:** both sandboxes killed; both E2B templates deleted
+(SDK `ApiClient.api.DELETE("/templates/{templateID}")` — not surfaced as a
+convenience method); ECR images purged by digest + repo deleted (RepositoryNotEmpty
+after tag deletion = UNTAGGED digests from the rebuild — describe + batch-delete
+by digest first); IAM key/policy/user deleted; bucket emptied + deleted; local
+creds shredded; scratch driver removed. docker-ce 29.8.0 stays installed
+(approved; also useful for E4).
+
+**Gotchas:** WSL2 no-systemd — `sudo service docker start` FAILS (ulimit
+error); run `sudo setsid dockerd > /tmp/dockerd.log 2>&1 < /dev/null &` and
+EXPECT the daemon to die across long sessions (it silently killed a later
+build+push — the background task still reported exit 0 because the trailing
+`tail` masked it: check the BUILD/PUSH exit lines, not the task status).
+E2B `commands.run` supports `stdin:true` + `commands.sendStdin(pid,…)` +
+`closeStdin(pid)` (NOT handle.sendStdin) — the clean secret-staging channel
+(creds never touch argv/logs). E2B paused sandboxes have NO TTL (docs:
+kept indefinitely, storage-billed) — long-pause rounds are safe. goofys
+prefix syntax: `goofys bucket:prefix mnt`. Close-keyword check before
+`gh issue comment --body-file` is one grep. `aws s3 rb --force` works even
+where this host's `s3api list-objects-v2 --query` hits the "badly formed
+help string" parser bug.
+
+## E0 LOAD-TEST ROUND + OPTION 1 COMMITTED — remount-on-wake hardening verified under open fds; Phase E formally unblocked to E1 (added 2026-09-21, later)
+
+**The operator approved Mountpoint + remount-on-wake conditional on testing
+the untested scenario: processes holding files open across the wake/remount.**
+All throwaway resources were recreated from the saved .scratch scripts
+(docker images survived in local cache — no rebuild; E2B rebuilt the template
+in 11s off the same digest), a python fd-holder (one persistent read fd + one
+write fd through the mount, exercised every 5s, logging to LOCAL disk) ran
+through the whole matrix; evidence `.scratch/e0-mountpoint/evidence/85-116`,
+comment 5760805386 on #20.
+
+**Results (all now E2 design inputs, annotated on #21/#22/#23):** plain
+`umount` with fds on the VISIBLE mount → EBUSY (exit 32); `umount -l` detaches,
+old daemon STAYS ALIVE serving held fds; remount at the same path → dual
+daemons coexist, new opens green, holder unaffected. **Wake-flow recipe: plain
+umount → fallback `-l` → mount-s3 → VERIFY (mountinfo + probe read) → retry
+once** (one daemon death during the holder-cascade couldn't be attributed from
+logs — no shutdown lines, no OOM; the verify+retry closes that class; daemons
+PROVEN to survive both normal and ABNORMAL E2B session deaths, so no
+setsid/supervision needed). **Harshest finding: held WRITE fds buffer silently
+in the daemon and the buffered data is LOST at close** (flush fails
+ExpiredToken; head-object 404 forever) — held read fds EIO post-expiry;
+holder death reaps the old daemon naturally (kernel destroys the detached
+mount when the last fd closes). **E5 litestream-to-native-S3 is therefore
+MANDATORY, not optional.** Final stability: fresh mount + valid creds through
+another full pause/wake → same daemon, read/write green.
+
+**Committed: epic #1 Phase E section now reads "NEXT: E1 #21" with the E0
+answer + redesign recorded; #21 (assume-role for session scoping —
+GetSessionToken ignores Policy, live-verified), #22 (amended wake contract),
+#23 (broker simplification: mount-time credential file, no per-request
+server) annotated. Cleanup round 2 verified: sandbox killed, template
+deleted, ECR purged by digest + repo gone, IAM key/policy/user deleted,
+bucket deleted, creds shredded, driver removed again.**
+
+**Round-2 gotchas:** `pkill -f` with a pattern contained in your own command
+string TERMs the probe shell itself (E2B reports "signal: terminated") — use
+the `pkill -f "name[.]ext"` bracket trick; E2B ps START times SHIFT by the
+pause duration after restore (clock jump — pid 1 "started" mid-experiment;
+don't misread as a reboot); Mountpoint writes through open fds are
+buffer-until-close (uploads on flush) even with VALID creds — a long-held
+append fd is invisible in S3 until closed; ECR tag deletion leaves UNTAGGED
+digests blocking repo deletion — `list-images --filter tagStatus=UNTAGGED`
+then batch-delete by digest.
+
+**NEXT: E1 (#21) under the amended design — host-side STS minting already
+de-risked (assume-role + inline session policy, one session per mount);
+parallel operator tails unchanged (#191, Stripe #278, uday browser test,
+cost tickets #266-#277).**
+
+## AWS COST AUDIT + HALVING PROGRAM SPECCED — true run-rate $1,812/mo gross, credits mask 100%; spec #265 + tickets #266-#277 (added 2026-09-20)
+
+**The user asked to halve AWS costs.** Flow: ask-matt → Explore-agent Terraform
+inventory + LIVE Cost Explorer audit → to-spec (#265) → to-tickets
+(#266-#277). **THE HEADLINE FINDING: promotional credits are offsetting
+100% of September usage ($1,087.18 usage vs −$1,087.18 Credit Sep 1-18),
+so invoices read ~$0 while the org's GROSS run-rate is ~$1,812/mo**
+(prod account $1,456 + member account $356). CE queries MUST filter
+`RECORD_TYPE=Usage` or credits silently zero every line — the first
+30-day by-SERVICE query was net-of-credit and misleading.
+
+**The ten levers (→ ≤$900/mo):** member-account strays ~$356/mo
+(t3.large USE1 + t3.medium APS3 + t3.small APS2 + EIPs/KMS — NOT in
+TF, pure CLI wipe) · ECR ENHANCED scanning ~$79/mo (registry scan type
+→ BASIC) · DUPLICATE org cloudtrail `prossima-workspace-trail` ~$52/mo
+(out-of-band paid second copy of management events; keep the TF trail)
+· interface endpoints $168/mo (6 endpoints EACH BILLED ×3 AZs — prune
+to ecr pair) · 3 NAT gateways $127/mo → 1 · RDS both Multi-AZ
+~$120/mo → single-AZ (NOTE: an unattributed db.m7g.large ran on the
+app DB Sep 1-12, $168/mo rate, then was reverted — metric-check before
+downgrading redundancy) · ElastiCache $104/mo (main 2→1 node; cache
+group single micro or eliminate) · Temporal visibility → Postgres,
+drop the 2-node temporal-vis OpenSearch ~$80/mo · Fargate $376/mo
+(core/oauth 2×→1× reverting #132; tika 4GB→2GB gated on OCR load test)
+· Config ALL_SUPPORTED recorder ~$26+/mo churn (scoped $9.2/day peak
+in late Aug). Bedrock is ~$5/mo (not a lever yet). Qdrant untouched.
+
+**Gotchas:** prossima-deploy AssumeRole still DENIED —
+ProssimaWorkspacesAdminRole works AND carries ce:* (Cost Explorer
+queries fine from it). CE End dates are EXCLUSIVE (Start=End errors).
+372303522230 is still the org MASTER (org has exactly one member,
+266735844563 "Ashish Pratap Singh"); master-account CE unfiltered =
+org-wide. Negative "AWS Data Transfer" day-lines = credit netting —
+RECORD_TYPE split is the diagnostic. Interface endpoints bill per-AZ
+(6 × 3 AZ ≈ $168/mo — the per-endpoint mental price of ~$10/mo is
+per-AZ). Measurement artifacts + ticket bodies: `.scratch/aws-cost/`.
+
+## APP HOSTNAME RENAME app → uday.prossimatech.com — PR #264 merged + additive leg LIVE; operator hPanel leg + cutover apply remain (added 2026-09-20)
+
+**The user asked to make the app live at uday.prossimatech.com instead of
+app.prossimatech.com.** Topology ground truth first (live-proven, not
+docs): the SPA is **Hostinger static hosting** (`server: hcdn`,
+`platform: hostinger`; the F6 Cloudflare Worker in front-spa/ is NOT live
+— wrangler-app.toml is a future target); the API is the ALB at
+api.prossimatech.com; the whole domain is on Hostinger NS
+(ns1/ns2.dns-parking.com); `uday` did not exist (NXDOMAIN). The three
+auth couplings all resolve favorably: the WorkOS AuthKit redirect_uri is
+API-ORIGIN (`https://api.prossimatech.com/api/workos/callback`, verified
+live via the login 307 — **zero WorkOS dashboard changes needed for a SPA
+hostname move**); the session cookie is `Domain=.prossimatech.com`
+(`WORKOS_SESSION_COOKIE_DOMAIN` from `local.app_domain`) so ANY
+*.prossimatech.com works; `DUST_AUTH_REDIRECT_BASE_URL` is optional and
+unpopulated. The SPA bundle DOES bake `getAppUrl()`/
+`getStaticWebsiteUrl()` (NEXT_PUBLIC_DUST_APP_URL via
+.github/configs/us-central1/.env.prossima) → a rebuild is part of the
+cutover.
+
+**PR #264 (merge d2b38dc, branch ws-4/uday-hostname, worktree
+/home/dust/dust-uday):** new `local.app_hostname` in ecs_app.tf (parent-
+zone name — the #112 rule: app.* names never answer, parent-zone names
+like api/connectors/assets do) → `public_urls.app` flips 5 env consumers
+(NEXT_PUBLIC_DUST_APP_URL, NEXT_PUBLIC_DUST_STATIC_WEBSITE_URL,
+DUST_CLIENT_FACING_URL, VIZ_PUBLIC_URL on front; DUST_APP_URL on
+connectors — bot reply links); CORS adds
+`https://uday.prossimatech.com` (app + www.app stay during transition);
+.env.prossima bakes uday; wrangler-app.toml + urls.test.ts fixture +
+README "Public topology (current)" follow. Gates: new DB-free
+vitest.cors.config.mjs 3/3, urls 9/9, biome, tsgo 0, tf fmt; all PR
+checks green (full 9-image matrix — .github/configs is a shared
+build-arg input).
+
+**Additive leg DEPLOYED (the live state):** build-aws success on d2b38dc
+→ `deploy_gate.sh deploy front-api front-workers` (gate 3/3, roll,
+stable, front-migrate exit 0) → running digests == ECR latest
+(b42adf5d…/e89b882f…) → **CORS proven live: OPTIONS with
+Origin:https://uday.prossimatech.com → 200 +
+access-control-allow-origin echoed; evil origin → 403.** Task-def envs
+are still the OLD ones (links/emails point at app — deliberately: the tf
+flip happens only after uday answers).
+
+**READY for the operator:** tarball
+`.scratch/spa-app-prod-d2b38dc-uday-hostname.tar.gz` (94 MB, `app/`
+prefix, .htaccess + _headers + privacy/terms with uday links inside;
+built from merged main with .env.prossima + the Virtuoso key from the
+root .env; bundle verified: getAppUrl()=>"https://uday.prossimatech.com",
+DEFAULT_URL api unchanged, zero app.prossimatech refs). hPanel steps:
+Websites/subdomains → create `uday` under prossimatech.com (Hostinger
+provisions DNS + docroot + SSL) → upload + extract the tarball into the
+new docroot (contents of app/ at the docroot root, same layout as the
+live app site) → verify https://uday.prossimatech.com (loads, login,
+chat).
+
+**Then the cutover leg (agent):** targeted tf apply (front-api/
+front-workers/front-migrate defs + 2 services + connectors def — the
+public_urls env flip) → gate → roll front pair + connectors → verify
+emails/invites/login-landing/bot links point at uday. Retirement (later,
+operator call): remove the old app website, then drop app/www.app from
+CORS and re-issue the ALB cert without the app SANs (kills the #112
+renewal debt — note the cert's api SAN means #112 currently endangers
+the API hostname's renewal too).
+
+**CUTOVER EXECUTED + uday LIVE (2026-09-20, later):** The Hostinger plan
+turned out to be SINGLE-WEBSITE — the operator's correct move (their
+idea) was swapping the website's domain app.prossimatech.com →
+prossimatech.com (USE THE CHANGE-DOMAIN FLOW — delete+recreate wipes
+public_html), making uday a SUBDOMAIN (subdomains don't count against
+the plan's website limit). SURPRISE: hPanel subdomains on this plan
+serve from the SITE ROOT (public_html) — NOT public_html/<sub> — and the
+docroot is NOT editable (Fix A invisible), so both hostnames served the
+ancient apex-baked build while the operator's uploads sat unused in
+public_html/uday. DIAGNOSED REMOTELY by fingerprinting served bundle
+hashes (DWa0AAys=old vs DZel9TB6=new). RESOLVED with a FLAT tarball
+(tar -C dist/app . — no app/ wrapper, extraction IS the deploy; the
+flatten step was the recurring failure point) extracted into public_html
++ a HOST-AWARE root .htaccess (RewriteCond HTTP_HOST !^uday → R=301
+canonicalize apex/www to uday, then the standard SPA rules) — artifacts
+in .scratch/uday-hostname/ + .scratch/UPLOAD-ME-uday-FLAT.tar.gz.
+FINAL LIVE STATE (all probe-verified): uday serves the d2b38dc build
+(getAppUrl→uday, old build 404, SPA routing + assets-404 rules + legal
+pages with uday links), apex+www 301→uday (deep paths preserved), CORS
+uday 200/evil-403, and post-cutover ALL FOUR families
+(front-api:24/front-workers:23/connectors:12/connectors-workers:9) run
+the uday env (NEXT_PUBLIC_DUST_APP_URL/DUST_APP_URL ==
+https://uday.prossimatech.com, describe-task-definition-verified),
+gate 3/3 + post-deploy 2/2, healthz ok.
+
+**THE CUTOVER'S LIVE CATCH — #278 (Stripe secret gap from PR #263):**
+the first gate run FATAL'd: front-migrate:11 failed secret resolution
+("retrieved secret did not contain json key STRIPE_SECRET_KEY") — the
+prepaid-packs merge added STRIPE_SECRET_KEY + STRIPE_SECRET_WEBHOOK_KEY
+to the front task-def secrets (ecs_app.tf:1998f) but populate lists
+them OPTIONAL_FRONT and no Stripe account exists; ANY front def
+re-registration boot-blocks until the keys exist. MITIGATED live with
+documented stand-ins (NOVU precedent): secret now 36 keys (version
+9208268f) + the stand-ins recorded in .env.aws-prod-d2.local so future
+populates preserve them; ticket #278 carries the contract-check gap +
+the replace-before-billing obligation.
+
+**Gotchas:** prossima-deploy AssumeRole went DENIED mid-session (member
+user lost the trust) — **tf.sh line 23 ALREADY uses
+ProssimaWorkspacesAdminRole** (switched on main) and that role drives
+ECS/ECR/SecretsManager/terraform state fine; use it for everything.
+npm ci in the fresh worktree died silently twice under WSL2 load —
+relaunch DETACHED (`(npm ci … &)`) so user-turn interruptions don't
+kill it. SPA build OOMs without
+`NODE_OPTIONS=--max-old-space-size=6144` (the workflow sets it). The
+root `.env` (Virtuoso key) is UNTRACKED — fresh worktrees don't have it;
+source it from /home/dust/dust/.env explicitly. privacy.html/terms.html
+only exist on the (now-merged) prepaid branch, NOT main — the uday
+copies were fetched from the LIVE site and link-rewritten instead.
+Hostinger File Manager: renames to .htaccess 409-conflict while the old
+hidden file exists (delete first); subdomain folders in public_html are
+DEAD WEIGHT when the vhost serves the site root; always fingerprint the
+served bundle (asset hash in index.html) instead of trusting folder
+state. www.uday.prossimatech.com does NOT exist (needs its own row) —
+only bare uday is in CORS; the apex .htaccess canonicalization handles
+bare-domain www typing. front/public/*.html on main still references
+app.prossimatech.com (only mattered for the prepaid branch's copies).
+`git checkout --detach origin/main` works in a worktree whose main
+branch is checked out elsewhere.
+
+**Remaining (operator):** browser login + chat test on uday; real Stripe
+keys before enabling prepaid billing (#278); the old app hostname is
+dead since the domain swap (optionally revive via an `app` subdomain +
+the same flat tarball); CORS app/www.app entries + ALB cert app SANs
+cleanup rides that retirement.
+
+## BROKEN-SCREENSHOT ROOT-CAUSED + files.create BINARY GUARD + web-session MOBILE-AS-PARAM — PRs #260/#261/#262 all merged & deployed (added 2026-09-19, final)
+
+**The user's agent "showed a screenshot link" that rendered a broken image.**
+Root cause CONFIRMED byte-level in the prod private bucket: the agent had
+written IREPS's login-page HTML (45 KB) into `files__create` with
+`content_type="image/png"` — the tool utf8-encodes content unconditionally,
+NOTHING validated bytes-vs-MIME, and the view route streams the claimed
+Content-Type → browser gets text labeled PNG → broken-image icon. The
+correct path (any tool returning an image block) auto-uploads and renders
+inline — agents must never "save" screenshots themselves.
+
+**Shipped, all three merged + deployed live:**
+(1) **PR #261 files.create binary guard** — rejects non-text content types
+up front (`isReadableAsText` allowlist) with an error naming the sanctioned
+paths (return images in tool output / `files__upload_from_url`); tool
+description names the allowlist. Deployed: gate 3/3 → roll front pair →
+digests == ECR latest → post-deploy 2/2 → healthz 200.
+(2) **PR #260 `/login/start` solve mode** — `solve:"human"` parks the
+captcha for the user to type (opts out of the #ver auto-solver); default
+`auto` unchanged; start spends NO OTP budget in human mode.
+(3) **PR #262 mobile-as-parameter (operator product direction: the sidecar
+is MULTI-CLIENT; a phone number is USER data the agent asks for, never a
+deployment secret)** — `/login/start` REQUIRES `mobile` (8-15 digits,
+trimmed, 400 otherwise); relay threads it to `startLogin` AND REPLAYS it to
+`submitOtp` (only cookies survive hydration; IREPS's doGuestSubmit
+re-validates #mobileNo FIRST); `createIrepsAdapter()` is config-free and
+the relay is ALWAYS constructed; front `web_session_login_start` gains
+required `mobile` + optional `solve` with ask-the-user descriptions;
+`IREPS_LOGIN_MOBILE` deleted from task-def secrets + populate script
+(contract green) and the live secret cleaned (put-secret-value, Browserless
+key preserved). Deployed: TF targeted apply (1 replace + 1 service update,
+all else no-op) → roll web-session (HEALTHY on new digest) → gated front
+pair → **live proof: no-mobile POST → 400 with the guidance; /login/status
+answers (zero-config relay)**.
+
+**BLOCKED on the operator (the IREPS tender flow cannot run): Browserless
+free-plan units EXHAUSTED again** — sidecar /status shows 401 "units usage
+limit … free plan" (the account/REST endpoints 401 too). Fix path (the
+Sep-16 rotation runbook): upgrade/top-up or new key → stage into
+`prossima-prod-secret-web-session` `BROWSERLESS_API_KEY` (one source value;
+masked-length check before writing) → roll web-session → resume login
+(ask-user-for-mobile → solve:human captcha → OTP) → tenders.
+
+**Gotchas:** `npm ci` in a fresh worktree is SLOW and can die silently
+under WSL2 load — install at the WORKTREE ROOT (workspaces monorepo; front/
+-local install lands bins nowhere useful), `--ignore-scripts` then `npm run
+build -w sdks/js` + `-w sparkle` (their dist/ are needed by tests) — the
+whole recipe is ~10 min vs hours of yak-shave; symlinking another
+worktree's node_modules BREAKS on npm hoisting (Invalid package config) —
+don't. The local postgres 18 cluster keeps crashing back to port 5432;
+test DBs want 5433 (`pg_ctlcluster 18 main restart -- -o "-p 5433"`,
+`test:test` password, `admin/db.ts` needs NODE_ENV=development). The
+web-session secret's `IREPS_LOGIN_MOBILE` had been flipped to 8887498534
+mid-session (operator gave 11 digits; IREPS takes 10) — now moot, the
+number comes from the conversation. front-api's `healthStatus UNKNOWN` is
+its normal state (no container healthCheck; healthz+TG are the signals).
+SSM diag-bastion probe scripts: /tmp/bastion.py (launch/cmd pattern from
+.scratch/ireps-proto) — terminate after use.
+
+## ADD-TOOLS PICKER FIXED FOR COMPANY-WIDE TOOLS — PR #250 rolled live; "nothing comes up" root-caused to the global-space exclusion (added 2026-09-17, final)
+
+**The user's follow-up: in the restricted space, searching Add Tools found
+nothing.** Root cause: every tool in their workspace was company-wide —
+auto tools live in the global space automatically, and anything activated
+"for the whole company" lands there — and the space-scoped available
+listing excluded ALL global-space tools by design. A fresh space whose
+catalog is company-wide had an empty picker (red repro: literally `[]`).
+Company-wide tools still FUNCTIONED in every space (agent listing always
+includes global views — mcp_server_view_resource "we include the global
+space"), so this was visibility, not capability.
+
+**Fix (PR #250, merged + rolled):** company-wide manual-internal + remote
+tools are now addable to a space (attaching gives the space its own
+visible copy — the per-space management model of the #244 matrix); the
+exclusion now applies ONLY to ambient auto internal tools (auto /
+auto_hidden_builder), which exist everywhere and would flood the picker.
+Red-first in the route's test; ambient guard (web_search_&_browse stays
+hidden) locked; 16/16 across the affected suites. One CI round: CI tsgo
+is STRICTER than the lefthook front-typecheck — nullable DB columns
+(internalMCPServerId: string | null) pass locally, fail in CI; null-guard
+before the availability lookup.
+
+**Deploy #2 of the day:** gate 3/3 → roll front pair → stable →
+post-deploy; front-api digest 69b6f3fe… / front-workers d54c7997… ==
+ECR latest; healthz 200; 0 alarms. NOTE: this roll reused def revisions
+:23/:22 and still pulled the NEW digests — `:latest` resolves at LAUNCH,
+not registration. **#249's mechanism was corrected on the ticket**: the
+outage was lifecycle-pruned BLOBS under the live latest tag (manifest/
+tag alive, blob HEAD 403); the Sep-16 push repaired the tag, but the
+service stayed wedged in pull backoff until a forced relaunch. The
+"registration pinning" framing was wrong — the levers (forced relaunch,
+pre-emptive tag-integrity tripwire) stand.
+
+**Gotchas:** the space Add Tools picker (SpaceManagedActionsViewsModal)
+reads ONLY the space-scoped /mcp/available — changes to what's addable
+belong in that route, not the workspace-level one (different route,
+different exclusions); the member request modal (not_activated) still
+excludes global tools deliberately (requesting a company-wide tool is
+meaningless).
+
+## SPACE TOOLS LIVE + CONNECTORS-WORKERS OUTAGE REMEDIATED — deploy executed end-to-end; BM25 main-red fixed (PR #248); task-def pin vs ECR-pruning incident → #249 (added 2026-09-17, later)
+
+**Everything left was finished: main red→green, the operator deploy run,
+and a 13-hour outage the alarm sweep caught.**
+
+**Main's front suite had been RED since the #238 merge (Sep 16)** — the
+BM25 rank case "show the open tickets in freshservice": adding the five
+web_session tools to the all-servers corpus shifted IDF weights;
+update_ticket's SHORT doc (status enum contains "Open") won on BM25
+length normalization over list_tickets's long description. Fix (PR
+#248, merged): list_tickets's description now names the statuses it
+covers — semantically true, ranking restored, tripwire kept strict,
+794/794 green. The other failure (conversation_resource
+hydrates nextWakeupAt) is a LOCAL-ONLY 5s-timeout artifact (5.4s on
+this loaded host; CI green on dedicated runners — the documented
+contention class; do not chase it locally).
+
+**Deploy (the operator part, executed):** merged #248 first so one roll
+carries everything → build-aws on the merge push → `deploy_gate.sh
+deploy front-api front-workers` → gate 3/3 (front-migrate booting on
+:10 = secret-resolution proof) → roll → stable → post-deploy COMPLETE.
+front-api :23 (digest 9a117de3… == ECR latest, healthz 200),
+front-workers :22 HEALTHY (9d67ad67… == latest). **#242 CLOSED on this
+evidence.**
+
+**THE INCIDENT (found by the post-deploy alarm sweep, NOT related to
+the roll): connectors-workers had been 0/1 since 03:31Z** —
+CannotPullContainerError 403 on `connectors:latest@sha256:ad79fa…`.
+Mechanism: **ECS pins the digest at task-def REGISTRATION while the def
+body still shows :latest (the pin is INVISIBLE in describe-task-
+definition)**; the def was registered Sep 4; the ECR lifecycle rule
+(keep 30 most recent) pruned that digest; the service ran on its
+long-lived task until a replacement was needed, then EVERY launch
+403'd. Fleet audit (running-task imageDigest vs ECR existence — match
+containers BY NAME, [0] ordering is unstable): core/oauth/connectors/
+tika pins still exist; **litellm's pin was ALSO pruned** (armed bomb).
+Remediated live: re-registered connectors-workers (:8) and litellm
+(:5) — registration re-resolves :latest to the live digest —
+update-service; both 1/1 RUNNING/HEALTHY on current ECR latest; alarm
+self-cleared after recovery datapoints. **Systemic ticket #249** (F2
+#28 adjacent): policy decision re-register-on-rotation vs deliberate
+pinning vs longer lifecycle window + a pre-emptive "pin pruned"
+tripwire (the no-running-task alarm fires only AFTER death).
+
+**Gotchas:** ECR repos are IMMUTABLE_WITH_EXCLUSION (latest mutable);
+task-def re-registration is the ONLY way to move an invisible stale
+pin — deploy_gate `roll` (force-new-deployment) reuses the same dead
+pin and cannot fix this class. The out-of-band :8/:5 revisions are
+TF-drift-benign (next apply re-registers). GH auto-close from a PR
+body caught only 1 of 4 "Closes #N" — close the rest explicitly.
+`gh pr edit` still broken → labels via `gh api .../issues/N/labels`.
+
+## SPACE TOOL PERMISSION MATRIX LIVE IN REPO — admin/builder/member tiers + restricted-space 404 fixed; spec #242, tickets #243-#246, PR #247 merged (added 2026-09-17)
+
+**The user's "restricted spaces don't show my tools" was a real gate bug,
+then grew into the requested permission matrix.** The matt-pocock flow ran
+end-to-end: spec #242 → tickets #243-#246 (tracer bullets, blocking edges
+#243→#244→#246, #245 independent) → implement red-first (5 commits,
+5bb5539..8a5f155) → two-axis review (both agents) → findings closed →
+PR #247 merged 12:52Z → tickets closed on evidence.
+
+**Root cause of the 404 (the reported bug):** restricted regular spaces
+grant workspace admins ONLY the `admin` permission (read goes to group
+members by design — space_resource.ts requestedPermissions); the two
+space-scoped tool listing routes (`mcp_views/not_activated`,
+`mcp/available`) demanded strict read → non-member admins got 404 → the
+UI hooks swallow errors → EMPTY tools page. The sibling attached-tools
+route used read-OR-administrate and worked — which is why it looked
+arbitrary. Fix: both routes to `requireCanReadOrAdministrate`.
+
+**The matrix (all enforced at the API, UI aligned after):** admin
+attach+detach; builder/manager attach (ensureIsBuilder); member
+view-only; attach-to-GLOBAL-space admin-only in-handler (space route) AND
+includeGlobal admin-only (activation route). TWO hidden deep gates found
+red-first: `MCPServerViewResource.makeNew` asserted isAdmin (builder
+attaches 500'd) and both creation resources' system-space-administrate
+asserts (builder activations 500'd — the activation route had NO route
+gate at all, an unguarded write). Resource create-floors moved to
+isBuilder; update/delete paths kept admin. Restricted-space isolation
+regression-locked: non-member builder/user = 404 on every surface.
+
+**Audit (the review's real catch):** AUDIT1 bites when you broaden WHO
+mutates — added `space.tool_added`/`space.tool_removed`/
+`workspace.tool_activated` (schemas + AuditAction + void emits;
+registered WorkOS v1 3/3 OK; schema_versions.json committed in-PR per
+AUDIT10). Registration needed WORKOS_API_KEY+CLIENT_ID from
+prossima-prod-secret-front (deploy role ProssimaWorkspacesAdminRole —
+NOT prossima-deploy, which the member user cannot assume).
+
+**Pre-existing main failures root-caused (NOT this PR, both reproduce on
+origin/main):** front shard 1/3 BM25 case "show the open tickets in
+freshservice" → list_tickets rank 2 (update_ticket outranks — metadata
+ranking drift, needs its own ticket) and conversation_resource
+"hydrates nextWakeupAt" (local). Danger's `documentation-ack` label rule
+for front-api/routes/** changes — add the label, Danger re-runs on the
+label event itself.
+
+**Gotchas:** `gh pr edit` still broken (Projects classic GraphQL) —
+labels via `gh api .../issues/N/labels -X POST`; GitHub auto-close from
+the PR body only caught #243 of four "Closes #N" tickets — close the
+rest explicitly; the route POST /mcp_views returns 200 (not 201) on
+current main while POST /mcp returns 201 — assert what IS, not what
+older reads showed; postgres on this host restarted onto port 5432 after
+a crash (config default) — restart with `pg_ctlcluster 18 main start --
+-o "-p 5433"` to match the test DBs; `SpaceFactory.defaults(auth)`
+asserts admin — route tests with role:"builder"/"user" must use
+createPrivateApiMockRequest directly (it sets defaults with internal
+admin auth).
+
+**Next:** operator rolls front-api/front-workers from the merge-push
+images (build-aws already ran for the merge), then closes spec #242 on
+live evidence; the freshservice BM25 rank drift needs a ticket.
+
+## CI COST HALVED — build-aws paths-filtered matrix + GHA layer cache; spec #229, tickets #230-#233, PR #234 merged (added 2026-09-16)
+
+**Measured first, then cut.** Job-sum billing analysis over Sep 9-16
+(Actions API, per-job minutes): ~501 billed min/day, **60% = the ECR
+build workflow** — full 9-image matrix on EVERY main push, no paths
+filter, no cache (Depot trial dead), 13 runs on Sep 15 alone. Diffing
+all 29 triggering pushes: **12 changed NO image inputs** (AGENTS.md/
+infra/README/.authors), 5 web-session-only, 9 front-pair-only. The
+matt-pocock flow ran end-to-end: spec #229 → tickets #230-#233 →
+implement (red-first harness) → two-axis review (PASS/PASS, findings
+closed in 2a9754e) → PR #234 → cheap-gates merge 7021fd6.
+
+**What shipped:** (1) `infra/aws/scripts/resolve_build_components.sh`
+— changed-files → component matrix, mapping derived from each
+Dockerfile's COPY surface (core → core+oauth BOTH copy /core; front
+pair ← front/front-spa/front-api/sparkle/sdks-js/scripts-db/root
+lockfile; `.github/workflows/build-aws.yml` + `.github/configs/*` →
+all nine). Harness `test_resolve_build_components.sh` (45 cases,
+red-first) **introspects the Dockerfiles**: every repo-context COPY
+input must map to ⊇ that image's components — the stale-image
+tripwire (mutation-tested: removing the sparkle pattern fails it).
+CI-wired via `test-build-component-resolver.yml` (~30s, path-gated
+to resolver/harness/Dockerfiles). (2) build-aws `resolve-components`
+diffs before..after (fetch-depth 50) and builds ONLY mapped
+components; `[]` skips every build job green; degenerate diffs
+(zero-SHA before, unreachable history, resolver error) fall back to
+the FULL matrix — failure mode = cost, never a stale image; dispatch
+validated (typo fails resolve, not a silent nothing); resolution +
+provenance in job log + step summary. (3) `type=gha` layer cache on
+both build steps (mode=max, per-component scope, front-api/workers
+SHARE `build-aws-front`); the runner's default docker-driver builder
+CANNOT export gha cache — the docker path bootstraps a per-job
+docker-container builder; Depot takes the same flags natively.
+
+**Live proof on the merge push (7021fd6):** resolve logged
+"9 component(s) from 4 changed file(s) (3 not image inputs)" with
+per-component `build-aws.yml self-change` provenance → full matrix
+(correct self-rule). **The [] arm is GREEN live**: docs-only push
+b50c89a → `0 component(s) from 1 changed file(s)` → build-and-push
+SKIPPED → run success in ~15s (was ~83 billed min — the 12-of-29
+waste class is dead). **Real merges already flowing through it**:
+PR #235 (web-session-only) → resolve + ONE image, 1m23s total.
+Replay projection: ECR 2,420 → ~470 min over the baseline window
+(~80% off that workflow; ~half total CI) before cache savings stack.
+
+**Two live-caught runner bugs fixed same session (the reason the
+"make no mistakes" bar needs live legs):** (1) **GitHub FAILS a run
+at ~15s when a job's matrix evaluates to []** — it is NOT a skip;
+fixed with job-level `if: matrix != '[]'` (83be5fb, verified green
+on the next docs push). (2) **The gha cache flags were SILENTLY
+INERT**: shell run: steps receive NONE of the four cache-service
+env vars on these runners (token lives only in the runner's
+node/action context) — three full matrices exported ZERO cache with
+no error. Diagnosed with a 20s dispatched probe workflow; fixed by
+the docker-docs bridge `crazy-max/ghaction-github-runtime@v4`
+(SHA-pinned) + forwarding all four vars via driver-opt (a34003b).
+Verified end-to-end: real cache scopes seeded
+(index-build-aws-{tika,web-session,litellm,…}) and a dispatched
+tika rebuild logged `importing cache manifest from gha` +
+`exporting to GitHub Actions Cache`. One-time arc cost ≈ 220 min
+(3 extra matrices + probes); steady-state unchanged.
+
+**Deliberately NOT done (recorded on #229):** no workflow-level
+cancel-in-progress — a canceled run's components are NOT covered by
+the superseding push's diff (they're in its tree), stranding
+`latest` stale for those components; per-component queueing stays.
+Test-suite cost machinery (paths/ci:full/merged-tree) untouched.
+Known blind spot: front bakes S3-fetched custom-models.json — an S3
+change with no repo change needs a dispatch (#233 note).
+
+**Gotchas:** harness stdin must be file-redirected, NEVER piped into
+the assert-wrapper function — a pipeline member runs in a subshell,
+RC/OUT/ERR never reach the assertions (stale-value trap, cost one
+debug cycle). bash `case` pattern quoting: an unbalanced quote
+inside a pattern inverts parser state and explodes many lines later
+(write membership loops, not clever patterns). **python-heredoc edit
+scripts MUST assert per-anchor occurrence counts AND re-verify the
+file changed before commit** — one edit pass no-op'd on a decorative
+-comment mismatch while the commit message claimed the fix (caught
+by git show --stat; the follow-up commit carries the real change).
+billed-minutes ground truth = SUM OF JOB minutes via the Actions
+jobs API, not run wall-clock; `gh run list --workflow` name matching
+is exact (truncations 404); `gh api --jq` takes no `-r`. `gh issue
+edit --body` round-trips via `--json body -q` + sed. workflow_dispatch
+404s for workflows not on the DEFAULT branch. gh pr merge auto-closed
+#231/#232 at merge via commit-message keywords even though the PR
+body said live-close — keep the TWO texts consistent (the documented
+premature-close gotcha, self-inflicted variant).
+
+**Next:** #233 — ≥2 days of pushes measured with the identical
+job-sum method vs the 501/day baseline (.scratch/ci-cost/
+measure_billed_minutes.py), ECR `latest` convergence check after a
+multi-push day, then close #229 on evidence.
+
+## IREPS LOGIN FULLY WORKING LIVE — the "same error again" root-caused to SILENT success; #ver auto-solve shipped (PR #226) (added 2026-09-16)
+
+**The user re-tested after #224 and hit "the same error". Evidence chase:**
+/login/status held `captcha outcome unknown` — the NEW honest arm — meaning
+no dialog was captured, while a deliberately-WRONG captcha submitted live
+returned IREPS's exact words ("you have entered wrong verification code.")
+WITH a budget refund. So dialog capture worked; something else was silent.
+Reading IREPS's OWN login-page JS (curl the page + captchaVerification.js +
+a browserless dump of `doGuestSubmit.toString()`) explained everything:
+
+1. **sendOTP()'s success handler NEVER alerts** — on OK# it flashes the
+   hidden `#alcS` banner for 5s. Failures alert. So the user's captchas
+   were RIGHT, OTPs fired, and every success read as "unknown" → the agent
+   kept saying "captcha wrong". (The #alcE error banner also exists.)
+2. **The captcha is validated CLIENT-SIDE**: validateCaptcha() compares the
+   hidden `#ver` field to `#verification`; `random_imglink()` generates #ver
+   in-page and the img#imgCaptcha data-URI renders EXACTLY the #ver string
+   (verified live: image "bf87d" == #ver "bf87d"). The answer sits in the
+   DOM — also explains why my OCR kept failing (codes are 5-char hex; my
+   "readings" contained non-hex letters).
+3. **doGuestSubmit re-runs the client-side checks on EVERY page load** and
+   validates #mobileNo BEFORE the captcha — the hydrated OTP leg must refill
+   BOTH #mobileNo (config) and #verification (the fresh page's OWN #ver) or
+   it alerts and never submits.
+
+**PR #226 (merge f914f83, +review fixes d3d27e0):** requestOtp() shared
+click+classify (dialog verdict → #alcS/#alcE banner poll, 1.5s lead-in +
+750ms steps, banner hides at 5s → DOM fallbacks); autoSolveCaptcha() adapter
+fast path (read #ver → fill → click; null = site changed → human relay);
+relay.start() runs it inside the held session under the budget guard —
+**accepted → awaiting_otp with NO captcha prompt** (SMS fires at
+login_start; the front's existing awaiting_otp guidance + loginStartSchema
+already handle it — zero front changes); provable no-send → human fallback
+on the same page; unknown → login_failed, never a blind re-click;
+captchaStale arm never parks a regenerated image. Review caught the P1
+(#mobileNo first in doGuestSubmit) + a budget leak on thrown #ver reads.
+Tests 38→51.
+
+**LIVE PROOF (the first full end-to-end ever):** rolled (digest
+3b9c6335 == ECR latest) → bastion `POST /login/start` →
+`{"state":"awaiting_otp",...}` NO captcha — the sidecar solved the captcha,
+clicked Get OTP, saw the banner; an OTP SMS fired. The user's chat flow is
+now: "log into IREPS" → agent asks for the OTP from the SMS → logged in.
+
+**Gotchas:** the WSL2 endpoint flap hit the first wait (retry once — the
+documented class); app logs still firelens→Datadog (no read API key — the
+CW group holds only router logs); the relay is per-SITE singleton — state
+persists across agents/workspaces (my live start left it awaiting_otp —
+the next chat can submit_otp directly or login_start again = OTP send #2
+of the site's 2/hour; "Maximum OTP limit exceeded" now relays verbatim).
+jq is NOT on this host (the --output text read trick, already recorded).
+
+**Next:** operator completes one OTP login in chat → closing evidence on
+#206/#207; #209 runbook + log audit tail.
+
 ## SPA NOTIFY GATE ROOT-CAUSED + SLACK DEPLOY-APP CONFIG SHIPPED (added 2026-09-15)
 
 **The 2026-09-15 "Deploy SPA to Cloudflare Workers" failures were a TWO-layer
@@ -44,7 +1385,205 @@ installs it, sets both secrets, and dispatches the verification run. For
 GitHub handle (errors: false — non-fatal). No browser backend exists in
 this session (checked), so the app creation itself could not be automated.
 
-## MODEL HEALTH VERIFIED + DEFAULT MODEL OFF CLAUDE (PR #201) + OPS-COPILOT RE-POINTED — the "agents broken" diagnosis (added 2026-09-14)
+## WEB-SESSION "CAPTCHA ALWAYS WRONG" FIXED — IREPS answers via JS alert(); PR #224 dialog capture + classification, rolled live (added 2026-09-15, final)
+
+**The user's bug: the agent ALWAYS said "captcha is wrong" — even on the
+click that fired the OTP SMS.** Root cause, live-calibrated on a HELD
+Browserless session (.scratch/ireps-proto/calibrate3.mjs): **IREPS answers
+the Get OTP click with a JS `alert()` and NOTHING else** — captured sample
+`"you have entered wrong verification code."`; captcha src + page text stay
+byte-identical on success AND failure. Playwright silently auto-DISMISSES
+dialogs with no handler, so every DOM heuristic in submitCaptcha was blind
+and every submit fell to the hardcoded "captcha rejected (no OTP step)" arm.
+Same flow, second latent bug: the OTP leg fills #otp on a fresh hydrated
+session that NEVER navigated (about:blank → fill timeout) — unexercised
+because nothing ever got past the captcha wall.
+
+**PR #224 (merge 78ea35f, branch ws-4/ireps-dialog-capture):** driver seam
+gains `PageHandle.drainDialogs()` + a `page.on("dialog")` handler registered
+AT WRAP TIME (accept = user-OK, record, accept-failures LOGGED — a wedged
+dialog stalls the next action tracelessly); adapter classifies via
+`classifyLoginDialog(dialogs)` — order rejected → explicit-not-sent → sent
+→ throttled, each rung protecting the next ("OTP has ALREADY been sent" is
+a SEND not a throttle — the throttle refund would have eaten a real send;
+"could not be sent" must not match the sent regex) — with the SITE'S OWN
+MESSAGE relayed verbatim in `reason`; unrecognized dialogs never guessed
+into success; OTP leg now gotos guestLogin.do before filling; the relay
+REFUNDS the hourly OTP budget on provable no-send (wrong captcha, throttle,
+pre-click failure → typed miss) — misread captchas are free to retry; DOM
+checks demoted to fallbacks; post-click drain window 6s (calibration timing
+through the India residential proxy). Two-axis review (both axes) caught 3
+real spec hazards, all closed in a601130; tests 27→38, typecheck clean.
+
+**CI cost held:** sidecar-only diff → the PR ran ONLY the web-session
+workflow + danger/format cheap gates (twice: impl + review commit);
+no front/** touched → no SPA rebuild needed, the 7901d73 Hostinger tarball
+remains the current SPA artifact.
+
+**Deployed:** build-aws `build-and-push (web-session)` success →
+`deploy_gate.sh roll web-session` → stable → running digest ==
+ECR dust/web-session:latest == `sha256:e3fb7d4184…` → in-VPC
+`/status` via SSM diag-bastion: `{"status":"ok","browserless":{"ok":true}}`
+(bastion terminated; probe script
+`.scratch/ireps-proto/probe_websession_status.py`). Migration gate
+deliberately skipped: image-only, zero schema/task-def delta (the D8
+logging-only precedent class).
+
+**Gotchas:** (a) `jq` is NOT on this host — the assume-role|jq pattern
+silently exports EMPTY creds and update-service then runs on the host's
+default profile → ClusterNotFoundException; use `read -r AK SK TOKEN <<<"$(aws
+sts assume-role … --query 'Credentials.[AccessKeyId,SecretAccessKey,SessionToken]'
+--output text)"`. (b) Dialog handlers must exist BEFORE the dialog fires —
+register at page wrap, drain after the action. (c) IREPS re-sends the SAME
+OTP all day (probe fact) — a user's earlier SMS still works at the OTP step;
+wrong captchas consume nothing server-side. (d) The vitest fakes raise
+dialogs AT the click (evaluate), not before — a pre-scripted dialog gets
+wiped by the adapter's stale-drain.
+
+**Next:** operator re-test in chat (captcha reading stays the human's job —
+two of my OCR readings were wrong, which is the design working); then
+closing evidence on #206/#207; #209 runbook + log audit tail.
+
+## BROWSERLESS SWITCHED + FULL IREPS LOGIN PROVEN LIVE — OTP accepted end-to-end; site-side OTP-send cap is the only residue (added 2026-09-16, later)
+
+**The quota wall, the key switch, and the first full programmatic login.**
+Browserless free-plan units exhausted mid-verification (401 on EVERY
+connect — account-wide, takes down platform browse too; the operator
+upgraded + switched account). Key rotation ran the documented single-point
+path: operator staged `DUST_MANAGED_BROWSERLESS_API_KEY` in
+`.env.aws-prod-d2.local` (masked sha256 fingerprint before/after — the file
+silently NOT saving cost one round-trip; fingerprint, not content, is the
+verification) → populate both families (ONE source value feeds sidecar
+`BROWSERLESS_API_KEY` + front `DUST_MANAGED_BROWSERLESS_API_KEY`) → roll
+web-session + front-api + front-workers. Verified with a real session:
+example.com via residential-IN sticky → exit IP 152.58.106.158 (Jio).
+Browserless hosts are SHARED (not account-tied) — production-sfo stays
+valid across accounts, no base-URL change.
+
+**LIVE: `login_start` (auto-solve, no captcha) → OTP 513773 accepted →
+`{"state":"logged_in","lastLoggedInAt":"2026-09-16T12:18:39.691Z"}`** — the
+first complete end-to-end. Then the next `/login/status` FALSE-EXPIRED it:
+`isLoggedIn` checked #mobileNo/#otp visibility, but IREPS KEEPS
+guestLogin.do after login and flips only the document TITLE
+"Login-Indian Railways…" → "Search-Indian Railways…" (ground truth:
+step2_results.json landingTitle). verify() deleted a good jar. Fix: PR
+#235 title-first liveness (rolled, b3ce38a5 == ECR latest). Also shipped
+in the same window: PR #228 (text() ?? "" — a tunnel failure left
+page.text() undefined and crashed classification with a raw TypeError;
+the "Cannot read properties of undefined (reading 'match')" in
+/login/status was this), PR #227 (docs).
+
+**Residue (site-side, not ours):** IREPS now refuses further OTP sends
+with "Maximum OTP limit exceeded." — today's debugging consumed the
+per-mobile cap (evidence says ~2/day, despite the page's "two times in an
+hour" text). The adapter handled it exactly as designed: verbatim relay,
+throttle classification, budget refund, human fallback. The SAME OTP is
+valid all day, so after the site's reset one `login_start` re-delivers it.
+
+**Gotchas:** the operator changed the host's AWS default at least once
+mid-session — an assume-role that worked minutes earlier failed with
+"assumed-role … is not authorized to assume" (the ambient identity WAS the
+target role → chaining denied); re-check `aws sts get-caller-identity`
+before assuming. botocore Session() picks up exported AWS_* env — do NOT
+re-assume inside a script when the shell already exported deploy creds
+(chained STS is always denied). A cancelled Bash run can still have
+triggered its earlier commands (the cancelled live_cycle START consumed an
+OTP send).
+
+## IREPS TENDER FETCHING LIVE — text() was broken since day one (arrow-string evaluate); fetch actions complete the tool (PRs #237-#240) (added 2026-09-16, final)
+
+**The user asked "what about fetching tenders?" — the answer uncovered the
+oldest bug of the feature.** /fetch returned title + EMPTY content on EVERY
+page (even example.com): the driver's text() passed an arrow-function STRING
+to Browserless's playwright, which evaluates it to a function object it
+NEVER CALLS → text() resolved undefined since creation. The IIFE form —
+already the pattern of the adapter's own working evaluate calls (#ver read,
+DOM clicks) — fixed it (PR #237; live: example.com 0→127 chars, IREPS
+0→3171). User's instinct ("check if we already have this by other means")
+was exactly right: no new tool was needed anywhere in this arc.
+
+**With text working, the tender table needed INTERACTION:** the
+authenticated search page renders "No Results Found" until the Show
+Results click. The driver seam already had fill/click/evaluate (the login
+flow is built on them) — PR #238 exposes an optional actions[] (fill/
+click, max 8, malformed dropped) through the EXISTING /fetch + the
+web_session_fetch tool schema (front pair rolled; actionsApplied fed back
+to the agent). Three live-caught fixes followed: fill must JS-set with
+input/change events (#239 — IREPS's #searchtext is HIDDEN until a toggle;
+playwright fill() times out; the proto's searchTextForced was this), a
+click that NAVIGATES is a SUCCESS (#240 — "Execution context was
+destroyed" is the click WORKING; post-action reads are settle+retry
+tolerant), and attribute selectors with spaces need quotes
+(input[value='Show Results'] — an unquoted selector silently fails the
+querySelectorAll).
+
+**FINAL PROOF (2026-09-16 19:15Z, mobile 88749••••, OTP relayed in chat):
+login_start (no captcha) → OTP accepted → web_session_fetch(anonymSearch.do
++ click Show Results) → "Tender search results 1256" with real rows**
+(AHMEDABAD DIVISION-ENGINEERING/WESTERN RLY, DRM-ADI-130-2026-27, minor
+bridges rebuild, Works, due 17/09/2026) — sessionUsed:true,
+actionsApplied:['click']. #206/#207/#208 all CLOSED on live evidence.
+Known refinement: keyword fill executes but doesn't narrow (IREPS's filter
+also wants its search-option select/radios — composable with more actions).
+
+**Gotchas:** the IREPS per-mobile OTP cap is ~2-4/DAY (not the page's
+"two times in an hour") — today's cycles capped BOTH numbers until reset;
+the same OTP is valid all day per mobile. Guest logout.do is DECORATIVE
+(server session survives; site TTL governs — verified 3 ways). Sidecar
+restarts clear the memory-only jar/login (rolls = re-login). Shell quoting:
+JSON with single-quoted CSS selectors cannot ride inside single-quoted
+curl -d — use --data @heredoc-file (cost one debug cycle). SSM bastion
+probe scripts: .scratch/ireps-proto/live_*.py (reusable pattern).
+
+## SENDGRID LIVE END-TO-END — account setup by operator wizard + PR #222 wired, rolled, verified (added 2026-09-15, later)
+
+**Transactional email went live in one session, both halves.** (1) The
+OPERATOR half ran through `.scratch/sendgrid-setup/setup_sendgrid.sh` (the
+/wizard-skill script): API key (Restricted, Mail Send only — the FIRST key
+they created had NO Mail Send scope; /v3/scopes probe caught it, recreate),
+sender verified for the hardcoded From "Uday team"
+<ashish@prossimatech.com>, and the THREE dynamic templates the app requires
+(generic `subject/body/buttonLabel/buttonUrl`, invitation
+`inviterName/workspaceName/inviteLink`, reminder `workspaceName/inviteLink`
+— exact handlebars contracts in email.ts/invitation.ts). Values:
+`SENDGRID_API_KEY` → `.env.aws-prod-d2.local`; template IDs (public d-…
+identifiers) → `.scratch/sendgrid-setup/sendgrid-template-ids.env`.
+(2) The WIRING half: PR #222 (merge `1aaeb00`) — `SENDGRID_API_KEY` moves
+OPTIONAL_FRONT→REQUIRED_FRONT + a `d2_front_common_secrets` entry (front
+family 30→31 keys, contract test green); the three
+`SENDGRID_*_TEMPLATE_ID`s ride PLAIN `d2_front_common_env` (public values,
+WORKOS_API_HOSTNAME precedent) so front-api/front-workers/AND front-migrate
+all carry them. Two-axis review PASS with 3 findings closed in `4d30481`
+(the real one: README's populate count was stale at 28 — ground truth 31
+REQUIRED_FRONT post-PR; live dry-run = 34 manifest keys incl. 3 optionals).
+
+**Deployed verbatim runbook:** populate (front JSON verified live: 34 keys,
+SG.… shape) BEFORE apply → FRESH targeted saved-plan apply (3 replace defs +
+2 service updates, nothing else; plan-JSON-verified: all 4 SendGrid entries
+on the APP containers only, sidecars untouched) → gate pre-deploy 3/3 —
+**front-migrate gating on NEW revision :10 exit-0 IS the secret-resolution
+proof** → roll front-api+front-workers → stable → post-deploy 2/2 → live:
+front-api 1/1 RUNNING on :23, front-workers 1/1 HEALTHY on :22, both task
+defs verified carrying the entries, healthz 200. Operator's final proof:
+one real workspace invitation. Free tier = 100 emails/day; the
+ashish@prossimatech.com MAILBOX (replies/bounces) is still owed.
+
+**Gotchas:** (a) raw v3 `/mail/send` requires `dynamic_template_data`
+INSIDE `personalizations[]` — at the request root it is SILENTLY IGNORED
+(every variable renders blank; static template text still renders — the
+exact symptom). The app is unaffected (@sendgrid/mail nests it correctly);
+the wizard's test-send payload was fixed. (b) The wizard's `ask` prompt:
+Enter with NO saved value stores EMPTY — "press Enter through the stages"
+made the user blank three template IDs; the 400-error body named it. (c)
+This host's DEFAULT aws chain is the MEMBER account (266735844563,
+user avanish-upadhyay) — Secrets Manager/ECS verification needs the
+explicit assume-role env (deploy account 372303522230) in EVERY Bash call;
+symptom is ResourceNotFound/ClusterNotFound, not AccessDenied.
+(d) `describe_log_streams` enum value is `LastEventTime` (not
+LastStreamTime). (e) front-workers' `[env-check]` boot line goes
+FireLens→Datadog — CW group carries only router logs; the RUNNING+HEALTHY
+task on the new revision is the boot-gate proof (start_worker.ts exits 1
+on critical failure).
 
 **Operator reported "issues creating agents and selecting custom models." Root
 cause chain (all live-verified): the platform machinery was FINE — the models

@@ -61,7 +61,10 @@ const guidanceFor = (state: WebSessionLoginState): string | undefined => {
       return undefined; // the reason field carries the specifics
     case "none":
     case "expired":
-      return "No active session — start the relay with web_session_login_start.";
+      return (
+        "No active session — start the relay with web_session_login_start " +
+        "(ask the user for their registered mobile number first)."
+      );
   }
 };
 
@@ -76,13 +79,18 @@ function loginStateResult<T extends { state: WebSessionLoginState }>(
 }
 
 async function handleFetch(
-  { url, screenshot }: { url: string; screenshot?: boolean },
+  {
+    url,
+    screenshot,
+    actions,
+  }: { url: string; screenshot?: boolean; actions?: unknown },
   _extra: ToolHandlerExtra
 ): Promise<HandlerResult> {
   try {
     const res: WebSessionFetchResponse = await webSessionClient.fetch(
       url,
-      screenshot
+      screenshot,
+      actions
     );
     if (res.outcome === "error") {
       return textResult(res);
@@ -93,8 +101,9 @@ async function handleFetch(
         site: res.site,
         guidance:
           `A login is required for ${res.site} — start the relay with ` +
-          `web_session_login_start (site: ${res.site}), complete the captcha ` +
-          `and OTP steps with the user, then retry this fetch.`,
+          `web_session_login_start (site: ${res.site}, the user's registered ` +
+          `mobile), complete the captcha and OTP steps with the user, then ` +
+          `retry this fetch.`,
       });
     }
     const truncated = res.content.length > MAX_CONTENT_CHARS;
@@ -103,6 +112,7 @@ async function handleFetch(
       url: res.url,
       title: res.title,
       sessionUsed: res.sessionUsed,
+      ...(res.actionsApplied ? { actionsApplied: res.actionsApplied } : {}),
       content: truncated
         ? res.content.slice(0, MAX_CONTENT_CHARS) +
           "\n[... truncated — fetch a narrower page or a screenshot]"
@@ -132,12 +142,19 @@ async function handleLoginStatus(
 }
 
 async function handleLoginStart(
-  { site }: { site: string },
+  {
+    site,
+    mobile,
+    solve,
+  }: { site: string; mobile: string; solve?: "auto" | "human" },
   _extra: ToolHandlerExtra
 ): Promise<HandlerResult> {
   try {
-    const res: WebSessionLoginStartResponse =
-      await webSessionClient.loginStart(site);
+    const res: WebSessionLoginStartResponse = await webSessionClient.loginStart(
+      site,
+      mobile,
+      solve
+    );
     const captcha = res.state === "awaiting_captcha" ? res.captcha : undefined;
     if (!captcha) {
       return loginStateResult(res);

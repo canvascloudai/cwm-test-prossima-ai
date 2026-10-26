@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # ---------------------------------------------------------------------------
-# Phase D2 - populate the 7 runtime Secrets Manager secrets (ecs_app.tf).
+# Phase D2 - populate the 9 runtime Secrets Manager secrets (ecs_app.tf,
+# + temporal.tf's temporal_datadog).
 #
 # Reads ONLY gitignored operator files + terraform outputs; NEVER prints a
 # value (dry-run prints key NAMES + sources only); writes each payload to a
@@ -54,7 +55,7 @@
 #
 # Usage:
 #   ./scripts/populate_d2_secrets.sh --dry-run   # inventory + source check
-#   ./scripts/populate_d2_secrets.sh             # put-secret-value x6
+#   ./scripts/populate_d2_secrets.sh             # put-secret-value x9
 #
 # Re-running is safe: put-secret-value creates a NEW version (AWSCURRENT
 # moves); ECS tasks pick it up at next container start (force-new-deployment
@@ -286,6 +287,23 @@ REQUIRED_FRONT = [
     # (check_d2_secret_contract.sh); populate the REAL token BEFORE the
     # task-def apply - a stand-in 401s every browse (README #182).
     "DUST_MANAGED_BROWSERLESS_API_KEY",
+    # SendGrid transactional email (2026-09-15): the Web API key (Mail Send
+    # scope). REQUIRED because the front task-def secrets blocks reference it
+    # (check_d2_secret_contract.sh) - populate the REAL key (SG.…) from
+    # .env.aws-prod-d2.local BEFORE the task-def apply: an absent key fails
+    # the front tasks at secret resolution (loud, by design). The three
+    # SENDGRID_*_TEMPLATE_ID values are plain task-def env, not payload.
+    "SENDGRID_API_KEY",
+    # Stripe (spec #251): secret key + webhook signing secret - referenced by
+    # d2_front_common_secrets (REQUIRED; populate before the task-def apply).
+    "STRIPE_SECRET_KEY", "STRIPE_SECRET_WEBHOOK_KEY",
+    # Egress (E6, #26): the sandbox egress JWT secret - ONE source value in
+    # .env.aws-prod-d2.local feeds BOTH this key and the egress-proxy
+    # family's payload key (same name), so front-minted tokens and the
+    # proxy's validation can never diverge (the Browserless/LiteLLM
+    # precedents). Referenced by d2_front_common_secrets; populate before
+    # the task-def apply.
+    "EGRESS_PROXY_JWT_SECRET",
 ]
 # NOTE: WORKOS_API_HOSTNAME and WORKOS_SESSION_COOKIE_DOMAIN are plain
 # task-def env in ecs_app.tf (public config, not secrets) - do NOT add them
@@ -295,7 +313,7 @@ REQUIRED_FRONT = [
 OPTIONAL_FRONT = [
     "E2B_DOMAIN",
     "VIZ_JWT_SECRET", "DUST_SANDBOX_JWT_SECRET",
-    "DUST_AUTH_REDIRECT_BASE_URL", "SENDGRID_API_KEY", "STRIPE_SECRET_KEY",
+    "DUST_AUTH_REDIRECT_BASE_URL",
 ]
 def build(secret, required, optional):
     payload, manifest, errors = {}, [], []
@@ -385,8 +403,14 @@ secrets["litellm"] = (p, m)
 
 # Web-session sidecar (#203/#205 as amended) - exactly one key, same
 # Browserless source value as the front family's DUST_MANAGED_BROWSERLESS_API_KEY.
-p, m = build("web-session", ["BROWSERLESS_API_KEY", "IREPS_LOGIN_MOBILE"], [])
+p, m = build("web-session", ["BROWSERLESS_API_KEY"], [])
 secrets["web-session"] = (p, m)
+
+# E6 (#26): the egress proxy's own family (ecs_app.tf d2_secrets["egress-proxy"])
+# - exactly one key, the SAME source value as the front family's
+# EGRESS_PROXY_JWT_SECRET (identical key names, one operator-held value).
+p, m = build("egress-proxy", ["EGRESS_PROXY_JWT_SECRET"], [])
+secrets["egress-proxy"] = (p, m)
 
 p, m = build("connectors",
     ["CONNECTORS_DATABASE_URI", "CONNECTORS_DATABASE_READ_REPLICA_URI",
@@ -395,6 +419,17 @@ p, m = build("connectors",
      "GITHUB_WEBHOOK_SECRET"],
     ["FIRECRAWL_API_KEY", "INTERCOM_CLIENT_SECRET"])
 secrets["connectors"] = (p, m)
+
+# DBM (spec #283): the datadog DB monitoring user's passwords, one per RDS
+# instance. REQUIRED since T6: the datadog-agent task-def secrets block
+# references both keys (check_d2_secret_contract.sh enforces the pairing) -
+# a populate missing them would fail the monitoring task at start, by
+# design. Values are operator-minted (openssl rand -hex 32) into
+# .env.aws-prod-d2.local and MUST match what T3's CREATE ROLE set (the
+# bootstrap re-syncs the role to this file's values on every run).
+p, m = build("datadog-db",
+    ["DATADOG_DB_APP_PASSWORD", "DATADOG_DB_TEMPORAL_PASSWORD"], [])
+secrets["datadog-db"] = (p, m)
 
 for name, (payload, manifest) in secrets.items():
     path = os.path.join(tmp, f"payload-{name}.json")
@@ -414,7 +449,7 @@ python3 -c "$PY" || exit 1
 # Matches ${local.name_prefix}-secret-* in ecs_app.tf; overridable via env
 # so a renamed prefix never silently diverges the script from state.
 PREFIX="${D2_SECRET_PREFIX:-prossima-prod-secret}"
-for name in front core oauth connectors temporal-datadog litellm web-session datadog; do
+for name in front core oauth connectors temporal-datadog litellm web-session datadog datadog-db; do
   COUNT=$(wc -l < "$TMPDIR_D2/manifest-$name.txt")
   echo ""
   echo "== $PREFIX-$name : $COUNT keys =="
