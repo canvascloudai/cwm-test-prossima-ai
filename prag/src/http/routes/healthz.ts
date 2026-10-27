@@ -1,10 +1,12 @@
 import type { FastifyInstance } from "fastify";
 
-import { getConfig } from "../../config.js";
+import type { PragConfig } from "../../config.js";
 
-export function registerHealthzRoute(app: FastifyInstance): void {
+export function registerHealthzRoute(
+  app: FastifyInstance,
+  config: PragConfig
+): void {
   app.get("/healthz", async () => {
-    const config = getConfig();
     return { status: "ok", app: "prag", version: config.appVersion };
   });
 }

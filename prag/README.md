@@ -28,9 +28,22 @@ docker run -d --name prag-db \
 ```bash
 cd prag
 npm install
-cp .env.example .env   # adjust if needed
+cp .env.example .env   # adjust if needed — loaded via node --env-file-if-exists
 npm run dev            # serves http://127.0.0.1:3300
 ```
+
+`.env` (if present) is loaded by the dev/start scripts through Node's
+`--env-file-if-exists`; real environment variables take precedence over it.
+
+## Conventions
+
+- Code follows the monorepo's `CODING_RULES.md`; the dust shared idioms
+  (`Result`, `assertNever`, `normalizeError`) are mirrored locally in
+  `src/shared/` (mirrored as of 2026-10-27 — the app is a standalone package
+  and cannot import `@app/...`).
+- Dependencies use caret ranges pinned by this directory's own lockfile
+  (deliberate: `prag/` is not a root workspace); sensitive deps get exact pins
+  when they appear.
 
 ## Commands
 
