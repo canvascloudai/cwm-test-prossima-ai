@@ -59,3 +59,16 @@ flowchart LR
 | Actions | 7 sheet actions rebuilt on view 349/row 134 (read-back list) |
 | Sheet-init run | **not verified** — harness-only failure; operator chat test pending |
 | Cleanup | trigger 51 deleted, task defs deregistered, bastions terminated |
+
+
+## Continued — 2026-10-26 (final confirmation)
+
+**Operator chat test PASSED:** `@comparative-analyst` → *"Set up the team database"* → **returned a spreadsheet URL**. The "IREPS Comparative Analysis" database now exists (Comparatives + Awards worksheets). This closes the last open verification in the workspace build:
+
+- Scope fix (merged `67979a8a`, deployed in image `9ccca89`) ✅
+- Reconnected token carries the write scope (`con_cYuQaywMNS`) ✅
+- Views in `platform_actions` (349/350, flip repaired) ✅
+- 7 Sheets actions rebuilt and functional ✅
+- Append-forever semantics (v3/v4 contract) ✅
+
+**Workspace status: every component of all four phases is live.** Remaining optional items: sweep re-arm (operator cadence decision), one quiet-window prod image roll (picks up the DSML fix), and the first real tender run through the full guide.

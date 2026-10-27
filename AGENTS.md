@@ -436,6 +436,18 @@ Number() on every pg bigint; partial-apply recovery must be idempotent
 delete+re-copy). ECS route remains the proven DB path while bastion
 tunnels are down.
 
+**SHEETS WRITE LIVE — OPERATOR TEST PASSED (2026-10-26, closing)**: the
+operator ran the chat test ("Set up the team database" to
+@comparative-analyst) and got a SPREADSHEET URL back — the full chain is
+verified end-to-end (scope fix deployed → reconnected token with write
+scope → views platform_actions → 7 rebuilt sheet actions → append-forever
+database created). EVERY component of all four tender-workflow phases is
+now live: scout (find), doc-collector v14 (fit confirmations → checklist
+collection incl. org trio → pod storage → EMD → bid payment), analyst v4
+(comparative → UVM → sheet; PO after award). Remaining optional: sweep
+re-arm, one prod image roll (DSML fix rides ECR latest), first real tender
+run.
+
 **Operator follow-ups (optional)**: test once in chat ("ask ravi@x for the GST
 certificate") — the ledger seeds from the first real request; sweeps
 acknowledge and store from then on. Tune cron/limits in the builder UI (the
