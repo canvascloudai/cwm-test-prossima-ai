@@ -3,12 +3,13 @@
  * throwing anything, so the cast may be invalid and hide errors from the logs.
  * normalizeError checks the caught value and always returns a valid Error.
  *
- * Mirrors the monorepo original (front/types/shared/utils/error_utils.ts):
- * errors render through errorToString, which walks the `cause` chain as
- * `message\n- Cause: <cause>`. Two hardenings the standalone mirror adds:
- * a depth bound on the cause walk (cycles can't spin forever) and
- * non-serializable thrown values degrade to a fixed message instead of
- * throwing from JSON.stringify.
+ * Mirrors the monorepo contract (front/types/shared/utils/error_utils.ts):
+ * `Error` instances come back untouched (identity, stack, name, and custom
+ * properties preserved — the cause chain lives on `err.cause` and pino's
+ * serializer renders it); non-Error values are wrapped. errorToString is the
+ * text renderer for call sites that want a flattened cause chain
+ * (`message\n- Cause: <cause>`); hardenings over the original: WeakSet cycle
+ * guard, depth bound, and a non-serializable fallback.
  */
 
 // Bound the cause walk; real chains are < 5 deep.
@@ -38,5 +39,8 @@ export function errorToString(
 }
 
 export function normalizeError(err: unknown): Error {
+  if (err instanceof Error) {
+    return err;
+  }
   return new Error(errorToString(err));
 }

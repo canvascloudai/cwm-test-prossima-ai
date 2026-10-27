@@ -33,16 +33,21 @@ describe("errorToString", () => {
 });
 
 describe("normalizeError", () => {
-  it("always returns a valid Error preserving message and causes", () => {
-    const cause = new Error("disk full");
-    const err = new Error("write failed", { cause });
-    const normalized = normalizeError(err);
-    expect(normalized).toBeInstanceOf(Error);
-    expect(normalized.message).toBe("write failed\n- Cause: disk full");
+  it("returns Error instances untouched (identity, props, stack)", () => {
+    const err = new Error("write failed", { cause: new Error("disk full") });
+    expect(normalizeError(err)).toBe(err);
   });
 
   it("wraps thrown strings and objects", () => {
     expect(normalizeError("boom").message).toBe("boom");
     expect(normalizeError({ code: 42 }).message).toBe('{"code":42}');
+  });
+
+  it("survives non-serializable thrown values", () => {
+    const circular: Record<string, unknown> = {};
+    circular["self"] = circular;
+    expect(normalizeError(circular).message).toBe(
+      "Non-serializable thrown value"
+    );
   });
 });
