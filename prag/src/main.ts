@@ -11,16 +11,13 @@ async function main(): Promise<void> {
   const shutdown = async (): Promise<void> => {
     await app.close();
   };
-  process.on("SIGTERM", () => {
-    void shutdown().catch((err: unknown) => {
-      log.error({ err: normalizeError(err) }, "error during shutdown");
+  for (const signal of ["SIGINT", "SIGTERM"] as const) {
+    process.on(signal, () => {
+      void shutdown().catch((err: unknown) => {
+        log.error({ err: normalizeError(err) }, "error during shutdown");
+      });
     });
-  });
-  process.on("SIGINT", () => {
-    void shutdown().catch((err: unknown) => {
-      log.error({ err: normalizeError(err) }, "error during shutdown");
-    });
-  });
+  }
 
   await app.listen({ port: config.port, host: config.host });
   log.info({ port: config.port, host: config.host }, "prag app listening");
