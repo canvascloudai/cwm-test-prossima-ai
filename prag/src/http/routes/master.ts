@@ -4,6 +4,7 @@ import { z } from "zod";
 import { fromError } from "zod-validation-error";
 
 import { isMatchableKind, matchMasterValue } from "../../masterdata/match.js";
+import { errorBody } from "../errors.js";
 
 const MatchQuerySchema = z.object({
   name: z.string().min(1),
@@ -33,9 +34,8 @@ export function registerMasterRoute(app: FastifyInstance, pool: Pool): void {
       }
       const result = await matchMasterValue(pool, kind, parsed.data.name);
       if (result.isErr()) {
-        return reply.status(400).send({
-          error: { type: result.error.type, message: result.error.message },
-        });
+        const { statusCode, payload } = errorBody(result.error);
+        return reply.status(statusCode).send(payload);
       }
       return reply.send(result.value);
     }

@@ -58,6 +58,34 @@ describe("matchMasterValue", () => {
     }
   });
 
+  it("matches a doubled-internal-space query exactly (shared grain)", async () => {
+    const result = await matchMasterValue(
+      db.pool,
+      "consignee",
+      "Integral  Coach  Factory"
+    );
+    expect(result.isOk()).toBe(true);
+    if (result.isOk() && result.value.outcome === "matched") {
+      expect(result.value.match.id).toBeGreaterThan(0);
+    } else {
+      throw new Error("expected the doubled-space query to match");
+    }
+  });
+
+  it("returns a typo as ambiguous instead of missing (fuzzy tier)", async () => {
+    const result = await matchMasterValue(
+      db.pool,
+      "consignee",
+      "Intgral Coach Factory"
+    );
+    expect(result.isOk()).toBe(true);
+    if (result.isOk() && result.value.outcome === "ambiguous") {
+      expect(result.value.matches[0]?.name).toBe("Integral Coach Factory");
+    } else {
+      throw new Error("expected the typo to yield a candidate");
+    }
+  });
+
   it("reports missing when nothing resembles the query", async () => {
     const result = await matchMasterValue(
       db.pool,
