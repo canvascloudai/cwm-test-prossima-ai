@@ -1,6 +1,8 @@
 import type { Pool, PoolClient } from "pg";
 import type { z } from "zod";
 
+import { assertNever } from "../shared/assert_never.js";
+
 import { formatInrPaise, formatIsoDate, formatRmpuQuantity } from "./format.js";
 import {
   type ActionErrorType,
@@ -90,7 +92,7 @@ const MASTER_KIND_META: Record<
   },
 };
 
-function isUniqueViolation(err: unknown): boolean {
+export function isUniqueViolation(err: unknown): boolean {
   return (
     typeof err === "object" &&
     err !== null &&
@@ -143,17 +145,16 @@ function insertParams(
     case "document_type":
       return [values.name, values.description ?? null];
     case "department":
-      return [values.name, values.email ?? ""];
+      if (values.email === undefined) {
+        throw new ActionFailedError(
+          "validation",
+          `department "${values.name}" is missing its email`
+        );
+      }
+      return [values.name, values.email];
     default:
-      return assertNeverKind(kind);
+      return assertNever(kind);
   }
-}
-
-function assertNeverKind(kind: never): unknown[] {
-  throw new ActionFailedError(
-    "validation",
-    `unknown master kind: ${JSON.stringify(kind)}`
-  );
 }
 
 /** A PartyRef resolves to an existing master row id; mode "new" requires the
@@ -179,16 +180,25 @@ async function resolveParty(
     return res.rows[0].id;
   }
   const res = await tx.query<{
+    action_type: string;
+    payload: { kind?: string } | null;
     status: string;
     result: { masterRowId?: number } | null;
-  }>("SELECT status, result FROM pending_actions WHERE id = $1", [
-    ref.pendingActionId,
-  ]);
+  }>(
+    "SELECT action_type, payload, status, result FROM pending_actions WHERE id = $1",
+    [ref.pendingActionId]
+  );
   const dep = res.rows[0];
   if (dep === undefined || dep.status !== "applied" || !dep.result) {
     throw new ActionFailedError(
       "apply_failed",
       `${fieldLabel}: master-value action ${ref.pendingActionId} is not applied yet — approve it first, one value at a time`
+    );
+  }
+  if (dep.action_type !== "create_master_value" || dep.payload?.kind !== kind) {
+    throw new ActionFailedError(
+      "apply_failed",
+      `${fieldLabel}: action ${ref.pendingActionId} is not an applied ${kind} master value`
     );
   }
   const masterRowId = dep.result.masterRowId;
@@ -211,6 +221,8 @@ type ProjectFieldMeta = {
   format: (value: unknown) => string;
 };
 
+// Reads take values straight from pg rows (dates are YYYY-MM-DD strings via
+// the DATE type parser; NUMERIC stays a string and is converted explicitly).
 const PROJECT_FIELD_META: Record<ProjectFieldName, ProjectFieldMeta> = {
   name: {
     column: "name",
@@ -220,12 +232,12 @@ const PROJECT_FIELD_META: Record<ProjectFieldName, ProjectFieldMeta> = {
   poEndDate: {
     column: "po_end_date",
     read: (row) => row["po_end_date"],
-    format: (value) => formatIsoDate(value as string | null),
+    format: (value) => formatIsoDate(typeof value === "string" ? value : null),
   },
   startDate: {
     column: "start_date",
     read: (row) => row["start_date"],
-    format: (value) => formatIsoDate(value as string | null),
+    format: (value) => formatIsoDate(typeof value === "string" ? value : null),
   },
   totalValuePaise: {
     column: "total_value_paise",
@@ -284,10 +296,7 @@ function projectLabelFor(field: ProjectFieldName): string {
     case "hsnCode":
       return "HSN code";
     default:
-      throw new ActionFailedError(
-        "validation",
-        `unknown project field: ${JSON.stringify(field)}`
-      );
+      return assertNever(field);
   }
 }
 

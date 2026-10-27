@@ -9,3 +9,7 @@ import pg from "pg";
  * readers convert explicitly.
  */
 pg.types.setTypeParser(20, (value) => Number(value)); // int8
+// DATE (oid 1082) as YYYY-MM-DD strings, matching the ISO-date payload
+// schemas; the default parser returns Date objects, which would leak midnight
+// timestamps into renderings and JSONB ledger values.
+pg.types.setTypeParser(1082, (value) => value); // date

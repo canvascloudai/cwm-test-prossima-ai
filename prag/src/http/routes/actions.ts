@@ -85,57 +85,69 @@ export function registerActionsRoute(app: FastifyInstance, pool: Pool): void {
     return reply.send({ actions });
   });
 
-  app.get("/api/actions/:id", async (req, reply) => {
-    const id = ID_SCHEMA.safeParse((req.params as { id: string }).id);
-    if (!id.success) {
-      return reply.status(400).send({
-        error: { type: "validation", message: "id must be a positive integer" },
-      });
+  app.get<{ Params: { id: string } }>(
+    "/api/actions/:id",
+    async (req, reply) => {
+      const id = ID_SCHEMA.safeParse(req.params.id);
+      if (!id.success) {
+        return reply.status(400).send({
+          error: {
+            type: "validation",
+            message: "id must be a positive integer",
+          },
+        });
+      }
+      const action = await getAction(pool, id.data);
+      if (action === null) {
+        return reply.status(404).send({
+          error: { type: "not_found", message: `action ${id.data} not found` },
+        });
+      }
+      return reply.send({ action });
     }
-    const action = await getAction(pool, id.data);
-    if (action === null) {
-      return reply.status(404).send({
-        error: { type: "not_found", message: `action ${id.data} not found` },
-      });
-    }
-    return reply.send({ action });
-  });
+  );
 
-  app.post("/api/actions/:id/approve", async (req, reply) => {
-    const id = ID_SCHEMA.safeParse((req.params as { id: string }).id);
-    const body = DecideBodySchema.safeParse(req.body);
-    if (!id.success || !body.success) {
-      return reply.status(400).send({
-        error: {
-          type: "validation",
-          message: "id must be a positive integer and decidedBy is required",
-        },
-      });
+  app.post<{ Params: { id: string } }>(
+    "/api/actions/:id/approve",
+    async (req, reply) => {
+      const id = ID_SCHEMA.safeParse(req.params.id);
+      const body = DecideBodySchema.safeParse(req.body);
+      if (!id.success || !body.success) {
+        return reply.status(400).send({
+          error: {
+            type: "validation",
+            message: "id must be a positive integer and decidedBy is required",
+          },
+        });
+      }
+      const result = await approveAction(pool, id.data, body.data.decidedBy);
+      if (result.isErr()) {
+        const { statusCode, payload } = errorBody(result.error);
+        return reply.status(statusCode).send(payload);
+      }
+      return reply.send({ action: result.value.action });
     }
-    const result = await approveAction(pool, id.data, body.data.decidedBy);
-    if (result.isErr()) {
-      const { statusCode, payload } = errorBody(result.error);
-      return reply.status(statusCode).send(payload);
-    }
-    return reply.send({ action: result.value.action });
-  });
+  );
 
-  app.post("/api/actions/:id/reject", async (req, reply) => {
-    const id = ID_SCHEMA.safeParse((req.params as { id: string }).id);
-    const body = DecideBodySchema.safeParse(req.body);
-    if (!id.success || !body.success) {
-      return reply.status(400).send({
-        error: {
-          type: "validation",
-          message: "id must be a positive integer and decidedBy is required",
-        },
-      });
+  app.post<{ Params: { id: string } }>(
+    "/api/actions/:id/reject",
+    async (req, reply) => {
+      const id = ID_SCHEMA.safeParse(req.params.id);
+      const body = DecideBodySchema.safeParse(req.body);
+      if (!id.success || !body.success) {
+        return reply.status(400).send({
+          error: {
+            type: "validation",
+            message: "id must be a positive integer and decidedBy is required",
+          },
+        });
+      }
+      const result = await rejectAction(pool, id.data, body.data.decidedBy);
+      if (result.isErr()) {
+        const { statusCode, payload } = errorBody(result.error);
+        return reply.status(statusCode).send(payload);
+      }
+      return reply.send({ action: result.value });
     }
-    const result = await rejectAction(pool, id.data, body.data.decidedBy);
-    if (result.isErr()) {
-      const { statusCode, payload } = errorBody(result.error);
-      return reply.status(statusCode).send(payload);
-    }
-    return reply.send({ action: result.value });
-  });
+  );
 }

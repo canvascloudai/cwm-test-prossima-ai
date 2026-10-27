@@ -179,10 +179,13 @@ export const ApplyFieldChangesPayloadSchema = z.object({
       z.object({
         field: z.enum(PROJECT_FIELD_NAMES),
         newValue: z.union([z.string(), z.number(), z.null()]),
-        quote: z.string().optional(),
+        // Every MA-sourced change must carry its source quote (spec #341:
+        // every extracted value is grounded).
+        quote: z.string().min(1),
       })
     )
-    .min(1),
+    .min(1)
+    .max(50),
 });
 export type ApplyFieldChangesPayload = z.infer<
   typeof ApplyFieldChangesPayloadSchema

@@ -36,6 +36,7 @@ type ActionView = {
   status: string;
   projectId: number | null;
   applyError: string | null;
+  appliedAt: string | null;
   result: { projectId?: number; lotId?: number; masterRowId?: number } | null;
   decidedBy: string | null;
   rendering: {
@@ -199,6 +200,7 @@ describe("the governed write path", () => {
     expect(approvedProject.status).toBe(200);
     const view = actionOf(approvedProject.body);
     expect(view.status).toBe("applied");
+    expect(view.appliedAt).not.toBeNull();
     expect(view.decidedBy).toBe("operator");
     const projectId = view.result?.projectId;
     if (projectId === undefined) {
@@ -380,7 +382,11 @@ describe("the governed write path", () => {
           newValue: 24_00_00_000,
           quote: "total value revised vide MA1 sr.1",
         },
-        { field: "hsnCode", newValue: "8479" },
+        {
+          field: "hsnCode",
+          newValue: "8479",
+          quote: "HSN revised vide MA1 sr.2",
+        },
       ],
     });
     expect((await approve(amend.id)).status).toBe(200);
@@ -516,6 +522,74 @@ describe("the governed write path", () => {
     }
     const serials = await serialsFor(projectId);
     expect(serials.map((s) => s.srNo).sort((a, b) => a - b)).toEqual([1, 2]);
+  });
+
+  it("requires a source quote on every MA-sourced change", async () => {
+    const consigneeId = await seedConsignee("Quoting Railway");
+    const categoryId = await seedCategory();
+    const project = await propose(
+      "create_project",
+      createProjectPayload({
+        consigneeId,
+        categoryId,
+        agencyRef: { mode: "existing", masterRowId: 1 },
+        poNumber: "PO-2026-007",
+      })
+    );
+    const approved = await approve(project.id);
+    const projectId = actionOf(approved.body).result?.projectId;
+    if (projectId === undefined) {
+      throw new Error("project not created");
+    }
+
+    const res = await post("/api/actions", {
+      actionType: "apply_field_changes",
+      payload: {
+        projectId,
+        changes: [{ field: "hsnCode", newValue: "9403" }],
+      },
+    });
+    expect(res.status).toBe(400);
+    expect((res.body["error"] as { message: string }).message).toContain(
+      "quote"
+    );
+  });
+
+  it("rejects a party reference pointing at the wrong master kind", async () => {
+    const consigneeId = await seedConsignee("Wrong Kind Railway");
+    const categoryId = await seedCategory();
+    const department = await propose("create_department", {
+      name: "Stores",
+      email: "stores@prag.example",
+    });
+    expect((await approve(department.id)).status).toBe(200);
+
+    const project = await propose(
+      "create_project",
+      createProjectPayload({
+        consigneeId,
+        categoryId,
+        agencyRef: { mode: "new", pendingActionId: department.id },
+        poNumber: "PO-2026-008",
+      })
+    );
+    const res = await approve(project.id);
+    expect(res.status).toBe(409);
+    expect((res.body["error"] as { message: string }).message).toContain(
+      "not an applied inspection_agency"
+    );
+  });
+
+  it("creates a document type through an approved action", async () => {
+    const action = await propose("add_document_type", {
+      name: "Warranty Certificate",
+      description: "Issued with each dispatch",
+    });
+    expect((await approve(action.id)).status).toBe(200);
+    const rows = await db.pool.query<{ name: string }>(
+      "SELECT name FROM document_types WHERE name = 'Warranty Certificate'"
+    );
+    expect(rows.rows).toHaveLength(1);
   });
 
   it("guards double decisions and invalid proposals", async () => {
