@@ -154,12 +154,13 @@ describe("rePlan — the MA amendment scenario", () => {
     expect(result.isOk()).toBe(true);
     if (result.isOk()) {
       // seq3 must receive the 80 target (not the 10), and seq2 is created.
+      // Phase 1 also gains the endDate the current seq-1 lot lacks.
       expect(result.value.editScript).toEqual([
         {
           op: "update",
-          lotId: 3,
-          seq: 3,
-          changes: { quantityRmpu: 80 },
+          lotId: 1,
+          seq: 1,
+          changes: { endDate: "2026-12-31" },
         },
         {
           op: "create",
@@ -169,6 +170,12 @@ describe("rePlan — the MA amendment scenario", () => {
             startDate: undefined,
             endDate: undefined,
           },
+        },
+        {
+          op: "update",
+          lotId: 3,
+          seq: 3,
+          changes: { quantityRmpu: 80 },
         },
       ]);
     }
