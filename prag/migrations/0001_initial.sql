@@ -108,17 +108,18 @@ CREATE TABLE lots (
   UNIQUE (project_id, seq)
 );
 
-CREATE INDEX lots_project_idx ON lots (project_id);
-
 -- ============================================================================
 -- Document intake
 -- ============================================================================
 
 CREATE TABLE documents (
   id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  -- NB: no 'template' kind — template files live in the templates table.
   doc_kind TEXT NOT NULL
-    CHECK (doc_kind IN ('po', 'ma', 'collected', 'template', 'other')),
+    CHECK (doc_kind IN ('po', 'ma', 'collected', 'other')),
   -- PO/LoA reference this document belongs to (routing key for MAs).
+  -- Written by the intake node from the classified PO number; matchers must
+  -- normalize case/whitespace before comparing with projects.po_number.
   po_number TEXT,
   ma_number TEXT,
   sha256 CHAR(64) NOT NULL,
@@ -130,6 +131,8 @@ CREATE TABLE documents (
   needs_ocr BOOLEAN NOT NULL DEFAULT false,
   source TEXT NOT NULL DEFAULT 'upload' CHECK (source IN ('upload', 'email')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  -- Set by code on post-insert mutation (extraction fills text/page counts).
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   UNIQUE (sha256)
 );
 
@@ -183,14 +186,15 @@ CREATE TABLE changes (
   sr_no INT NOT NULL CHECK (sr_no > 0),
   pending_action_id BIGINT NOT NULL REFERENCES pending_actions (id),
   ma_document_id BIGINT REFERENCES documents (id),
+  -- Set when the change targets a lot (re-plans, quantity/date edits), so
+  -- per-lot amendment history is queryable alongside project-level changes.
+  lot_id BIGINT REFERENCES lots (id),
   field TEXT NOT NULL,
   old_value JSONB,
   new_value JSONB NOT NULL,
   applied_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   UNIQUE (project_id, sr_no)
 );
-
-CREATE INDEX changes_project_idx ON changes (project_id);
 
 -- ============================================================================
 -- Document requirements and sourcing
@@ -209,11 +213,9 @@ CREATE TABLE lot_document_requirements (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   UNIQUE (lot_id, document_type_id),
   -- An email-sourced requirement must name the department it comes from.
-  CHECK (source <> 'email' OR department_id IS NOT NULL)
+  CONSTRAINT lot_document_requirements_email_needs_department
+    CHECK (source <> 'email' OR department_id IS NOT NULL)
 );
-
-CREATE INDEX lot_document_requirements_lot_idx
-  ON lot_document_requirements (lot_id);
 
 -- System-suggested checklist per machine category (T10 seeds/adds these).
 CREATE TABLE category_default_documents (
