@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { Err, Ok, type Result } from "../shared/result.js";
+
 /**
  * The lot planner (ticket #347): pure functions, no IO, no LLM.
  *
@@ -9,6 +11,11 @@ import { z } from "zod";
  *
  * Conservation invariant: a lot plan must sum to the PO quantity AS AMENDED.
  * Violations return a structured error, never a plan.
+ *
+ * rePlan contract: `currentLots` must contain only LIVE lots — the caller
+ * filters out cancelled rows (the T8 executor query carries
+ * `status <> 'cancelled'`); a cancelled row occupying a pairing slot would
+ * shift every later pairing.
  */
 
 export const RMPU_TYPE = z.union([z.literal(1), z.literal(2)]);
@@ -80,32 +87,28 @@ function validatePhaseQuantities(phases: Phase[]): PlannerError | null {
 export function planFromPhases(
   totalQuantityRmpu: number,
   phases: Phase[]
-): { plan: Plan } | { error: PlannerError } {
+): Result<Plan, PlannerError> {
   const phaseError = validatePhaseQuantities(phases);
   if (phaseError !== null) {
-    return { error: phaseError };
+    return new Err(phaseError);
   }
   const phaseTotal = phases.reduce((sum, phase) => sum + phase.quantityRmpu, 0);
   if (phaseTotal !== totalQuantityRmpu) {
-    return {
-      error: {
-        code: "conservation_violation",
-        message: `phases sum to ${String(phaseTotal)} RMPUs but the PO quantity is ${String(totalQuantityRmpu)}`,
-        detail: { phaseTotal, totalQuantityRmpu },
-      },
-    };
+    return new Err({
+      code: "conservation_violation",
+      message: `phases sum to ${String(phaseTotal)} RMPUs but the PO quantity is ${String(totalQuantityRmpu)}`,
+      detail: { phaseTotal, totalQuantityRmpu },
+    });
   }
-  return {
-    plan: {
-      totalQuantityRmpu,
-      lots: phases.map((phase, index) => ({
-        seq: index + 1,
-        quantityRmpu: phase.quantityRmpu,
-        startDate: phase.startDate,
-        endDate: phase.endDate,
-      })),
-    },
-  };
+  return new Ok({
+    totalQuantityRmpu,
+    lots: phases.map((phase, index) => ({
+      seq: index + 1,
+      quantityRmpu: phase.quantityRmpu,
+      startDate: phase.startDate,
+      endDate: phase.endDate,
+    })),
+  });
 }
 
 export type CurrentLot = LotSpec & { lotId: number };
@@ -124,52 +127,63 @@ export type PlanEdit =
   | { op: "create"; spec: LotSpec }
   | { op: "cancel"; lotId: number; seq: number };
 
-export type ReplanResult =
-  | { editScript: PlanEdit[]; targetTotalQuantityRmpu: number }
-  | { error: PlannerError };
+export type ReplanOutcome = {
+  editScript: PlanEdit[];
+  targetTotalQuantityRmpu: number;
+};
 
 /**
  * Diffs current lots against the MA-implied target phases and produces the
- * minimal edit script the Executor proposes (create_lot / update_lot /
- * cancel). Target phases align to current lots by seq order; leftover target
- * phases create new lots; leftover current lots cancel (only when the target
- * schedule is deliberately smaller — conservation is checked against the
- * amended PO quantity by the caller's proposal, not here).
+ * minimal edit script the Executor proposes (update_lot / create_lot /
+ * cancel). Target phase i pairs with seq i+1 BY SEQ VALUE — never by array
+ * position, so gappy seqs (a cancelled lot between two live ones) cannot
+ * corrupt the pairing. Target phases with no live lot at their seq create a
+ * lot; live lots with no target phase cancel.
  */
 export function rePlan(
   currentLots: CurrentLot[],
   targetPhases: Phase[],
   amendedTotalQuantityRmpu: number
-): ReplanResult {
+): Result<ReplanOutcome, PlannerError> {
   const phaseError = validatePhaseQuantities(targetPhases);
   if (phaseError !== null) {
-    return { error: phaseError };
+    return new Err(phaseError);
   }
   const targetTotal = targetPhases.reduce(
     (sum, phase) => sum + phase.quantityRmpu,
     0
   );
   if (targetTotal !== amendedTotalQuantityRmpu) {
-    return {
-      error: {
-        code: "conservation_violation",
-        message: `MA phases sum to ${String(targetTotal)} RMPUs but the amended PO quantity is ${String(amendedTotalQuantityRmpu)}`,
-        detail: { targetTotal, amendedTotalQuantityRmpu },
-      },
-    };
+    return new Err({
+      code: "conservation_violation",
+      message: `MA phases sum to ${String(targetTotal)} RMPUs but the amended PO quantity is ${String(amendedTotalQuantityRmpu)}`,
+      detail: { targetTotal, amendedTotalQuantityRmpu },
+    });
   }
 
-  const sortedCurrent = [...currentLots].sort((a, b) => a.seq - b.seq);
+  const currentBySeq = new Map(
+    [...currentLots].sort((a, b) => a.seq - b.seq).map((lot) => [lot.seq, lot])
+  );
 
   const editScript: PlanEdit[] = [];
-  const pairCount = Math.min(sortedCurrent.length, targetPhases.length);
+  const pairedSeqs = new Set<number>();
 
-  for (let i = 0; i < pairCount; i++) {
-    const current = sortedCurrent[i];
-    const target = targetPhases[i];
-    if (current === undefined || target === undefined) {
-      continue;
+  targetPhases.forEach((target, index) => {
+    const seq = index + 1;
+    const current = currentBySeq.get(seq);
+    if (current === undefined) {
+      editScript.push({
+        op: "create",
+        spec: {
+          seq,
+          quantityRmpu: target.quantityRmpu,
+          startDate: target.startDate,
+          endDate: target.endDate,
+        },
+      });
+      return;
     }
+    pairedSeqs.add(seq);
     const changes: {
       quantityRmpu?: number;
       startDate?: string | null;
@@ -188,40 +202,25 @@ export function rePlan(
       editScript.push({
         op: "update",
         lotId: current.lotId,
-        seq: current.seq,
+        seq,
         changes,
       });
     }
-  }
+  });
 
-  for (let i = pairCount; i < targetPhases.length; i++) {
-    const target = targetPhases[i];
-    if (target === undefined) {
-      continue;
-    }
-    editScript.push({
-      op: "create",
-      spec: {
-        seq: i + 1,
-        quantityRmpu: target.quantityRmpu,
-        startDate: target.startDate,
-        endDate: target.endDate,
-      },
-    });
-  }
-
-  // Current lots beyond the target schedule are cancelled — the MA reduced
-  // the delivery to fewer phases.
-  for (let i = pairCount; i < sortedCurrent.length; i++) {
-    const current = sortedCurrent[i];
-    if (current !== undefined) {
-      editScript.push({ op: "cancel", lotId: current.lotId, seq: current.seq });
+  // Live lots whose seq has no target phase: the MA reduced delivery to
+  // fewer phases.
+  for (const lot of currentBySeq.values()) {
+    if (!pairedSeqs.has(lot.seq)) {
+      editScript.push({ op: "cancel", lotId: lot.lotId, seq: lot.seq });
     }
   }
 
-  return { editScript, targetTotalQuantityRmpu: targetTotal };
+  return new Ok({ editScript, targetTotalQuantityRmpu: targetTotal });
 }
 
+/** Consumed by the T8 executor wiring (the MA flow) — staged here because the
+ * planner defines the CurrentLot shape it validates. */
 export const CurrentLotSchema = z.object({
   lotId: z.number().int().positive(),
   seq: z.number().int().positive(),

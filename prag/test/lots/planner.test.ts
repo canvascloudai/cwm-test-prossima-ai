@@ -27,9 +27,9 @@ describe("planFromPhases", () => {
       { quantityRmpu: 10, endDate: "2026-12-31" },
       { quantityRmpu: 90 },
     ]);
-    expect("plan" in result).toBe(true);
-    if ("plan" in result) {
-      expect(result.plan.lots).toEqual([
+    expect(result.isOk()).toBe(true);
+    if (result.isOk()) {
+      expect(result.value.lots).toEqual([
         {
           seq: 1,
           quantityRmpu: 10,
@@ -38,7 +38,7 @@ describe("planFromPhases", () => {
         },
         { seq: 2, quantityRmpu: 90, startDate: undefined, endDate: undefined },
       ]);
-      expect(result.plan.totalQuantityRmpu).toBe(100);
+      expect(result.value.totalQuantityRmpu).toBe(100);
     }
   });
 
@@ -47,16 +47,16 @@ describe("planFromPhases", () => {
       { quantityRmpu: 10 },
       { quantityRmpu: 80 },
     ]);
-    expect("error" in result).toBe(true);
-    if ("error" in result) {
+    expect(result.isErr()).toBe(true);
+    if (result.isErr()) {
       expect(result.error.code).toBe("conservation_violation");
     }
   });
 
   it("rejects empty schedules and non-positive quantities", () => {
-    expect("error" in planFromPhases(10, [])).toBe(true);
-    expect("error" in planFromPhases(10, [{ quantityRmpu: 0 }])).toBe(true);
-    expect("error" in planFromPhases(10, [{ quantityRmpu: 2.5 }])).toBe(true);
+    expect(planFromPhases(10, []).isErr()).toBe(true);
+    expect(planFromPhases(10, [{ quantityRmpu: 0 }]).isErr()).toBe(true);
+    expect(planFromPhases(10, [{ quantityRmpu: 2.5 }]).isErr()).toBe(true);
   });
 });
 
@@ -73,13 +73,13 @@ describe("rePlan — the MA amendment scenario", () => {
       { quantityRmpu: 10, endDate: "2026-12-31" },
       { quantityRmpu: 90 },
     ]);
-    if (!("plan" in result)) {
-      throw new Error("planning failed");
+    expect(result.isOk()).toBe(true);
+    if (result.isOk()) {
+      expect(result.value.lots.map((l) => [l.seq, l.quantityRmpu])).toEqual([
+        [1, 10],
+        [2, 90],
+      ]);
     }
-    expect(result.plan.lots.map((l) => [l.seq, l.quantityRmpu])).toEqual([
-      [1, 10],
-      [2, 90],
-    ]);
   });
 
   it("MA2: updates Lot2 90→10 and creates Lot3:80", () => {
@@ -92,9 +92,9 @@ describe("rePlan — the MA amendment scenario", () => {
       ],
       100
     );
-    expect("editScript" in result).toBe(true);
-    if ("editScript" in result) {
-      expect(result.editScript).toEqual([
+    expect(result.isOk()).toBe(true);
+    if (result.isOk()) {
+      expect(result.value.editScript).toEqual([
         {
           op: "update",
           lotId: 2,
@@ -123,9 +123,9 @@ describe("rePlan — the MA amendment scenario", () => {
       [{ quantityRmpu: 100, endDate: "2027-03-31" }],
       100
     );
-    expect("editScript" in result).toBe(true);
-    if ("editScript" in result) {
-      expect(result.editScript).toEqual([
+    expect(result.isOk()).toBe(true);
+    if (result.isOk()) {
+      expect(result.value.editScript).toEqual([
         {
           op: "update",
           lotId: 1,
@@ -137,15 +137,52 @@ describe("rePlan — the MA amendment scenario", () => {
     }
   });
 
+  it("pairs by seq VALUE, so a cancelled lot's gap cannot corrupt the script", () => {
+    // seq2 was cancelled by an earlier MA; only seq1 and seq3 are live.
+    const result = rePlan(
+      [
+        { lotId: 1, seq: 1, quantityRmpu: 10 },
+        { lotId: 3, seq: 3, quantityRmpu: 90 },
+      ],
+      [
+        { quantityRmpu: 10, endDate: "2026-12-31" },
+        { quantityRmpu: 10 },
+        { quantityRmpu: 80 },
+      ],
+      100
+    );
+    expect(result.isOk()).toBe(true);
+    if (result.isOk()) {
+      // seq3 must receive the 80 target (not the 10), and seq2 is created.
+      expect(result.value.editScript).toEqual([
+        {
+          op: "update",
+          lotId: 3,
+          seq: 3,
+          changes: { quantityRmpu: 80 },
+        },
+        {
+          op: "create",
+          spec: {
+            seq: 2,
+            quantityRmpu: 10,
+            startDate: undefined,
+            endDate: undefined,
+          },
+        },
+      ]);
+    }
+  });
+
   it("returns an empty script when the MA changes nothing", () => {
     const result = rePlan(
       afterMa1,
       [{ quantityRmpu: 10, endDate: "2026-12-31" }, { quantityRmpu: 90 }],
       100
     );
-    expect("editScript" in result).toBe(true);
-    if ("editScript" in result) {
-      expect(result.editScript).toEqual([]);
+    expect(result.isOk()).toBe(true);
+    if (result.isOk()) {
+      expect(result.value.editScript).toEqual([]);
     }
   });
 
@@ -155,8 +192,8 @@ describe("rePlan — the MA amendment scenario", () => {
       [{ quantityRmpu: 10 }, { quantityRmpu: 10 }, { quantityRmpu: 70 }],
       100
     );
-    expect("error" in result).toBe(true);
-    if ("error" in result) {
+    expect(result.isErr()).toBe(true);
+    if (result.isErr()) {
       expect(result.error.code).toBe("conservation_violation");
     }
   });
@@ -169,9 +206,9 @@ describe("rePlan — the MA amendment scenario", () => {
       [{ quantityRmpu: 10, endDate: "2026-12-31" }, { quantityRmpu: 10 }],
       20
     );
-    expect("editScript" in result).toBe(true);
-    if ("editScript" in result) {
-      expect(result.editScript).toEqual([
+    expect(result.isOk()).toBe(true);
+    if (result.isOk()) {
+      expect(result.value.editScript).toEqual([
         { op: "update", lotId: 2, seq: 2, changes: { quantityRmpu: 10 } },
       ]);
     }
