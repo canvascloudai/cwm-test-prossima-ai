@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { proposeAction, type ProposedActionRow } from "../actions/service.js";
 import type { ActionError } from "../actions/types.js";
+import { assertNever } from "../shared/assert_never.js";
 import { Ok, Err, type Result } from "../shared/result.js";
 import { rePlan, type CurrentLot } from "../lots/planner.js";
 import type { MaExtraction } from "./ma.js";
@@ -111,8 +112,10 @@ async function liveLots(pool: Pool, projectId: number): Promise<CurrentLot[]> {
 async function currentAttempt(pool: Pool, documentId: number): Promise<number> {
   const res = await pool.query<{ count: string }>(
     `SELECT count(*) AS count FROM pending_actions
-     WHERE idempotency_key LIKE $1 AND status <> 'pending'`,
-    [`ma-doc-${documentId}%`]
+     WHERE (idempotency_key LIKE $1 OR idempotency_key LIKE $2)
+       AND status <> 'pending'`,
+    // Delimiter-aware: `ma-doc-12` must not count `ma-doc-120`'s keys.
+    [`ma-doc-${documentId}:%`, `ma-doc-${documentId}-r%`]
   );
   return Number(res.rows[0]?.count ?? "0");
 }
@@ -160,55 +163,67 @@ export async function proposeMaAmendment(
       });
     }
     for (const edit of plan.value.editScript) {
-      if (edit.op === "update") {
-        const proposed = await proposeAction(pool, {
-          actionType: "update_lot",
-          payload: {
-            projectId,
-            lotId: edit.lotId,
-            quantityRmpu: edit.changes.quantityRmpu,
-            startDate: edit.changes.startDate ?? undefined,
-            endDate: edit.changes.endDate ?? undefined,
-          },
-          idempotencyKey: `${prefix}:update_lot:${String(edit.lotId)}`,
-          proposedBy,
-        });
-        if (proposed.isErr()) {
-          return new Err(proposed.error);
+      switch (edit.op) {
+        case "update": {
+          // Dates pass through UNCHANGED: null is the planner's explicit
+          // clear-an-omitted-date signal — collapsing it to undefined would
+          // silently keep the stale date.
+          const proposed = await proposeAction(pool, {
+            actionType: "update_lot",
+            payload: {
+              projectId,
+              lotId: edit.lotId,
+              quantityRmpu: edit.changes.quantityRmpu,
+              startDate: edit.changes.startDate,
+              endDate: edit.changes.endDate,
+            },
+            idempotencyKey: `${prefix}:update_lot:${String(edit.lotId)}`,
+            proposedBy,
+          });
+          if (proposed.isErr()) {
+            return new Err(proposed.error);
+          }
+          actions.push(proposed.value);
+          break;
         }
-        actions.push(proposed.value);
-      } else if (edit.op === "create") {
-        const proposed = await proposeAction(pool, {
-          actionType: "create_lot",
-          payload: {
-            projectId,
-            seq: edit.spec.seq,
-            quantityRmpu: edit.spec.quantityRmpu,
-            startDate: edit.spec.startDate,
-            endDate: edit.spec.endDate,
-          },
-          idempotencyKey: `${prefix}:create_lot:${String(edit.spec.seq)}`,
-          proposedBy,
-        });
-        if (proposed.isErr()) {
-          return new Err(proposed.error);
+        case "create": {
+          const proposed = await proposeAction(pool, {
+            actionType: "create_lot",
+            payload: {
+              projectId,
+              seq: edit.spec.seq,
+              quantityRmpu: edit.spec.quantityRmpu,
+              startDate: edit.spec.startDate,
+              endDate: edit.spec.endDate,
+            },
+            idempotencyKey: `${prefix}:create_lot:${String(edit.spec.seq)}`,
+            proposedBy,
+          });
+          if (proposed.isErr()) {
+            return new Err(proposed.error);
+          }
+          actions.push(proposed.value);
+          break;
         }
-        actions.push(proposed.value);
-      } else {
-        const proposed = await proposeAction(pool, {
-          actionType: "update_lot",
-          payload: {
-            projectId,
-            lotId: edit.lotId,
-            status: "cancelled",
-          },
-          idempotencyKey: `${prefix}:cancel_lot:${String(edit.lotId)}`,
-          proposedBy,
-        });
-        if (proposed.isErr()) {
-          return new Err(proposed.error);
+        case "cancel": {
+          const proposed = await proposeAction(pool, {
+            actionType: "update_lot",
+            payload: {
+              projectId,
+              lotId: edit.lotId,
+              status: "cancelled",
+            },
+            idempotencyKey: `${prefix}:cancel_lot:${String(edit.lotId)}`,
+            proposedBy,
+          });
+          if (proposed.isErr()) {
+            return new Err(proposed.error);
+          }
+          actions.push(proposed.value);
+          break;
         }
-        actions.push(proposed.value);
+        default:
+          assertNever(edit);
       }
     }
   }

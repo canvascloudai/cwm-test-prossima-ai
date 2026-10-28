@@ -290,10 +290,53 @@ describe("amend-from-ma — the operator's MA lifecycle", () => {
     expect(secondMa2Actions[0]?.id).not.toBe(doomed?.id);
     await approveAll(secondMa2Actions);
 
+    // MA1 → serials 1..5; MA2 → 6..8 — dense, rejection consumed nothing.
+    // (The ticket's "1..6" figure predates counting the re-plan's ledger
+    // rows — every applied change serializes, including lot edits/creates.)
     const allSerials = await serialsFor(projectId);
     expect(allSerials.map((sr) => sr.srNo)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
     expect(allSerials[5]?.field).toBe("gstRate");
     expect(allSerials[5]?.newValue).toBe(12);
+  });
+
+  it("clears a lot date the revised schedule omits", async () => {
+    const { projectId } = await seedProject("PO-MA-005");
+    cannedContent = JSON.stringify({
+      maNumber: { value: "MA-1", quote: "Modification Advice No. MA-1" },
+      amendedFields: [],
+      deliverySchedule: {
+        phases: [
+          // No endDate: the planner emits an explicit clear for the dated lot.
+          { quantityRmpu: 10, quote: "10 in phase 1" },
+          { quantityRmpu: 90, quote: "90 in phase 2" },
+        ],
+        quote: "revised schedule",
+      },
+    });
+    const documentId = await uploadMa(
+      "PO-MA-005",
+      "Modification Advice No. MA-1 revised schedule"
+    );
+    const res = await amend(documentId);
+    expect(res.status).toBe(201);
+    const updateAction = (res.body.actions ?? []).find(
+      (a) => a.actionType === "update_lot"
+    );
+    const clearedItem = updateAction?.rendering.items.find(
+      (i) => i.label === "End date"
+    );
+    expect(clearedItem?.oldValue).toBe("2026-12-31");
+    expect(clearedItem?.newValue).toBe("—");
+    await approveAll(res.body.actions ?? []);
+    const rows = await db.pool.query<{ end_date: string | null }>(
+      `SELECT l.end_date FROM lots l JOIN projects p ON p.id = l.project_id
+       WHERE p.po_number = 'PO-MA-005' AND l.seq = 1`
+    );
+    expect(rows.rows[0]?.end_date).toBeNull();
+    const serials = await serialsFor(projectId);
+    expect(serials[0]?.field).toBe("endDate");
+    expect(serials[0]?.oldValue).toBe("2026-12-31");
+    expect(serials[0]?.newValue).toBeNull();
   });
 
   it("cancels lots the MA reduces away", async () => {
