@@ -96,6 +96,13 @@ export type IntakeOutcome = {
   duplicate: boolean;
 };
 
+/** Header-safe: the stored filename rides the content-disposition header on
+ * download, so non-printable characters and quote/backslash (which break the
+ * RFC 6266 quoted-string) are replaced at intake. */
+function sanitizeFilename(name: string): string {
+  return name.replace(/[^\x20-\x7E]/g, "_").replace(/["\\]/g, "_");
+}
+
 function isPdf(input: IntakeInput): boolean {
   return (
     input.mimeType === "application/pdf" ||
@@ -173,7 +180,9 @@ export async function ingestDocument(
         input.maNumber ?? null,
         sha256,
         storageKey,
-        input.originalFilename ?? null,
+        input.originalFilename === undefined
+          ? null
+          : sanitizeFilename(input.originalFilename),
         input.mimeType ?? null,
         extraction.pageCount,
         extraction.text,

@@ -61,6 +61,7 @@ type UploadResult = {
       needsOcr: boolean;
       sha256: string;
       storageKey: string;
+      originalFilename: string | null;
     };
     duplicate?: boolean;
     error?: { type: string; message: string };
@@ -142,6 +143,46 @@ describe("document intake", () => {
     const res = await upload(pdf, { docKind: "template" });
     expect(res.status).toBe(400);
     expect(res.body.error?.message).toContain("docKind");
+  });
+
+  it("sanitizes hostile filenames for the download header", async () => {
+    const pdf = await digitalPdf("Hostile Filename Check");
+    const form = new FormData();
+    form.append("docKind", "other");
+    form.append("file", pdf, {
+      filename: 'evil"\r\nquote.html',
+      contentType: "application/pdf",
+    });
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/documents",
+      payload: form,
+      headers: form.getHeaders(),
+    });
+    expect(res.statusCode).toBe(201);
+    const doc = (res.json() as UploadResult["body"]).document;
+    expect(doc?.originalFilename).not.toContain('"');
+    expect(doc?.originalFilename).not.toContain("\r");
+    const file = await app.inject({
+      method: "GET",
+      path: `/api/documents/${String(doc?.id)}/file`,
+    });
+    expect(file.statusCode).toBe(200);
+    expect(file.headers["content-disposition"]).not.toContain('"\r');
+  });
+
+  it("rejects uploads over the size cap", async () => {
+    const big = Buffer.alloc(11 * 1024 * 1024, 0x41);
+    const form = new FormData();
+    form.append("docKind", "other");
+    form.append("file", big, { filename: "big.bin" });
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/documents",
+      payload: form,
+      headers: form.getHeaders(),
+    });
+    expect(res.statusCode).toBe(400);
   });
 
   it("serves metadata and the stored file back", async () => {

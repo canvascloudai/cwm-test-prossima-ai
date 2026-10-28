@@ -26,6 +26,12 @@ const UploadFieldsSchema = z.object({
 
 const ID_SCHEMA = z.coerce.number().int().positive();
 
+const StoredFileRowSchema = z.object({
+  storage_key: z.string().min(1),
+  mime_type: z.string().nullable(),
+  original_filename: z.string().nullable(),
+});
+
 const DOCUMENT_RESPONSE_SCHEMA = z.object({
   id: z.number(),
   docKind: z.enum(DOC_KINDS),
@@ -70,8 +76,32 @@ export function registerDocumentsRoute(
   });
 
   app.post("/api/documents", async (req, reply) => {
-    const part = await req.file();
-    if (part === undefined) {
+    // Iterate parts in arrival order but buffer fields independently of the
+    // file, so clients that put the file part FIRST still get their fields.
+    const fields: Record<string, string> = {};
+    let fileData: Buffer | null = null;
+    let filename: string | undefined;
+    let mimeType: string | undefined;
+    try {
+      for await (const part of req.parts()) {
+        if (part.type === "file") {
+          filename = part.filename;
+          mimeType = part.mimetype;
+          fileData = await part.toBuffer();
+          continue;
+        }
+        fields[part.fieldname] = String(part.value ?? "");
+      }
+    } catch (err) {
+      appLogger().warn({ err: normalizeError(err).message }, "upload rejected");
+      return reply.status(400).send({
+        error: {
+          type: "validation",
+          message: `upload rejected: ${normalizeError(err).message}`,
+        },
+      });
+    }
+    if (fileData === null) {
       return reply.status(400).send({
         error: {
           type: "validation",
@@ -79,14 +109,7 @@ export function registerDocumentsRoute(
         },
       });
     }
-    const rawFields: Record<string, string> = {};
-    for (const [key, field] of Object.entries(part.fields)) {
-      const first = Array.isArray(field) ? field[0] : field;
-      if (first !== undefined && "value" in first) {
-        rawFields[key] = String(first.value);
-      }
-    }
-    const parsed = UploadFieldsSchema.safeParse(rawFields);
+    const parsed = UploadFieldsSchema.safeParse(fields);
     if (!parsed.success) {
       return reply.status(400).send({
         error: {
@@ -96,29 +119,13 @@ export function registerDocumentsRoute(
       });
     }
 
-    let data: Buffer;
-    try {
-      data = await part.toBuffer();
-    } catch (err) {
-      appLogger().warn(
-        { err: normalizeError(err).message },
-        "upload size rejected"
-      );
-      return reply.status(400).send({
-        error: {
-          type: "validation",
-          message: `file exceeds the ${String(MAX_UPLOAD_BYTES)}-byte upload cap`,
-        },
-      });
-    }
-
     const result = await ingestDocument(pool, storage, {
-      data,
+      data: fileData,
       docKind: parsed.data.docKind,
       poNumber: parsed.data.poNumber,
       maNumber: parsed.data.maNumber,
-      originalFilename: part.filename,
-      mimeType: part.mimetype,
+      originalFilename: filename,
+      mimeType,
     });
     if (result.isErr()) {
       const { statusCode, payload } = errorBody({
@@ -177,14 +184,8 @@ export function registerDocumentsRoute(
         "SELECT storage_key, mime_type, original_filename FROM documents WHERE id = $1",
         [id.data]
       );
-      const row = res.rows[0] as
-        | {
-            storage_key: string;
-            mime_type: string | null;
-            original_filename: string | null;
-          }
-        | undefined;
-      if (row === undefined) {
+      const parsedRow = StoredFileRowSchema.safeParse(res.rows[0]);
+      if (!parsedRow.success) {
         return reply.status(404).send({
           error: {
             type: "not_found",
@@ -192,6 +193,7 @@ export function registerDocumentsRoute(
           },
         });
       }
+      const row = parsedRow.data;
       try {
         const data = await storage.get(row.storage_key);
         return reply
