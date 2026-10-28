@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { fromError } from "zod-validation-error";
 
 import { normalizeError } from "../shared/errors.js";
 import { Ok, Err, type Result } from "../shared/result.js";
@@ -46,8 +47,6 @@ const ChatResponseSchema = z.object({
     )
     .min(1),
 });
-type ChatResponse = z.infer<typeof ChatResponseSchema>;
-
 /** Strips optional markdown fences some models wrap JSON in. */
 function stripJsonFences(text: string): string {
   const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/.exec(text.trim());
@@ -88,7 +87,11 @@ export async function completeStructured<T>(
       type: "json_schema",
       json_schema: {
         name: request.schemaName,
-        strict: true,
+        // strict mode demands every object key in `required`; schemas with
+        // optional fields (the PO extraction has several) must go out with
+        // strict:false or strict-enforcing backends reject every request.
+        // The zod validation of the output is the real guarantee either way.
+        strict: isStrictCapable(jsonSchema),
         schema: jsonSchema,
       },
     },
@@ -128,22 +131,32 @@ export async function completeStructured<T>(
   if (!chat.success) {
     return new Err({
       type: "bad_output",
-      message: `LLM response shape invalid: ${fromIssue(chat.error)}`,
+      message: `LLM response shape invalid: ${fromError(chat.error)}`,
     });
   }
   const content = chat.data.choices[0]?.message.content ?? "";
-  const parsed = request.schema.safeParse(JSON.parse(stripJsonFences(content)));
-  if (!parsed.success) {
-    return new Err({
-      type: "bad_output",
-      message: `LLM output failed schema validation: ${fromIssue(parsed.error)}`,
-    });
-  }
-  return new Ok(parsed.data);
+  return parseStructuredOutput(request.schema, content);
 }
 
-function fromIssue(error: z.ZodError): string {
-  return error.issues[0]?.message ?? "unknown validation failure";
+/** True when every object node in the JSON schema lists all of its
+ * properties in `required` — the precondition OpenAI strict mode demands. */
+function isStrictCapable(value: unknown): boolean {
+  if (Array.isArray(value)) {
+    return value.every((entry) => isStrictCapable(entry));
+  }
+  if (typeof value !== "object" || value === null) {
+    return true;
+  }
+  const properties = "properties" in value ? value["properties"] : undefined;
+  const required = "required" in value ? value["required"] : undefined;
+  if (typeof properties === "object" && properties !== null) {
+    const keyCount = Object.keys(properties).length;
+    const requiredCount = Array.isArray(required) ? required.length : 0;
+    if (requiredCount < keyCount) {
+      return false;
+    }
+  }
+  return Object.values(value).every((entry) => isStrictCapable(entry));
 }
 
 /** Test seam: parse a canned completion through the same schema path the
@@ -165,10 +178,8 @@ export function parseStructuredOutput<T>(
   if (!parsed.success) {
     return new Err({
       type: "bad_output",
-      message: `LLM output failed schema validation: ${fromIssue(parsed.error)}`,
+      message: `LLM output failed schema validation: ${fromError(parsed.error)}`,
     });
   }
   return new Ok(parsed.data);
 }
-
-export type { ChatResponse };

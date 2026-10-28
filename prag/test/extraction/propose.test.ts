@@ -83,6 +83,8 @@ const CANNED_EXTRACTION = {
 beforeAll(async () => {
   db = await createTestDb();
   llmServer = createServer((req, res) => {
+    // Drain the request body, or `end` never fires and the fetch hangs.
+    req.resume();
     req.on("end", () => {
       res.writeHead(200, { "content-type": "application/json" });
       res.end(JSON.stringify(llmCompletion(cannedContent)));
@@ -224,6 +226,56 @@ describe("propose-from-po", () => {
     const firstIds = (first.body.actions ?? []).map((a) => a.id);
     const secondIds = (second.body.actions ?? []).map((a) => a.id);
     expect(secondIds).toEqual(firstIds);
+  });
+
+  it("starts a fresh attempt after a rejection instead of replaying dead rows", async () => {
+    await seedMaster("consignees", "Fresh Attempt Railway");
+    cannedContent = JSON.stringify(CANNED_EXTRACTION);
+    const pdf = await digitalPdf("Fresh attempt PO-2026-IR-0451 100 RMPUs");
+    const documentId = await uploadPo(pdf, "po");
+    const first = await propose(documentId);
+    const firstActions = first.body.actions ?? [];
+    const master = firstActions.find(
+      (a) => a.actionType === "create_master_value"
+    );
+    if (master === undefined) {
+      throw new Error("no master action proposed");
+    }
+    await app.inject({
+      method: "POST",
+      url: `/api/actions/${String(master.id)}/reject`,
+      payload: { decidedBy: "operator" },
+    });
+
+    const second = await propose(documentId);
+    expect(second.status).toBe(201);
+    const secondActions = second.body.actions ?? [];
+    const secondMaster = secondActions.find(
+      (a) => a.actionType === "create_master_value"
+    );
+    const project = secondActions.find(
+      (a) => a.actionType === "create_project"
+    );
+    expect(secondMaster?.id).not.toBe(master.id);
+    // The fresh project references the FRESH master action, never the dead one.
+    expect(project?.payload.inspectionAgency?.pendingActionId).toBe(
+      secondMaster?.id
+    );
+  });
+
+  it("emits no proposals when the LLM output is unparseable", async () => {
+    await seedMaster("consignees", "Malformed Railway");
+    cannedContent = "I could not extract anything structured, sorry.";
+    const pdf = await digitalPdf("Malformed output check 100 RMPUs");
+    const documentId = await uploadPo(pdf, "po");
+    const res = await propose(documentId);
+    expect(res.status).toBe(502);
+    expect(res.body.error?.message).toContain("not JSON");
+    const pending = await db.pool.query<{ count: string }>(
+      "SELECT count(*) AS count FROM pending_actions WHERE idempotency_key LIKE $1",
+      [`po-doc-${String(documentId)}%`]
+    );
+    expect(Number(pending.rows[0]?.count)).toBe(0);
   });
 
   it("approves the chain end-to-end into a live project", async () => {

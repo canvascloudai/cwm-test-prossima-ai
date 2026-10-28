@@ -93,6 +93,27 @@ describe("completeStructured", () => {
     expect(messages[1]?.content).toBe("what is the answer?");
   });
 
+  it("sends strict:false when the schema has optional fields", async () => {
+    canned = { status: 200, payload: llmCompletion('{"answer": 1}') };
+    const OptSchema = z.object({
+      answer: z.number(),
+      note: z.string().optional(),
+    });
+    const result = await completeStructured(config(), {
+      system: "s",
+      user: "u",
+      schema: OptSchema,
+      schemaName: "opt_schema",
+    });
+    expect(result.isOk()).toBe(true);
+    const responseFormat = lastRequest.body["response_format"] as {
+      json_schema: { strict: boolean };
+    };
+    // Optional fields cannot satisfy OpenAI strict mode — honest flag beats
+    // a strict:true the backend would reject every request for.
+    expect(responseFormat.json_schema.strict).toBe(false);
+  });
+
   it("strips markdown fences around the JSON", async () => {
     canned = {
       status: 200,

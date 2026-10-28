@@ -1,11 +1,7 @@
 import type { Pool } from "pg";
 import { z } from "zod";
 
-import {
-  getAction,
-  proposeAction,
-  type ProposedActionRow,
-} from "../actions/service.js";
+import { proposeAction, type ProposedActionRow } from "../actions/service.js";
 import type { ActionError, PartyRef } from "../actions/types.js";
 import { planFromPhases } from "../lots/planner.js";
 import { matchMasterValue } from "../masterdata/match.js";
@@ -22,7 +18,10 @@ import type { PoExtraction } from "./po.js";
  * reject (the match candidates surface in the operator's own search).
  *
  * Idempotency keys derive from the source document, so re-running the
- * extraction replays the same proposals instead of duplicating them.
+ * extraction replays the same PENDING proposals instead of duplicating them.
+ * Once any proposal from an attempt is decided (approved/rejected/failed),
+ * the next run starts a fresh attempt (suffixed keys) — decided rows are
+ * never replayed, and fresh party references always point at live actions.
  */
 
 export const ProposeFromPoInputSchema = z.object({
@@ -37,40 +36,58 @@ export type ProposeFromPoInput = z.infer<typeof ProposeFromPoInputSchema>;
 type MasterPartyKind = "consignee" | "inspection_agency" | "machine_category";
 
 type PartyPlan = {
+  kind: MasterPartyKind;
+  name: string;
   ref: PartyRef;
-  /** Set when this call proposed a create_master_value action. */
-  createdActionId?: number;
+  /** The proposed create_master_value row, when this call created/replayed one. */
+  action?: ProposedActionRow;
 };
 
 async function planParty(
   pool: Pool,
   kind: MasterPartyKind,
-  extractedName: string,
+  name: string,
   idempotencyPrefix: string,
   proposedBy: string
 ): Promise<Result<PartyPlan, ActionError>> {
-  const match = await matchMasterValue(pool, kind, extractedName);
+  const match = await matchMasterValue(pool, kind, name);
   if (match.isErr()) {
     return new Err(match.error);
   }
   if (match.value.outcome === "matched") {
     return new Ok({
+      kind,
+      name,
       ref: { mode: "existing", masterRowId: match.value.match.id },
     });
   }
   const created = await proposeAction(pool, {
     actionType: "create_master_value",
-    payload: { kind, name: extractedName },
-    idempotencyKey: `${idempotencyPrefix}:master:${kind}:${extractedName}`,
+    payload: { kind, name },
+    idempotencyKey: `${idempotencyPrefix}:master:${kind}:${name}`,
     proposedBy,
   });
   if (created.isErr()) {
     return new Err(created.error);
   }
   return new Ok({
+    kind,
+    name,
     ref: { mode: "new", pendingActionId: created.value.id },
-    createdActionId: created.value.id,
+    action: created.value,
   });
+}
+
+/** Attempt number for this document: how many of its prior proposals are
+ * already decided. Zero → first attempt (unsuffixed keys); each decided run
+ * pushes the next run to a fresh suffixed keyspace. */
+async function currentAttempt(pool: Pool, documentId: number): Promise<number> {
+  const res = await pool.query<{ count: string }>(
+    `SELECT count(*) AS count FROM pending_actions
+     WHERE idempotency_key LIKE $1 AND status <> 'pending'`,
+    [`po-doc-${documentId}%`]
+  );
+  return Number(res.rows[0]?.count ?? "0");
 }
 
 export async function proposeProjectFromPo(
@@ -78,7 +95,11 @@ export async function proposeProjectFromPo(
   input: ProposeFromPoInput,
   extraction: PoExtraction
 ): Promise<Result<ProposedActionRow[], ActionError>> {
-  const prefix = `po-doc-${input.documentId}`;
+  const attempt = await currentAttempt(pool, input.documentId);
+  const prefix =
+    attempt === 0
+      ? `po-doc-${input.documentId}`
+      : `po-doc-${input.documentId}-r${String(attempt)}`;
   const proposedBy = input.proposedBy;
 
   const categoryName =
@@ -92,16 +113,16 @@ export async function proposeProjectFromPo(
     ["machine_category", categoryName],
   ];
 
-  const partyRefs: PartyRef[] = [];
-  const createdMasterActionIds: number[] = [];
+  const masterRows: ProposedActionRow[] = [];
+  const refsByKind = new Map<MasterPartyKind, PartyRef>();
   for (const [kind, name] of parties) {
     const plan = await planParty(pool, kind, name, prefix, proposedBy);
     if (plan.isErr()) {
       return new Err(plan.error);
     }
-    partyRefs.push(plan.value.ref);
-    if (plan.value.createdActionId !== undefined) {
-      createdMasterActionIds.push(plan.value.createdActionId);
+    refsByKind.set(plan.value.kind, plan.value.ref);
+    if (plan.value.action !== undefined) {
+      masterRows.push(plan.value.action);
     }
   }
 
@@ -125,9 +146,9 @@ export async function proposeProjectFromPo(
     payload: {
       name: extraction.name.value,
       poNumber: extraction.poNumber.value,
-      consignee: partyRefs[0],
-      inspectionAgency: partyRefs[1],
-      machineCategory: partyRefs[2],
+      consignee: refsByKind.get("consignee"),
+      inspectionAgency: refsByKind.get("inspection_agency"),
+      machineCategory: refsByKind.get("machine_category"),
       rmpuType: extraction.rmpuType.value,
       startDate: input.startDate,
       poEndDate: extraction.poEndDate?.value,
@@ -150,16 +171,5 @@ export async function proposeProjectFromPo(
 
   // Ordered response: master-value creations first, project last — the
   // approval queue works dependencies-first.
-  const rows: ProposedActionRow[] = [];
-  for (const id of [...createdMasterActionIds, project.value.id]) {
-    const row = await getAction(pool, id);
-    if (row === null) {
-      return new Err({
-        type: "storage",
-        message: `proposed action ${String(id)} not found after insert`,
-      });
-    }
-    rows.push(row);
-  }
-  return new Ok(rows);
+  return new Ok([...masterRows, project.value]);
 }
