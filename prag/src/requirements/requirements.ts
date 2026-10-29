@@ -1,6 +1,8 @@
 import type { Pool } from "pg";
 import { z } from "zod";
 
+import { isUniqueViolation } from "../actions/registry.js";
+import { normalizeError } from "../shared/errors.js";
 import { Ok, Err, type Result } from "../shared/result.js";
 
 /**
@@ -163,9 +165,15 @@ export async function createRequirement(
     }
     return new Ok(row);
   } catch (err) {
+    if (isUniqueViolation(err)) {
+      return new Err({
+        type: "conflict",
+        message: "this document type is already required on this lot",
+      });
+    }
     return new Err({
       type: "storage",
-      message: `requirement insert failed: ${err instanceof Error ? err.message : String(err)}`,
+      message: `requirement insert failed: ${normalizeError(err).message}`,
     });
   }
 }
@@ -228,9 +236,19 @@ export async function listRequirementsForLot(
   pool: Pool,
   lotId: number
 ): Promise<RequirementRow[]> {
+  return listRequirementsForLots(pool, [lotId]);
+}
+
+export async function listRequirementsForLots(
+  pool: Pool,
+  lotIds: number[]
+): Promise<RequirementRow[]> {
+  if (lotIds.length === 0) {
+    return [];
+  }
   const res = await pool.query(
-    `SELECT * FROM lot_document_requirements WHERE lot_id = $1 ORDER BY id`,
-    [lotId]
+    "SELECT * FROM lot_document_requirements WHERE lot_id = ANY($1) ORDER BY id",
+    [lotIds]
   );
   return res.rows.map((row) => parseRow(row)).filter((row) => row !== null);
 }

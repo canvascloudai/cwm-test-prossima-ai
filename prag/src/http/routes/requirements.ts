@@ -22,8 +22,11 @@ export function registerRequirementsRoute(
     "/api/lots/:lotId/requirements",
     async (req, reply) => {
       const lotId = LOT_ID_SCHEMA.safeParse(req.params.lotId);
+      const rawBody = z
+        .record(z.string(), z.unknown())
+        .safeParse(req.body ?? {});
       const parsed = CreateRequirementInputSchema.safeParse({
-        ...(req.body as Record<string, unknown>),
+        ...(rawBody.success ? rawBody.data : {}),
         lotId: lotId.success ? lotId.data : -1,
       });
       if (!lotId.success || !parsed.success) {

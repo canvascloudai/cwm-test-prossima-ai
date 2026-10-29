@@ -10,8 +10,9 @@ import {
 } from "../../actions/service.js";
 import {
   createRequirement,
-  listRequirementsForLot,
+  listRequirementsForLots,
   transitionRequirement,
+  type RequirementRow,
 } from "../../requirements/requirements.js";
 import { errorBody } from "../errors.js";
 import {
@@ -300,10 +301,19 @@ ${unassigned === undefined ? "" : `<p><a href="/queue">${String(unassigned)} pen
               `<option value="${String(d.id)}">${escapeHtml(d.name)}</option>`
           )
           .join("");
+        // One batched fetch for every lot of the project (GEN14): grouped
+        // in-process below.
+        const lotIds = lots.rows.map((lot) => Number(lot["id"]));
+        const requirementsByLot = new Map<number, RequirementRow[]>();
+        for (const requirement of await listRequirementsForLots(pool, lotIds)) {
+          const existing = requirementsByLot.get(requirement.lotId) ?? [];
+          existing.push(requirement);
+          requirementsByLot.set(requirement.lotId, existing);
+        }
         const requirementBlocks: string[] = [];
         for (const lot of lots.rows) {
           const lotId = Number(lot["id"]);
-          const requirements = await listRequirementsForLot(pool, lotId);
+          const requirements = requirementsByLot.get(lotId) ?? [];
           const requirementRows = requirements
             .map(
               (requirement) => `<tr>

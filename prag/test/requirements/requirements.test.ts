@@ -103,6 +103,16 @@ describe("document requirements", () => {
     };
     expect(uploaded.requirement.status).toBe("requested");
 
+    const duplicate = await app.inject({
+      method: "POST",
+      url: `/api/lots/${String(lotId)}/requirements`,
+      payload: { documentTypeId: docType[0], source: "upload" },
+    });
+    expect(duplicate.statusCode).toBe(409);
+    expect(
+      (duplicate.json() as { error: { message: string } }).error.message
+    ).toContain("already required");
+
     const emailNoDept = await app.inject({
       method: "POST",
       url: `/api/lots/${String(lotId)}/requirements`,
