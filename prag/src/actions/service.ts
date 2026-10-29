@@ -81,7 +81,7 @@ function mapRow(row: z.infer<typeof ACTION_ROW_SCHEMA>): ProposedActionRow {
   };
 }
 
-function parseRow(value: unknown): ProposedActionRow | null {
+export function parseActionRow(value: unknown): ProposedActionRow | null {
   const parsed = ACTION_ROW_SCHEMA.safeParse(value);
   return parsed.success ? mapRow(parsed.data) : null;
 }
@@ -101,7 +101,7 @@ async function fetchRow(
     "SELECT * FROM pending_actions WHERE id = $1",
     [id]
   );
-  return parseRow(res.rows[0]);
+  return parseActionRow(res.rows[0]);
 }
 
 export async function proposeAction(
@@ -129,7 +129,7 @@ export async function proposeAction(
       "SELECT * FROM pending_actions WHERE idempotency_key = $1",
       [input.idempotencyKey]
     );
-    const existing = parseRow(res.rows[0]);
+    const existing = parseActionRow(res.rows[0]);
     if (existing !== null) {
       return new Ok(existing);
     }
@@ -222,7 +222,7 @@ export async function approveAction(
       "SELECT * FROM pending_actions WHERE id = $1 FOR UPDATE",
       [id]
     );
-    const row = parseRow(res.rows[0]);
+    const row = parseActionRow(res.rows[0]);
     if (row === null) {
       await client.query("COMMIT");
       inTransaction = false;
@@ -307,7 +307,7 @@ export async function approveAction(
        RETURNING *`,
       [id, decidedBy, JSON.stringify(outcome.result ?? null)]
     );
-    const updatedRow = parseRow(updated.rows[0]);
+    const updatedRow = parseActionRow(updated.rows[0]);
     if (updatedRow === null) {
       throw new ActionFailedError(
         "storage",
@@ -371,7 +371,7 @@ export async function rejectAction(
       "SELECT * FROM pending_actions WHERE id = $1 FOR UPDATE",
       [id]
     );
-    const row = parseRow(res.rows[0]);
+    const row = parseActionRow(res.rows[0]);
     if (row === null) {
       await client.query("COMMIT");
       inTransaction = false;
@@ -391,7 +391,7 @@ export async function rejectAction(
        WHERE id = $1 RETURNING *`,
       [id, decidedBy]
     );
-    const updatedRow = parseRow(updated.rows[0]);
+    const updatedRow = parseActionRow(updated.rows[0]);
     if (updatedRow === null) {
       throw new ActionFailedError(
         "storage",
@@ -433,7 +433,7 @@ export async function revisePendingAction(
       "SELECT * FROM pending_actions WHERE id = $1 FOR UPDATE",
       [id]
     );
-    const row = parseRow(res.rows[0]);
+    const row = parseActionRow(res.rows[0]);
     if (row === null) {
       await client.query("COMMIT");
       inTransaction = false;
@@ -464,7 +464,7 @@ export async function revisePendingAction(
        WHERE id = $1 RETURNING *`,
       [id, JSON.stringify(parsed.data), JSON.stringify(rendering)]
     );
-    const updatedRow = parseRow(updated.rows[0]);
+    const updatedRow = parseActionRow(updated.rows[0]);
     if (updatedRow === null) {
       throw new ActionFailedError(
         "storage",
@@ -515,7 +515,9 @@ export async function listActions(
     `SELECT * FROM pending_actions ${where} ORDER BY id DESC LIMIT 200`,
     params
   );
-  return res.rows.map((row) => parseRow(row)).filter((row) => row !== null);
+  return res.rows
+    .map((row) => parseActionRow(row))
+    .filter((row) => row !== null);
 }
 
 export async function getAction(

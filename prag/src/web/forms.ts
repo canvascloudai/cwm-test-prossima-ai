@@ -133,10 +133,7 @@ export function editableEntries(
         return [];
       }
       return changes.flatMap((change, index) => {
-        const changeRecord =
-          typeof change === "object" && change !== null
-            ? (change as Record<string, unknown>)
-            : {};
+        const changeRecord = isRecord(change) ? change : {};
         const field = String(changeRecord["field"] ?? "");
         return [
           entry(

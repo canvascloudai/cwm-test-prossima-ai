@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import {
   approveAction,
+  parseActionRow,
   rejectAction,
   revisePendingAction,
 } from "../../actions/service.js";
@@ -23,6 +24,10 @@ import { appLogger } from "../../logger.js";
  * cookie except /login and /healthz (the JSON API keeps its own contract;
  * its hardening rides T15).
  */
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
 
 function escapeHtml(value: string): string {
   return value
@@ -207,18 +212,21 @@ ${unassigned === undefined ? "" : `<p><a href="/queue">${String(unassigned)} pen
 
     webApp.get("/queue", async (_req, reply) => {
       const res = await pool.query(
-        `SELECT id, action_type, rendering, proposed_by, created_at
-         FROM pending_actions WHERE status = 'pending' ORDER BY id ASC`
+        `SELECT * FROM pending_actions WHERE status = 'pending' ORDER BY id ASC`
       );
+      // id ASC is dependencies-first in practice: the proposal builders
+      // create master-value actions before the actions that reference them.
       const cards = res.rows
+        .map((row) => parseActionRow(row))
+        .filter((row) => row !== null)
         .map((row) =>
           actionCardHtml(
             {
-              id: row["id"] as number,
-              actionType: row["action_type"] as string,
-              rendering: row["rendering"] as ActionCard["rendering"],
-              proposedBy: row["proposed_by"] as string,
-              createdAt: row["created_at"] as Date,
+              id: row.id,
+              actionType: row.actionType,
+              rendering: row.rendering,
+              proposedBy: row.proposedBy,
+              createdAt: row.createdAt,
             },
             true
           )
@@ -265,8 +273,8 @@ ${unassigned === undefined ? "" : `<p><a href="/queue">${String(unassigned)} pen
           [id.data]
         );
         const pending = await pool.query(
-          `SELECT id, action_type, rendering, proposed_by, created_at
-           FROM pending_actions WHERE project_id = $1 AND status = 'pending' ORDER BY id ASC`,
+          `SELECT * FROM pending_actions
+           WHERE project_id = $1 AND status = 'pending' ORDER BY id ASC`,
           [id.data]
         );
         const lotRows = lots.rows
@@ -293,14 +301,16 @@ ${unassigned === undefined ? "" : `<p><a href="/queue">${String(unassigned)} pen
           )
           .join("\n");
         const pendingCards = pending.rows
+          .map((row) => parseActionRow(row))
+          .filter((row) => row !== null)
           .map((row) =>
             actionCardHtml(
               {
-                id: row["id"] as number,
-                actionType: row["action_type"] as string,
-                rendering: row["rendering"] as ActionCard["rendering"],
-                proposedBy: row["proposed_by"] as string,
-                createdAt: row["created_at"] as Date,
+                id: row.id,
+                actionType: row.actionType,
+                rendering: row.rendering,
+                proposedBy: row.proposedBy,
+                createdAt: row.createdAt,
               },
               true
             )
@@ -331,35 +341,31 @@ ${pendingCards === "" ? "<p>Nothing pending.</p>" : pendingCards}
             .send(layout("Bad request", "<p>Invalid action id.</p>"));
         }
         const res = await pool.query(
-          "SELECT action_type, payload, rendering, status FROM pending_actions WHERE id = $1",
+          "SELECT * FROM pending_actions WHERE id = $1",
           [id.data]
         );
-        const row = res.rows[0] as
-          | {
-              action_type: string;
-              payload: Record<string, unknown>;
-              rendering: ActionCard["rendering"];
-              status: string;
-            }
-          | undefined;
-        if (row === undefined) {
+        const parsedAction = parseActionRow(res.rows[0]);
+        if (parsedAction === null) {
           return reply
             .type("text/html")
             .code(404)
             .send(layout("Not found", "<p>Action not found.</p>"));
         }
-        if (row.status !== "pending") {
+        if (parsedAction.status !== "pending") {
           return reply
             .type("text/html")
             .code(409)
             .send(
               layout(
                 "Not editable",
-                `<p>Action is ${escapeHtml(row.status)}.</p>`
+                `<p>Action is ${escapeHtml(parsedAction.status)}.</p>`
               )
             );
         }
-        const entries = editableEntries(row.action_type, row.payload);
+        const payloadRecord = isRecord(parsedAction.payload)
+          ? parsedAction.payload
+          : {};
+        const entries = editableEntries(parsedAction.actionType, payloadRecord);
         const inputs = entries
           .map((spec) => {
             const field =
@@ -370,7 +376,7 @@ ${pendingCards === "" ? "<p>Nothing pending.</p>" : pendingCards}
           })
           .join("\n");
         const form = `<div class="card">
-<h3>${escapeHtml(row.rendering.title)}</h3>
+<h3>${escapeHtml(parsedAction.rendering.title)}</h3>
 <p class="muted">Correct any value, then save — the corrected payload is what approval applies.</p>
 <form method="post" action="/actions/${String(id.data)}/edit">
 ${inputs}
@@ -395,24 +401,21 @@ ${inputs}
         const body = z.record(z.string(), z.string()).safeParse(req.body ?? {});
         const form = body.success ? body.data : {};
         const res = await pool.query(
-          "SELECT action_type, payload, status FROM pending_actions WHERE id = $1",
+          "SELECT * FROM pending_actions WHERE id = $1",
           [id.data]
         );
-        const row = res.rows[0] as
-          | {
-              action_type: string;
-              payload: Record<string, unknown>;
-              status: string;
-            }
-          | undefined;
-        if (row === undefined || row.status !== "pending") {
+        const parsedAction = parseActionRow(res.rows[0]);
+        if (parsedAction === null || parsedAction.status !== "pending") {
           return reply
             .type("text/html")
             .code(409)
             .send(layout("Not editable", "<p>Action is not pending.</p>"));
         }
-        const entries = editableEntries(row.action_type, row.payload);
-        const merged = mergeFormUpdates(row.payload, entries, form);
+        const payloadRecord = isRecord(parsedAction.payload)
+          ? parsedAction.payload
+          : {};
+        const entries = editableEntries(parsedAction.actionType, payloadRecord);
+        const merged = mergeFormUpdates(payloadRecord, entries, form);
         const result = await revisePendingAction(pool, id.data, merged);
         if (result.isErr()) {
           const { statusCode, payload } = errorBody(result.error);

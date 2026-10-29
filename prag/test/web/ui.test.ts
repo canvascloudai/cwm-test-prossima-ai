@@ -288,11 +288,36 @@ describe("approval queue flows", () => {
     expect(page.body).toContain("18");
   });
 
-  it("guards decided actions from editing", async () => {
+  it("guards decided actions from editing and from crafted decisions", async () => {
     const cookie = await login();
     const actionId = await proposeCreateProject();
     await post(`/actions/${String(actionId)}/reject`, {}, cookie);
     const edit = await get(`/actions/${String(actionId)}/edit`, cookie);
     expect(edit.statusCode).toBe(409);
+    const craftedApprove = await post(
+      `/actions/${String(actionId)}/approve`,
+      {},
+      cookie
+    );
+    expect(craftedApprove.statusCode).toBe(409);
+    expect(craftedApprove.body).toContain("rejected");
+    const craftedEdit = await post(
+      `/actions/${String(actionId)}/edit`,
+      { name: "smuggled" },
+      cookie
+    );
+    expect(craftedEdit.statusCode).toBe(409);
+  });
+
+  it("escapes payload markup in the edit form (XSS regression)", async () => {
+    const cookie = await login();
+    const hostile = await proposeCreateProject("<script>alert('xss')</script>");
+    const edit = await get(`/actions/${String(hostile)}/edit`, cookie);
+    expect(edit.statusCode).toBe(200);
+    expect(edit.body).not.toContain("<script>alert");
+    expect(edit.body).toContain("&lt;script&gt;");
+    // The queue's action title is escaped too.
+    const queue = await get("/queue", cookie);
+    expect(queue.body).not.toContain("<script>alert");
   });
 });
