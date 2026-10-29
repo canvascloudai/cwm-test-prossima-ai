@@ -415,6 +415,82 @@ export async function rejectAction(
   }
 }
 
+/** Corrects a PENDING action's payload before approval (the operator edits
+ * an extracted value): re-validates through the registry schema, re-renders
+ * the briefing, and rewrites payload + rendering. Decided rows are
+ * untouchable. */
+export async function revisePendingAction(
+  pool: Pool,
+  id: number,
+  payload: unknown
+): Promise<Result<ProposedActionRow, ActionError>> {
+  const client = await pool.connect();
+  let inTransaction = false;
+  try {
+    await client.query("BEGIN");
+    inTransaction = true;
+    const res = await client.query(
+      "SELECT * FROM pending_actions WHERE id = $1 FOR UPDATE",
+      [id]
+    );
+    const row = parseRow(res.rows[0]);
+    if (row === null) {
+      await client.query("COMMIT");
+      inTransaction = false;
+      return new Err({ type: "not_found", message: `action ${id} not found` });
+    }
+    if (row.status !== "pending") {
+      await client.query("COMMIT");
+      inTransaction = false;
+      return new Err({
+        type: "conflict",
+        message: `action ${id} is ${row.status}, only pending actions can be edited`,
+      });
+    }
+    const def = actionDefinition(row.actionType);
+    const parsed = def.payloadSchema.safeParse(payload);
+    if (!parsed.success) {
+      await client.query("COMMIT");
+      inTransaction = false;
+      return new Err({
+        type: "validation",
+        message: `edited payload invalid: ${fromError(parsed.error).toString()}`,
+      });
+    }
+    const rendering = await def.render(pool, parsed.data);
+    const updated = await client.query(
+      `UPDATE pending_actions
+       SET payload = $2, rendering = $3, updated_at = now()
+       WHERE id = $1 RETURNING *`,
+      [id, JSON.stringify(parsed.data), JSON.stringify(rendering)]
+    );
+    const updatedRow = parseRow(updated.rows[0]);
+    if (updatedRow === null) {
+      throw new ActionFailedError(
+        "storage",
+        "payload update returned an unreadable row"
+      );
+    }
+    await client.query("COMMIT");
+    inTransaction = false;
+    return new Ok(updatedRow);
+  } catch (err) {
+    if (inTransaction) {
+      await client.query("ROLLBACK");
+      inTransaction = false;
+    }
+    if (err instanceof ActionFailedError) {
+      return new Err({ type: err.errorType, message: err.message });
+    }
+    return new Err({
+      type: "storage",
+      message: `edit failed: ${normalizeError(err).message}`,
+    });
+  } finally {
+    client.release();
+  }
+}
+
 export type ListActionsFilter = {
   status?: ActionStatus;
   projectId?: number;
