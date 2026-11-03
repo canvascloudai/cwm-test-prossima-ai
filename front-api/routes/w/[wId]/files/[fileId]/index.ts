@@ -1,4 +1,7 @@
+import config from "@app/lib/api/config";
 import { getOrCreateConversationDataSourceFromFile } from "@app/lib/api/data_sources";
+import type { OfficePdfError } from "@app/lib/api/files/file_system_ops";
+import { convertFileResourceToPdf } from "@app/lib/api/files/file_system_ops";
 import { processAndStoreFile } from "@app/lib/api/files/processing";
 import { isSandboxRawDelimitedConversationFile } from "@app/lib/api/files/sandbox_raw";
 import {
@@ -13,6 +16,7 @@ import { FileResource } from "@app/lib/resources/file_resource";
 import { SpaceResource } from "@app/lib/resources/space_resource";
 import logger from "@app/logger/logger";
 import { isConversationFileUseCase } from "@app/types/files";
+import { assertNever } from "@app/types/shared/utils/assert_never";
 import { readableToReadableStream } from "@app/types/shared/utils/streams";
 import { createHono } from "@front-api/lib/hono";
 import type { WorkspaceAwareCtx } from "@front-api/middlewares/ctx";
@@ -106,6 +110,13 @@ const app = createHono<WorkspaceAwareCtx & { Bindings: HttpBindings }>();
  *         schema:
  *           type: string
  *           enum: [view, download]
+ *       - in: query
+ *         name: preview
+ *         required: false
+ *         description: When set to "pdf", converts Office files to PDF and serves the converted document inline
+ *         schema:
+ *           type: string
+ *           enum: [pdf]
  *     security:
  *       - BearerAuth: []
  *     responses:
@@ -210,6 +221,46 @@ app.get("/", validate("param", ParamsSchema), async (ctx) => {
   const accessCheck = await checkFileAccess(ctx, file);
   if (accessCheck) {
     return accessCheck;
+  }
+
+  // ?preview=pdf converts Office files to PDF via Gotenberg's LibreOffice
+  // route (mirrors the path-based files route). Only the converted PDF is
+  // served, so unsafe-to-display source types never reach the browser.
+  if (ctx.req.query("preview") === "pdf") {
+    const rendererUrl = config.getDocumentRendererUrl();
+    if (!rendererUrl) {
+      return apiError(ctx, {
+        status_code: 503,
+        api_error: {
+          type: "internal_server_error",
+          message: "PDF preview is not configured.",
+        },
+      });
+    }
+
+    const conversionResult = await convertFileResourceToPdf(
+      auth,
+      file,
+      rendererUrl
+    );
+    if (conversionResult.isErr()) {
+      return officePdfErrorResponse(ctx, conversionResult.error);
+    }
+
+    const { pdfBuffer, pdfFileName } = conversionResult.value;
+    // RFC 5987: filename= must be ASCII-safe; filename*= carries the UTF-8 encoded name.
+    const asciiFallback = pdfFileName.replace(/[^\x20-\x7E]/g, "_");
+    const encodedName = encodeURIComponent(pdfFileName);
+
+    return new Response(new Uint8Array(pdfBuffer), {
+      status: 200,
+      headers: {
+        "Content-Type": "application/pdf",
+        "Content-Disposition": `inline; filename="${asciiFallback}"; filename*=UTF-8''${encodedName}`,
+        "Content-Length": String(pdfBuffer.length),
+        "Cache-Control": "private, max-age=3600",
+      },
+    });
   }
 
   const action = getSecureFileAction(ctx.req.query("action"), file);
@@ -480,6 +531,42 @@ app.route("/rename", rename);
 app.route("/save-in-project", saveInProject);
 app.route("/share", shareApp);
 app.route("/signed-url", signedUrl);
+
+/**
+ * Maps an Office→PDF conversion failure to its HTTP response (same mapping as
+ * the path-based files route).
+ */
+function officePdfErrorResponse(ctx: Context, e: OfficePdfError): Response {
+  switch (e.code) {
+    case "not_found":
+      return apiError(ctx, {
+        status_code: 404,
+        api_error: { type: "file_not_found", message: e.message },
+      });
+
+    case "too_large":
+      return apiError(ctx, {
+        status_code: 413,
+        api_error: { type: "invalid_request_error", message: e.message },
+      });
+
+    case "unsupported_type":
+      return apiError(ctx, {
+        status_code: 400,
+        api_error: { type: "invalid_request_error", message: e.message },
+      });
+
+    case "conversion_failed":
+    case "internal":
+      return apiError(ctx, {
+        status_code: 500,
+        api_error: { type: "internal_server_error", message: e.message },
+      });
+
+    default:
+      return assertNever(e.code);
+  }
+}
 
 async function getSpaceForFile(
   auth: Authenticator,
