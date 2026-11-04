@@ -28,6 +28,29 @@ interface FilePreviewPanelProps {
   owner: LightWorkspaceType;
 }
 
+/** View + download URLs for the panel's preview target (null when none). */
+function resolveFileUrls(
+  owner: LightWorkspaceType,
+  target: ReturnType<typeof parseFilePreviewPanelData>
+): { viewUrl: string | null; downloadUrl: string | null } {
+  switch (target?.kind) {
+    case "file_path":
+      return {
+        viewUrl: getFilePathViewUrl(owner, target.filePath),
+        downloadUrl: getFilePathDownloadUrl(owner, target.filePath),
+      };
+
+    case "file_id":
+      return {
+        viewUrl: getFileViewUrl(owner, target.fileId),
+        downloadUrl: getFileDownloadUrl(owner, target.fileId),
+      };
+
+    default:
+      return { viewUrl: null, downloadUrl: null };
+  }
+}
+
 export function FilePreviewPanel({
   conversation,
   owner,
@@ -39,11 +62,14 @@ export function FilePreviewPanel({
   const target = parseFilePreviewPanelData(data);
   const filePath = target?.kind === "file_path" ? target.filePath : null;
   const fileId = target?.kind === "file_id" ? target.fileId : null;
+  const { viewUrl: baseUrl, downloadUrl } = resolveFileUrls(owner, target);
 
-  // The conversion preview is cached (Cache-Control: max-age) per URL, so we
-  // bust it with the file's lastModifiedMs. SWR revalidates this list on mount
-  // and window focus, so the preview refreshes after the file is touched (and
-  // the reload button forces an immediate revalidation).
+  // The conversion preview is cached (Cache-Control: max-age) per URL; the
+  // path arm busts it with the listing's lastModifiedMs (fileId-backed files
+  // are immutable in practice — a new upload gets a new file id). SWR
+  // revalidates this list on mount and window focus, so the preview refreshes
+  // after the file is touched (and the reload button forces an immediate
+  // revalidation).
   // TODO: use E2B events of "files are updated", when they are merged
   const { sandboxFiles } = useConversationSandboxFiles({
     conversationId: conversation.sId,
@@ -62,16 +88,6 @@ export function FilePreviewPanel({
   const fileName = filePath
     ? (filePath.split("/").pop() ?? filePath)
     : (fileMetadata?.fileName ?? fileId ?? "");
-  const baseUrl = filePath
-    ? getFilePathViewUrl(owner, filePath)
-    : fileId
-      ? getFileViewUrl(owner, fileId)
-      : null;
-  const downloadUrl = filePath
-    ? getFilePathDownloadUrl(owner, filePath)
-    : fileId
-      ? getFileDownloadUrl(owner, fileId)
-      : null;
 
   // Reuse the file-explorer entry when the sandbox listing has loaded so we get
   // the real content type, fileId, and version. Before it loads (or for files
@@ -98,6 +114,8 @@ export function FilePreviewPanel({
             kind: "file",
             isDirectory: false,
             fileName,
+            // fileId-backed entries have no sandbox path; the field only
+            // serves as the entry's display identity here.
             path: filePath ?? fileName,
             contentType,
             fileId,
