@@ -174,7 +174,11 @@ resource "aws_ecs_service" "datadog_agent" {
   cluster         = aws_ecs_cluster.main.id
   task_definition = aws_ecs_task_definition.datadog_agent.arn
   launch_type     = "FARGATE"
-  desired_count   = 1
+  # Stopped (2026-11-12, #311 close-out / #389 direction): the agent duplicates
+  # the live CloudWatch+SNS alerting layer and ships DBM to Datadog while the
+  # SaaS plan is being cancelled. Restart = flip back to 1 + apply (or
+  # deploy_gate.sh roll datadog-agent). Full stack removal rides #389.
+  desired_count   = 0
 
   # House pattern (every sibling service): the first task launch needs the
   # execution-role policy (image pull + secret read) already in place.
