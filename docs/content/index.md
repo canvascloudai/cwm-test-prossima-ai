@@ -15,7 +15,7 @@ Pick where to start:
 | 🤖 **Agents** | Anyone building or using agents | [Create your first agent](agents/create-your-first-agent) |
 | 🔧 **Tools & connections** | Connecting Gmail, Drive, Sheets, GitHub | [Connecting tools](tools/connecting-tools) |
 | ⚙️ **For admins** | Setting up and running a workspace | [Admin quickstart](admin/quickstart) |
-| 🆘 **Support** | Questions and known limits | [Ask @uday-helper](support) |
+| 🆘 **Support** | Questions and known limits | [Ask @help](support) |
 
 ## New here?
 
@@ -26,7 +26,7 @@ Pick where to start:
 
 ## Machine-readable docs
 
-These docs are written for people **and** agents. @uday-helper, the built-in support agent, answers questions by searching these pages and always links you to them.
+These docs are written for people **and** agents. @help, the built-in support agent, answers questions by searching these pages and always links you to them.
 
 - [`llms.txt`](llms.txt) — a machine-readable index of every page.
 - Every page is also served as clean Markdown by appending `.md` to its URL — for example `support/known-limitations.md`.

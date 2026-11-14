@@ -6,7 +6,7 @@ order: 4
 
 # FAQ
 
-Quick answers, each linking to the full page. Something missing? Ask **@uday-helper** in the app, or see [Support](../support).
+Quick answers, each linking to the full page. Something missing? Ask **@help** in the app, or see [Support](../support).
 
 ## General questions
 

@@ -23,9 +23,9 @@ Every Uday workspace starts with a few built-in agents:
 
 | Agent | What it's for |
 |---|---|
-| **The knowledge agent** | Your workspace's default assistant. Ask it anything about your connected knowledge — it searches your data sources. |
-| **@uday-helper** | Answers questions about Uday itself, grounded in these docs. Can't be deactivated. |
-| **@uday-sidekick** | Helps you build and refine your own agents. |
+| **@Uday** | Your workspace's default assistant. Ask it anything about your connected knowledge — it searches your data sources. |
+| **@help** | Answers questions about Uday itself, grounded in these docs. Can't be deactivated. |
+| **@Sidekick** | Suggests improvements for another agent — your agent-building companion. |
 | **Model agents** | Quick access to individual models for general questions. |
 
 You'll also meet agents your teammates build and publish — they appear in the assistant picker, ready to mention.
