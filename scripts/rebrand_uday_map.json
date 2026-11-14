@@ -1,0 +1,37 @@
+{
+  "$comment": "UA-T1 rebrand mapping table (#444). Single source of truth for scripts/rebrand-uday.py. Derived from .scratch/upstream-absorb/t1/string-mapping-draft.md (91.9% byte-identical replay of sweep commit ee01cafe53). ORDER IS LOAD-BEARING: guards -> stage1 literals -> stage2 scoped -> stage3 case-parallel; domain rules MUST precede bare-word rules (history's Uday.tt / github.com/uday-tt.uday mangles). po_msgstr=true marks the brand-only subset allowed on Lingui msgstr (translation) lines; msgid (source) lines always get the full set.",
+  "guards": [
+    { "id": "P0", "pattern": "[Ii]ndustr\\w*", "reason": "'dust' bytes live inside inDUSTRy; history produced 56 'inudayry' mangles" },
+    { "id": "P1", "pattern": "github\\.com/dust-tt/(?:tasks|decisions|skills)", "reason": "upstream sibling repos are EXTERNAL and real; renaming yields the nonexistent uday-tt org (gap G2)" },
+    { "id": "P2", "pattern": "dust-tt/postgresql-action[\\w@.-]*", "reason": "external GitHub action ref, reverted in #419" },
+    { "id": "P3", "pattern": "@dust-tt/[\\w-]*owners", "reason": "CODEOWNERS teams in the upstream org, reverted in #419" },
+    { "id": "P4", "pattern": "notion\\.so/dust-tt/\\S*", "reason": "upstream org workspace links, reverted in #419" }
+  ],
+  "rules": [
+    { "id": "R1", "find": "github.com/dust-tt/dust", "repl": "github.com/prossima-ai/Beta-App-ProssimaAI", "class": "url-self-repo", "po_msgstr": true },
+    { "id": "R2", "find": "docs.dust.tt", "repl": "uday.prossimatech.com/docs", "class": "url-docs", "po_msgstr": true },
+    { "id": "R3", "find": "support@dust.tt", "repl": "support@prossimatech.com", "class": "mailbox", "po_msgstr": true },
+    { "id": "R4", "find": "@dust.tt", "repl": "@prossimatech.com", "class": "mailbox-domain", "po_msgstr": true },
+    { "id": "R5", "find": "dust.tt", "repl": "uday.prossimatech.com", "class": "url-domain", "po_msgstr": true },
+    { "id": "R12a", "find": "Dust.tt", "repl": "uday.prossimatech.com", "class": "url-domain-mixed-case", "po_msgstr": true },
+    { "id": "R12b", "find": "DUST.tt", "repl": "uday.prossimatech.com", "class": "url-domain-mixed-case", "po_msgstr": true },
+    { "id": "R6", "find": "@dust-tt/", "repl": "@uday-tt/", "class": "npm-scope", "po_msgstr": false },
+    { "id": "R7", "find": "X-Dust-", "repl": "X-Uday-", "class": "wire-header", "po_msgstr": false },
+    { "id": "R8", "find": "application/vnd.dust.", "repl": "application/vnd.uday.", "class": "wire-mime", "po_msgstr": false },
+    { "id": "R9", "find": "DUST", "repl": "UDAY", "class": "env-identifier", "po_msgstr": false },
+    { "id": "R10", "find": "Dust", "repl": "Uday", "class": "identifier-prose", "po_msgstr": true },
+    { "id": "R11", "find": "dust", "repl": "uday", "class": "identifier-lower", "po_msgstr": false }
+  ],
+  "exclude_paths": [
+    "^LICENSE", "/LICENSE", "\\.authors$", "^AGENTS\\.md$", "^\\.scratch/",
+    "^scripts/audit-uday-rebrand\\.py$", "^scripts/rebrand-uday\\.py$", "^scripts/rebrand_uday_map\\.json$",
+    "\\.model$", "\\.bin$", "\\.png$", "\\.jpg$", "\\.jpeg$", "\\.gif$", "\\.ico$", "\\.woff2?$", "\\.ttf$",
+    "\\.zip$", "\\.gz$", "\\.tar$", "\\.mp4$", "\\.pdf$"
+  ],
+  "notes": [
+    "Stage-3 rules are case-SENSITIVE SUBSTRING replaces (matches the historical sweep: defineDustStreamEndpoint, dust-hive, _dust_aid are mid-token hits).",
+    "Path pass (scripts/rebrand-uday.py) renames path SEGMENTS with R9/R10/R11 case-parallel, longest path first; migration FILENAMES under */migrations/ are never renamed (bookkeeping keys).",
+    "Gaps NOT expressible here (manual exceptions, see string-mapping-draft.md section 6): G1 @dust-tt/dust-cli -> @uday-tt/cli name simplification, G3 semantic prompt de-branding, G4 persisted-data companions (DB/env/secret migrations - see UDAY_REBRAND_CUTOVER.md), G5 artwork, G6 formatter riders (run the repo formatter after), G7 interim mailbox choice settled on support@prossimatech.com, G9 swagger region collapse.",
+    "Wire-format tags (<dust_system> family) RENAME with their parsers by design; persisted rows may carry old tags (flagged for UA absorb)."
+  ]
+}
