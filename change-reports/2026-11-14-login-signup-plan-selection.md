@@ -281,3 +281,26 @@ Branch pushed; **PR #442** opened (verification + operator steps in the PR body 
 Conclusion: `Google`/`GitHub` are the correct enum strings (the `…OAuth` spellings don't exist on this endpoint), and `connection_strategy_invalid` means **social auth is not enabled in the WorkOS dashboard for this environment** — confirmed against workos.com/docs/authkit/social-login ("providers must first be configured and enabled"). Until the operator enables them, a Google/GitHub click lands on WorkOS's error redirect → our callback's no-code branch (`[action].ts:457-462`) → the honest `/login-error` page; email login is unaffected. The re-run probe one-liner is in the PR comment (expect 302 → accounts.google.com / github.com once enabled).
 
 **Findings → operator queue (updated):** (1) WorkOS Dashboard → Authentication → **enable Google + GitHub** (now confirmed REQUIRED, not precautionary); (2) Zoho OIDC connection + stage `WORKOS_ZOHO_CONNECTION_ID`; (3) Razorpay keys (#339) before Pro/Max charge; (4) stage the (empty-string) Zoho key before the next front def re-registration; (5) merge → build-aws → roll front-api/front-workers → SPA upload.
+
+## Continued — 2026-11-14 (later): provider-value fix, merge, deploy, live verification
+
+**The provider-value correction.** The operator enabled Google+GitHub in the WorkOS dashboard. Re-probing then revealed the canonical values: `provider=GoogleOAuth` → 302 accounts.google.com, `GitHubOAuth` → 302 github.com — the short `Google`/`GitHub` spellings are NOT valid API values, and my earlier "404 = not a real value" conclusion was wrong (404 = *provider not configured*). The rendered AuthKit session page was also fetched live and shows both google+github buttons (social works on the WorkOS-hosted email page immediately). Commit `e4523740f2`: allowlist + buttons now use `GoogleOAuth`/`GitHubOAuth` (short spellings kept as aliases), `swagger.json` regenerated (this fixed the CI docs-check failure — the pre-commit swagger tripwire doesn't run `npm run docs`), `documentation-ack` label added (Danger's routes-modified rule; via the labels API — `gh pr edit` is broken). PR CI all green → **merged** (`23725b44eb`).
+
+**Secret staging (boot-block disarm).** `WORKOS_ZOHO_CONNECTION_ID=""` added to `prossima-prod-secret-front` via full-payload put (52→53 keys, version `08af9209…`, assumed ProssimaWorkspacesAdminRole; temp payload files shredded) + recorded in `.env.aws-prod-d2.local` so future populates preserve it. Any front def re-registration can now resolve the key.
+
+**Deploy.** build-aws (full matrix — `.github/configs` is a shared input) pushed `uday/front-api` + `uday/front-workers` tagged `23725b4` at 21:02–21:05Z; `deploy_gate.sh deploy front-api front-workers` → gate 3/3 → roll → stable → post-deploy, exit 0. Running container digests (name-matched) == the `23725b4` images. NOTE for future sessions: **the ECR repos are `uday/*` now** — the `dust/*` repos in older notes are stale (last push Nov 5) and produce false digest mismatches.
+
+**Live acceptance (api.prossimatech.com):**
+
+```
+GET /api/workos/login?provider=GoogleOAuth → 307 workos authorize …provider=GoogleOAuth   ✅ (→ Google)
+GET /api/workos/login?provider=GitHubOAuth → 307 workos authorize …provider=GitHubOAuth  ✅ (→ GitHub)
+GET /api/workos/login?provider=Zoho        → 307 /login-error?reason=zoho_not_configured ✅ (honest refusal)
+GET /api/workos/login                      → 307 …provider=authkit                       ✅ (unchanged)
+GET /api/healthz                           → 200                                              ✅
+CloudWatch alarms in ALARM                 → none                                             ✅
+```
+
+**SPA production bundle.** Built from merged main (`build:app`): first two builds were REJECTED by bundle inspection — sourcing the root `.env` for the Virtuoso key overrode `NEXT_PUBLIC_UDAY_API_URL`/`VITE_UDAY_API_URL` with `localhost:3000` (baked into the client chunk; the `bash -c` mapping subshell also didn't propagate exports). Third build with explicit same-shell exports verified: `api.prossimatech.com` baked, zero `localhost:3000`, all four buttons + `choose-plan` in the chunks. FLAT tarball: `.scratch/UPLOAD-ME-uday-23725b4-FLAT.tar.gz` (91 MB, contents at docroot root). **Operator step remaining: extract into public_html via hPanel** — the /signin screen goes live on upload (the API side is already live).
+
+**Remaining operator queue:** (1) hPanel SPA upload; (2) Zoho API-console client + WorkOS org/custom-OIDC connection → stage the `conn_…` id into the secret (replacing the empty stand-in) → the Zoho button goes from honest-refusal to working with no redeploy needed on the API side (a plain re-roll picks up the env); (3) Razorpay keys (#339) before Pro/Max charge.
