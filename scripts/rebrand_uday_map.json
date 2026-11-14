@@ -1,26 +1,45 @@
 {
-  "$comment": "UA-T1 rebrand mapping table (#444). Single source of truth for scripts/rebrand-uday.py. Derived from .scratch/upstream-absorb/t1/string-mapping-draft.md (91.9% byte-identical replay of sweep commit ee01cafe53). ORDER IS LOAD-BEARING: guards -> stage1 literals -> stage2 scoped -> stage3 case-parallel; domain rules MUST precede bare-word rules (history's Uday.tt / github.com/uday-tt.uday mangles). po_msgstr=true marks the brand-only subset allowed on Lingui msgstr (translation) lines; msgid (source) lines always get the full set.",
+  "$comment": "UA-T1 rebrand mapping table v2 (#444). Single source of truth for scripts/rebrand-uday.py. v2 folds the UA-T2 rule-gaps.md fixes: docs-URL shaping, host-topology collapse, mailbox targets per our main (ashish@), G1 package-name pair, industry identifier spellings, case-insensitive industry guard, @uday mention casing, tagline pair. P1/P4 guards DROPPED per gap analysis (our main renamed those links; script contract = reproduce main). ORDER IS LOAD-BEARING: pre-guard spellings -> guards -> self-repo -> docs-path shaping -> mailboxes -> hosts -> domain -> scoped -> case-parallel core -> mention casing. po_msgstr=true = brand-only subset allowed on Lingui msgstr lines; msgid always gets the full set.",
+  "pre_guard_rules": [
+    { "id": "R0a", "find": "COMPANY_INDUSTRY_OPTIONS", "repl": "COMPANY_IndustrY_OPTIONS", "class": "industry-spelling", "po_msgstr": false },
+    { "id": "R0b", "find": "INDUSTRY:", "repl": "IndustrY:", "class": "industry-spelling", "po_msgstr": false }
+  ],
   "guards": [
-    { "id": "P0", "pattern": "[Ii]ndustr\\w*", "reason": "'dust' bytes live inside inDUSTRy; history produced 56 'inudayry' mangles" },
-    { "id": "P1", "pattern": "github\\.com/dust-tt/(?:tasks|decisions|skills)", "reason": "upstream sibling repos are EXTERNAL and real; renaming yields the nonexistent uday-tt org (gap G2)" },
-    { "id": "P2", "pattern": "dust-tt/postgresql-action[\\w@.-]*", "reason": "external GitHub action ref, reverted in #419" },
-    { "id": "P3", "pattern": "@dust-tt/[\\w-]*owners", "reason": "CODEOWNERS teams in the upstream org, reverted in #419" },
-    { "id": "P4", "pattern": "notion\\.so/dust-tt/\\S*", "reason": "upstream org workspace links, reverted in #419" }
+    { "id": "P0", "pattern": "(?i)industr\\w*", "reason": "'dust' bytes live inside inDUSTRy in every case; v1's case-sensitive guard let ALL-CAPS identifiers get mangled (96 files)" },
+    { "id": "P2", "pattern": "dust-tt/postgresql-action[\\w@.-]*", "reason": "external GitHub action ref, reverted in #419; our main keeps dust-tt here" },
+    { "id": "P3", "pattern": "@dust-tt/[\\w-]*owners", "reason": "CODEOWNERS teams in the upstream org, reverted in #419; our main keeps them" }
   ],
   "rules": [
     { "id": "R1", "find": "github.com/dust-tt/dust", "repl": "github.com/prossima-ai/Beta-App-ProssimaAI", "class": "url-self-repo", "po_msgstr": true },
+    { "id": "Rd1", "find": "docs.dust.tt/docs/", "repl": "uday.prossimatech.com/docs/", "class": "url-docs-shaping", "po_msgstr": true },
+    { "id": "Rd2", "find": "docs.dust.tt/reference", "repl": "uday.prossimatech.com/reference", "class": "url-docs-shaping", "po_msgstr": true },
+    { "id": "Rd3", "find": "docs.dust.tt/update", "repl": "uday.prossimatech.com/update", "class": "url-docs-shaping", "po_msgstr": true },
     { "id": "R2", "find": "docs.dust.tt", "repl": "uday.prossimatech.com/docs", "class": "url-docs", "po_msgstr": true },
-    { "id": "R3", "find": "support@dust.tt", "repl": "support@prossimatech.com", "class": "mailbox", "po_msgstr": true },
+    { "id": "G1", "find": "@dust-tt/dust-cli", "repl": "@uday-tt/cli", "class": "package-name", "po_msgstr": false },
+    { "id": "R3a", "find": "gabriel@dust.tt", "repl": "ashish@prossimatech.com", "class": "mailbox", "po_msgstr": true },
+    { "id": "R3", "find": "support@dust.tt", "repl": "ashish@prossimatech.com", "class": "mailbox", "po_msgstr": true },
+    { "id": "R3c", "find": "support@dust.com", "repl": "ashish@prossimatech.com", "class": "mailbox", "po_msgstr": true },
+    { "id": "R3d", "find": "@dust.com", "repl": "@prossimatech.com", "class": "mailbox-domain", "po_msgstr": true },
     { "id": "R4", "find": "@dust.tt", "repl": "@prossimatech.com", "class": "mailbox-domain", "po_msgstr": true },
+    { "id": "Rh1", "find": "eu.front-edge.dust.tt", "repl": "uday.prossimatech.com", "class": "host-collapse", "po_msgstr": true },
+    { "id": "Rh2", "find": "front-edge.dust.tt", "repl": "uday.prossimatech.com", "class": "host-collapse", "po_msgstr": true },
+    { "id": "Rh3", "find": "eu.sandbox-egress.dust.tt", "repl": "uday.prossimatech.com", "class": "host-collapse", "po_msgstr": true },
+    { "id": "Rh4", "find": "sandbox-egress.dust.tt", "repl": "uday.prossimatech.com", "class": "host-collapse", "po_msgstr": true },
+    { "id": "Rh5", "find": "metabase.dust.tt", "repl": "uday.prossimatech.com", "class": "host-collapse", "po_msgstr": true },
+    { "id": "Rh6", "find": "auth-api.dust.tt", "repl": "uday.prossimatech.com", "class": "host-collapse", "po_msgstr": true },
+    { "id": "Rh7", "find": "eu.dust.tt", "repl": "uday.prossimatech.com", "class": "host-collapse", "po_msgstr": true },
+    { "id": "Rh8", "find": "app.dust.tt", "repl": "uday.prossimatech.com", "class": "host-collapse", "po_msgstr": true },
     { "id": "R5", "find": "dust.tt", "repl": "uday.prossimatech.com", "class": "url-domain", "po_msgstr": true },
     { "id": "R12a", "find": "Dust.tt", "repl": "uday.prossimatech.com", "class": "url-domain-mixed-case", "po_msgstr": true },
     { "id": "R12b", "find": "DUST.tt", "repl": "uday.prossimatech.com", "class": "url-domain-mixed-case", "po_msgstr": true },
+    { "id": "T1", "find": "Multiplayer AI for human-agent collaboration", "repl": "AI agents for your workspace", "class": "tagline", "po_msgstr": false },
     { "id": "R6", "find": "@dust-tt/", "repl": "@uday-tt/", "class": "npm-scope", "po_msgstr": false },
     { "id": "R7", "find": "X-Dust-", "repl": "X-Uday-", "class": "wire-header", "po_msgstr": false },
     { "id": "R8", "find": "application/vnd.dust.", "repl": "application/vnd.uday.", "class": "wire-mime", "po_msgstr": false },
     { "id": "R9", "find": "DUST", "repl": "UDAY", "class": "env-identifier", "po_msgstr": false },
     { "id": "R10", "find": "Dust", "repl": "Uday", "class": "identifier-prose", "po_msgstr": true },
-    { "id": "R11", "find": "dust", "repl": "uday", "class": "identifier-lower", "po_msgstr": false }
+    { "id": "R11", "find": "dust", "repl": "uday", "class": "identifier-lower", "po_msgstr": false },
+    { "id": "R13", "find": "@uday(?![-.\\w])", "regex": true, "repl": "@Uday", "class": "mention-casing", "po_msgstr": true }
   ],
   "exclude_paths": [
     "^LICENSE", "/LICENSE", "\\.authors$", "^AGENTS\\.md$", "^\\.scratch/",
@@ -28,10 +47,12 @@
     "\\.model$", "\\.bin$", "\\.png$", "\\.jpg$", "\\.jpeg$", "\\.gif$", "\\.ico$", "\\.woff2?$", "\\.ttf$",
     "\\.zip$", "\\.gz$", "\\.tar$", "\\.mp4$", "\\.pdf$"
   ],
+  "manual_exceptions_note": "Not expressible as rules (taken verbatim from our main at absorb time): 31 G3 semantic-de-brand files + getAppUrl() email templates + docs-root menu hrefs (3 files) + swagger.json region collapse (G9). List maintained at .scratch/upstream-absorb/t1/manual-exceptions.txt; the T2 comparison treats them as expected residue.",
   "notes": [
-    "Stage-3 rules are case-SENSITIVE SUBSTRING replaces (matches the historical sweep: defineDustStreamEndpoint, dust-hive, _dust_aid are mid-token hits).",
-    "Path pass (scripts/rebrand-uday.py) renames path SEGMENTS with R9/R10/R11 case-parallel, longest path first; migration FILENAMES under */migrations/ are never renamed (bookkeeping keys).",
-    "Gaps NOT expressible here (manual exceptions, see string-mapping-draft.md section 6): G1 @dust-tt/dust-cli -> @uday-tt/cli name simplification, G3 semantic prompt de-branding, G4 persisted-data companions (DB/env/secret migrations - see UDAY_REBRAND_CUTOVER.md), G5 artwork, G6 formatter riders (run the repo formatter after), G7 interim mailbox choice settled on support@prossimatech.com, G9 swagger region collapse.",
-    "Wire-format tags (<dust_system> family) RENAME with their parsers by design; persisted rows may carry old tags (flagged for UA absorb)."
+    "Stage-3 rules are case-SENSITIVE SUBSTRING replaces (matches the historical sweep).",
+    "Path pass renames SEGMENTS with R9/R10/R11 case-parallel, industry segments guarded (?i), migration FILENAMES under */migrations/ never renamed, empty dirs pruned after.",
+    "Mailbox policy: our main uses ashish@prossimatech.com everywhere user-facing; support@prossimatech.com appears nowhere on main. Operator may flip R3/R3a/R3c targets in this file if a shared mailbox is created later.",
+    "Post-script formatter (biome check --write) is required for import-sort/format convergence (~486 files); pass --biome <path> to run it inside the script, or run it in the absorb pipeline.",
+    "Wire-format tags (<dust_system> family) rename WITH their parsers by design; persisted rows may carry old tags (flagged for UA absorb)."
   ]
 }

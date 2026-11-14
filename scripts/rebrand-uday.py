@@ -36,6 +36,7 @@ def load_map():
 
 class Rebrander:
     def __init__(self, m):
+        self.pre_guard = m.get("pre_guard_rules", [])
         self.guards = [re.compile(g["pattern"]) for g in m["guards"]]
         self.rules = m["rules"]
         self.exclude = [re.compile(p) for p in m["exclude_paths"]]
@@ -57,13 +58,20 @@ class Rebrander:
     # -- content ----------------------------------------------------------
     def rewrite_content(self, text, po_mode):
         """Apply rules in order. po_mode=False: full set; True: msgstr brand-only."""
+        for r in self.pre_guard:  # industry spellings chosen by our main, before guarding
+            if po_mode and not r.get("po_msgstr", False):
+                continue
+            text = text.replace(r["find"], r["repl"])
         restore_holder = []
         text = self._apply_all_guards(text, restore_holder)
         self._restore_list = restore_holder
         for r in self.rules:
             if po_mode and not r.get("po_msgstr", False):
                 continue
-            text = text.replace(r["find"], r["repl"])
+            if r.get("regex"):
+                text = re.sub(r["find"], r["repl"], text)
+            else:
+                text = text.replace(r["find"], r["repl"])
         return self.restore(text)
 
     # -- po handling ------------------------------------------------------
@@ -118,8 +126,12 @@ def process_file(path: Path, rb: Rebrander, check_only: bool):
     return 1  # file changed (rule-level counting is not needed for the oracle)
 
 
+INDUSTRY_SEG = re.compile(r"industr", re.I)
+
+
 def rename_paths(root: Path, rb: Rebrander, check_only: bool):
-    """Stage 4: rename path segments containing DUST/Dust/dust, longest first."""
+    """Stage 4: rename path segments containing DUST/Dust/dust, longest first.
+    Industry segments are guarded (v1 mangled landing/industry -> inudayry)."""
     renames = []
     for p in sorted(root.rglob("*")):
         rel = p.relative_to(root)
@@ -128,7 +140,7 @@ def rename_paths(root: Path, rb: Rebrander, check_only: bool):
             continue  # migration FILENAMES are bookkeeping keys — never rename
         new_parts = [
             seg.replace("DUST", "UDAY").replace("Dust", "Uday").replace("dust", "uday")
-            if re.search("dust", seg, re.I) else seg
+            if re.search("dust", seg, re.I) and not INDUSTRY_SEG.search(seg) else seg
             for seg in parts
         ]
         if new_parts != parts:
@@ -141,7 +153,23 @@ def rename_paths(root: Path, rb: Rebrander, check_only: bool):
             dst.parent.mkdir(parents=True, exist_ok=True)
             src.rename(dst)
         done += 1
+    if not check_only:
+        prune_empty_dirs(root)
     return done
+
+
+def prune_empty_dirs(root: Path, max_rounds: int = 10):
+    """Remove directories left empty by the rename pass (bottom-up, repeated)."""
+    for _ in range(max_rounds):
+        removed = 0
+        for d in sorted((p for p in root.rglob("*") if p.is_dir()), key=lambda p: -len(str(p))):
+            try:
+                d.rmdir()
+                removed += 1
+            except OSError:
+                pass
+        if not removed:
+            break
 
 
 def is_excluded(rel: str, rb: Rebrander):
@@ -171,28 +199,45 @@ def run(root: Path, check_only: bool):
 SELFTEST = [
     # (input, expected) — full-set mode
     ("Welcome to Dust, docs at docs.dust.tt", "Welcome to Uday, docs at uday.prossimatech.com/docs"),
-    ("contact support@dust.tt or spolu@dust.tt", "contact support@prossimatech.com or spolu@prossimatech.com"),
+    ("start at docs.dust.tt/docs/intro", "start at uday.prossimatech.com/docs/intro"),
+    ("contact support@dust.tt or spolu@dust.tt", "contact ashish@prossimatech.com or spolu@prossimatech.com"),
+    ("support@dust.com legacy", "ashish@prossimatech.com legacy"),
     ("https://dust.tt/static/systemavatar/x.png", "https://uday.prossimatech.com/static/systemavatar/x.png"),
-    ("Dust.tt API and eu.dust.tt region", "uday.prossimatech.com API and eu.uday.prossimatech.com region"),
+    ("Dust.tt API and eu.dust.tt region", "uday.prossimatech.com API and uday.prossimatech.com region"),
+    ("https://eu.dust.tt/x and https://app.dust.tt/y", "https://uday.prossimatech.com/x and https://uday.prossimatech.com/y"),
     ("from '@dust-tt/client' import X", "from '@uday-tt/client' import X"),
+    ("name: '@dust-tt/dust-cli'", "name: '@uday-tt/cli'"),
     ("application/vnd.dust.frame", "application/vnd.uday.frame"),
     ("DUST_PROD_API and NEXT_PUBLIC_DUST_APP_URL", "UDAY_PROD_API and NEXT_PUBLIC_UDAY_APP_URL"),
     ("defineDustStreamEndpoint(DustError)", "defineUdayStreamEndpoint(UdayError)"),
     ("dust-hive and dust_project and _dust_aid", "uday-hive and uday_project and _uday_aid"),
     ("see github.com/dust-tt/dust/issues/1", "see github.com/prossima-ai/Beta-App-ProssimaAI/issues/1"),
-    # guards
-    ("industry leaders across Industries", "industry leaders across Industries"),
-    ("blocked by github.com/dust-tt/tasks/issues/797", "blocked by github.com/dust-tt/tasks/issues/797"),
+    # mention casing (R13) — but never the npm scope, never emails/hosts
+    ('label ?? "@uday"', 'label ?? "@Uday"'),
+    ("ping @uday in chat", "ping @Uday in chat"),
+    ("scope @uday-tt/client stays", "scope @uday-tt/client stays"),
+    ("team@uday.prossimatech.com stays", "team@uday.prossimatech.com stays"),
+    # industry guards (content, any case) + chosen spellings
+    ("industry leaders across Industries and INDUSTRY_OPTIONS", "industry leaders across Industries and INDUSTRY_OPTIONS"),
+    ("COMPANY_INDUSTRY_OPTIONS = [1]", "COMPANY_IndustrY_OPTIONS = [1]"),
+    ("track INDUSTRY: it", "track IndustrY: it"),
+    # external .github refs kept (our main keeps them, per #419)
     ("uses: dust-tt/postgresql-action@91c1ba3", "uses: dust-tt/postgresql-action@91c1ba3"),
-    ("@dust-tt/data-model-owners and notion.so/dust-tt/x", "@dust-tt/data-model-owners and notion.so/dust-tt/x"),
+    ("@dust-tt/data-model-owners", "@dust-tt/data-model-owners"),
+    # sibling links: guards dropped — R11 renames them, matching our main
+    ("see github.com/dust-tt/tasks/issues/797", "see github.com/uday-tt/tasks/issues/797"),
+    ("notion.so/dust-tt/Design-Doc", "notion.so/uday-tt/Design-Doc"),
     # mixed: guarded + renamed in one line
     ("Dust for industries: github.com/dust-tt/dust + industry", "Uday for industries: github.com/prossima-ai/Beta-App-ProssimaAI + industry"),
+    # tagline pair
+    ("\"Multiplayer AI for human-agent collaboration\"", "\"AI agents for your workspace\""),
 ]
 
 SELFTEST_MSGSTR = [
-    ("Bienvenue sur Dust (support@dust.tt)", "Bienvenue sur Uday (support@prossimatech.com)"),
+    ("Bienvenue sur Dust (support@dust.tt)", "Bienvenue sur Uday (ashish@prossimatech.com)"),
     ("Voir docs.dust.tt et @dust-tt/client", "Voir uday.prossimatech.com/docs et @dust-tt/client"),
     ("DUST_PROD_API reste", "DUST_PROD_API reste"),
+    ("Contacter @uday ici", "Contacter @Uday ici"),
 ]
 
 
@@ -247,11 +292,32 @@ def selftest():
     return 1 if fails else 0
 
 
+def run_biome(root: Path, biome_bin: str):
+    """Final format/organize-imports pass with the repo's own formatter.
+    Migrates the tree's biome config if the binary's schema is newer."""
+    import subprocess
+    base = [biome_bin] if "/" in biome_bin else [biome_bin]
+    try:
+        r = subprocess.run(base + ["check", "--write", "."], cwd=root, capture_output=True, text=True)
+        if r.returncode != 0 and "migrate" in (r.stdout + r.stderr).lower():
+            subprocess.run(base + ["migrate", "--write"], cwd=root, capture_output=True, text=True)
+            r = subprocess.run(base + ["check", "--write", "."], cwd=root, capture_output=True, text=True)
+        print(f"biome check --write: exit {r.returncode}")
+        return r.returncode
+    except FileNotFoundError:
+        print(f"biome binary not found: {biome_bin}")
+        return 127
+
+
 def main():
     args = sys.argv[1:]
     if not args or args[0] == "--selftest":
         return selftest()
     check_only = "--check" in args
+    biome_bin = None
+    for a in args:
+        if a.startswith("--biome="):
+            biome_bin = a.split("=", 1)[1]
     paths = [a for a in args if not a.startswith("--")]
     if len(paths) != 1:
         print(__doc__)
@@ -264,6 +330,8 @@ def main():
     if check_only:
         print("CHECK:", "clean" if n == 0 else f"{n} residual applications")
         return 0 if n == 0 else 1
+    if biome_bin:
+        return run_biome(root, biome_bin)
     return 0
 
 
