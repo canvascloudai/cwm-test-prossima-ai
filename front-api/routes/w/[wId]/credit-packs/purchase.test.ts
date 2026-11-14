@@ -130,7 +130,8 @@ describe("POST /api/w/:wId/credit-packs/purchase", () => {
     // The link was created with the catalog's INR price and routing notes.
     expect(fakeRazorpay.state.createCalls).toHaveLength(1);
     expect(fakeRazorpay.state.createCalls[0]).toMatchObject({
-      amount: 249_900,
+      // Drill window: the catalog price is ₹9 (see credit_packs.ts).
+      amount: 900,
       notes: {
         workspace_id: ws.sId,
         credit_pack: "PRO_PACK_30",
@@ -298,7 +299,7 @@ describe("POST /api/w/:wId/credit-packs/purchase", () => {
     expect(body.packs).toHaveLength(2);
     expect(body.packs[0]).toMatchObject({
       code: "PRO_PACK_30",
-      amountInrPaise: 249_900,
+      amountInrPaise: 900,
       creditMicroUsd: 30_000_000,
     });
   });
