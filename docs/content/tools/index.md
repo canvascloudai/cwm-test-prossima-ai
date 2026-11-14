@@ -61,6 +61,11 @@ Each tool page below lists the approval level for every action.
 | [GitHub](github) | Yes |
 | [Web search & browse](web-search-and-browse) | No |
 | [Agent memory](agent-memory) | No |
+| [Web sessions: portal login](web-sessions) | No — enabled per workspace |
+| [Run agent](run-agent) | No |
+| [Files](files) | No |
+| [Wake-ups and reminders](wake-ups) | No |
+| [The Computer](computer) | No |
 
 :::tip Just ask
 You rarely need to think about tools up front. Ask the agent for an outcome — "find the email with the GST certificate" — and it uses whatever tools it has. If something needs a connection or an approval, it tells you. See [Your first conversation](../start/first-conversation).
