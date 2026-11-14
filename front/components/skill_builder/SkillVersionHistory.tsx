@@ -9,6 +9,7 @@ import type {
   SkillWithVersionType,
 } from "@app/types/assistant/skill_configuration";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   ClockRewind,
@@ -20,8 +21,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   Spinner,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useMemo } from "react";
 
 interface SkillVersionHistoryProps {

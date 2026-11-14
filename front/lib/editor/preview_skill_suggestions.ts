@@ -4,7 +4,7 @@ import {
   applyInstructionEditsToHtml,
   convertMarkdownToBlockHtml,
 } from "@app/lib/editor/skill_instructions_html";
-import { DustError } from "@app/lib/error";
+import { UdayError } from "@app/lib/error";
 import type { SkillType } from "@app/types/assistant/skill_configuration";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
@@ -34,7 +34,7 @@ export function previewSkillSuggestions({
   pipeline,
 }: PreviewSkillSuggestionsInput): Result<
   PreviewedSkillFields,
-  DustError<"skill_suggestion_invalid" | "skill_suggestion_outdated">
+  UdayError<"skill_suggestion_invalid" | "skill_suggestion_outdated">
 > {
   const creation = suggestions.find(isCreateSkillSuggestion);
   if (creation) {
@@ -98,7 +98,7 @@ export function previewSkillSuggestions({
   );
   if (instructions.isErr()) {
     return new Err(
-      new DustError("skill_suggestion_outdated", instructions.error.message)
+      new UdayError("skill_suggestion_outdated", instructions.error.message)
     );
   }
 

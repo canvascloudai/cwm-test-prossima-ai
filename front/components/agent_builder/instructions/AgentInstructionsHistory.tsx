@@ -5,6 +5,7 @@ import {
 import { useMembersLookup } from "@app/lib/swr/memberships";
 import type { LightAgentConfigurationType } from "@app/types/assistant/agent";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   ClockRewind,
@@ -16,8 +17,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   Spinner,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { compareDesc } from "date-fns";
 import { useCallback, useMemo } from "react";
 

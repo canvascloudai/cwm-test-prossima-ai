@@ -3,10 +3,10 @@ import type { SkillAvailability } from "@app/types/assistant/skill_configuration
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
 import type { SpaceType } from "@app/types/space";
 import type { LightWorkspaceType } from "@app/types/user";
-import { ContentMessage, Users01 } from "@dust-tt/sparkle";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { ContentMessage, Users01 } from "@uday-tt/sparkle";
 
 interface SkillBuilderAvailabilityMessageProps {
   availability: SkillAvailability;

@@ -6,6 +6,8 @@ import { isSpreadsheetFolderContentNode } from "@app/types/api/public/spaces";
 import type { DataSourceViewType } from "@app/types/data_source_view";
 import { DocumentDeletionKey } from "@app/types/sheets";
 import type { LightWorkspaceType } from "@app/types/user";
+import { select } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Dialog,
   DialogContainer,
@@ -15,9 +17,7 @@ import {
   DialogHeader,
   DialogTitle,
   Spinner,
-} from "@dust-tt/sparkle";
-import { select } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useState } from "react";
 
 interface DocumentOrTableDeleteDialogProps {

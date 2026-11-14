@@ -1,6 +1,6 @@
 import type { Server } from "node:http";
 
-import { Ok } from "@dust-tt/client";
+import { Ok } from "@uday-tt/client";
 import express from "express";
 import {
   afterAll,

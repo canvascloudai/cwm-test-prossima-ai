@@ -16,14 +16,14 @@ import { DocumentMarkdownPreview } from "@app/components/editor/document/Documen
 import {
   CollabAgentIndicator,
   CollabStatusIndicator,
-  DocumentStatusIcon,
   DocumentStatus,
+  DocumentStatusIcon,
 } from "@app/components/editor/document/DocumentSaveStatus";
 import { DocumentSelectionToolbar } from "@app/components/editor/document/DocumentSelectionToolbar";
 import type {
   CollabParticipant,
-  DocumentProps,
   CollabStatus,
+  DocumentProps,
 } from "@app/components/editor/document/types";
 import type { DocumentCommentsController } from "@app/components/editor/document/useDocumentComments";
 import { useDocumentComments } from "@app/components/editor/document/useDocumentComments";
@@ -32,9 +32,9 @@ import { EditorContent } from "@app/components/editor/EditorContent";
 import type { AgentEvent } from "@app/lib/client/collab/agents";
 import type { CommentChannel } from "@app/lib/client/collab/comments";
 import { getFileNameFromScopedPath } from "@app/lib/markdown/file_preview";
-import { cn } from "@dust-tt/sparkle";
 import { Trans } from "@lingui/react/macro";
 import type { AnyExtension, Editor } from "@tiptap/core";
+import { cn } from "@uday-tt/sparkle";
 import type React from "react";
 import { lazy, Suspense, useId, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";

@@ -1,5 +1,5 @@
-import { Button, UsersPlus } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { Button, UsersPlus } from "@uday-tt/sparkle";
 
 interface BecomeEditorButtonProps {
   isLoading: boolean;

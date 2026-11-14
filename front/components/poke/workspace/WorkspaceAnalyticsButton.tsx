@@ -1,5 +1,5 @@
 import { cn } from "@app/components/poke/shadcn/lib/utils";
-import { ArrowRight, BarLineChart, Icon, LinkWrapper } from "@dust-tt/sparkle";
+import { ArrowRight, BarLineChart, Icon, LinkWrapper } from "@uday-tt/sparkle";
 import type { MotionValue } from "framer-motion";
 import {
   motion,

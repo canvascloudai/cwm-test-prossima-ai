@@ -118,9 +118,9 @@ async function setup({
   );
   const globalAgent: LightAgentConfigurationType = {
     ...agentConfiguration,
-    sId: GLOBAL_AGENTS_SID.DUST,
+    sId: GLOBAL_AGENTS_SID.UDAY,
     scope: "global",
-    name: "Default Dust",
+    name: "Default Uday",
     status: globalStatus,
   };
   patch.mockImplementation(async () => ({ ok: true }));
@@ -269,11 +269,11 @@ describe("search-backed Manage Agents", () => {
       return { ok: true };
     });
     mount();
-    await userEvent.click(screen.getByRole("tab", { name: "Dust" }));
-    await screen.findByText("Default Dust");
-    const toggle = () => screen.getByRole("switch", { name: "Default Dust" });
+    await userEvent.click(screen.getByRole("tab", { name: "Uday" }));
+    await screen.findByText("Default Uday");
+    const toggle = () => screen.getByRole("switch", { name: "Default Uday" });
     expect(
-      screen.getByRole("button", { name: /Default Dust/ })
+      screen.getByRole("button", { name: /Default Uday/ })
     ).toBeInTheDocument();
     expect(
       screen
@@ -321,9 +321,9 @@ describe("search-backed Manage Agents", () => {
   it("prevents members from changing default agents", async () => {
     const { mount } = await setup({ role: "user" });
     mount();
-    await userEvent.click(screen.getByRole("tab", { name: "Dust" }));
-    await screen.findByText("Default Dust");
-    const toggle = screen.getByRole("switch", { name: "Default Dust" });
+    await userEvent.click(screen.getByRole("tab", { name: "Uday" }));
+    await screen.findByText("Default Uday");
+    const toggle = screen.getByRole("switch", { name: "Default Uday" });
     await userEvent.click(toggle);
     expect(patch).not.toHaveBeenCalled();
   });
@@ -333,8 +333,8 @@ describe("search-backed Manage Agents", () => {
       globalStatus: "disabled_missing_datasource",
     });
     const { unmount } = mount();
-    await userEvent.click(screen.getByRole("tab", { name: "Dust" }));
-    const toggle = await screen.findByRole("switch", { name: "Default Dust" });
+    await userEvent.click(screen.getByRole("tab", { name: "Uday" }));
+    const toggle = await screen.findByRole("switch", { name: "Default Uday" });
     expect(toggle).toBeDisabled();
     await userEvent.click(toggle);
     expect(patch).not.toHaveBeenCalled();
@@ -342,8 +342,8 @@ describe("search-backed Manage Agents", () => {
     globalAgent.sId = GLOBAL_AGENTS_SID.HELPER;
     globalAgent.status = "active";
     mount();
-    await userEvent.click(screen.getByRole("tab", { name: "Dust" }));
-    await screen.findByRole("button", { name: /Default Dust/ });
+    await userEvent.click(screen.getByRole("tab", { name: "Uday" }));
+    await screen.findByRole("button", { name: /Default Uday/ });
     await waitFor(() =>
       expect(screen.queryByRole("switch")).not.toBeInTheDocument()
     );
@@ -354,9 +354,9 @@ describe("search-backed Manage Agents", () => {
       globalStatus: "disabled_free_workspace",
     });
     mount();
-    await userEvent.click(screen.getByRole("tab", { name: "Dust" }));
-    await screen.findByText("Default Dust");
-    const toggle = screen.getByRole("switch", { name: "Default Dust" });
+    await userEvent.click(screen.getByRole("tab", { name: "Uday" }));
+    await screen.findByText("Default Uday");
+    const toggle = screen.getByRole("switch", { name: "Default Uday" });
     await userEvent.click(toggle);
     await screen.findByRole("dialog", { name: "Free plan" });
     expect(patch).not.toHaveBeenCalled();
@@ -366,8 +366,8 @@ describe("search-backed Manage Agents", () => {
   it("reports failed default-agent updates without changing the toggle", async () => {
     const { mount } = await setup();
     mount();
-    await userEvent.click(screen.getByRole("tab", { name: "Dust" }));
-    const toggle = await screen.findByRole("switch", { name: "Default Dust" });
+    await userEvent.click(screen.getByRole("tab", { name: "Uday" }));
+    const toggle = await screen.findByRole("switch", { name: "Default Uday" });
     patch.mockResolvedValue({ ok: false });
     await userEvent.click(toggle);
     await waitFor(() =>
@@ -431,8 +431,8 @@ describe("search-backed Manage Agents", () => {
       screen.queryByRole("tab", { name: "Editable" })
     ).not.toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("tab", { name: "Dust" }));
-    await screen.findByText("Default Dust");
+    await userEvent.click(screen.getByRole("tab", { name: "Uday" }));
+    await screen.findByText("Default Uday");
     expect(lastSearchBody(fetcherWithBody)).toMatchObject({
       scope: ["global"],
       permissionFiltering: "strict",
@@ -489,7 +489,7 @@ describe("search-backed Manage Agents", () => {
       screen.getByRole("checkbox", { name: "Hidden agents" })
     ).not.toBeChecked();
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    await userEvent.click(screen.getByRole("tab", { name: "Dust" }));
+    await userEvent.click(screen.getByRole("tab", { name: "Uday" }));
     await userEvent.click(screen.getByRole("button", { name: "Filters" }));
     expect(
       screen.queryByRole("checkbox", { name: "Hidden agents" })
@@ -823,88 +823,88 @@ describe("search-backed Manage Agents", () => {
     );
   });
 
-  it.each(["all", "default"] as const)(
-    "ignores hidden Dust filters when starting on the %s tab",
-    async (tabId) => {
-      const { fetcherWithBody, mount } = await setup();
-      const hash = serializeFilterHash(
-        {
-          tabId,
-          selection: {
-            access: { hidden: "Not published" },
-            editor: { "other-editor": "Alice Other" },
-            tag: { "workspace-tag": "Workspace tag" },
-            skill: { "workspace-skill": "Workspace skill" },
-            space: { "workspace-space": "Workspace space" },
-            usage: { "1-5": "1–5 active users" },
-            model: { "claude-sonnet-5": "Sonnet" },
-          },
+  it.each([
+    "all",
+    "default",
+  ] as const)("ignores hidden Uday filters when starting on the %s tab", async (tabId) => {
+    const { fetcherWithBody, mount } = await setup();
+    const hash = serializeFilterHash(
+      {
+        tabId,
+        selection: {
+          access: { hidden: "Not published" },
+          editor: { "other-editor": "Alice Other" },
+          tag: { "workspace-tag": "Workspace tag" },
+          skill: { "workspace-skill": "Workspace skill" },
+          space: { "workspace-space": "Workspace space" },
+          usage: { "1-5": "1–5 active users" },
+          model: { "claude-sonnet-5": "Sonnet" },
         },
-        "all"
-      );
-      window.history.replaceState({}, "", `/#?search=${hash}`);
-      mount();
-      if (tabId === "all") {
-        await screen.findByRole("button", { name: /Weekly report/ });
-        await userEvent.click(screen.getByRole("tab", { name: "Dust" }));
-      }
-      await screen.findByRole("switch", { name: "Default Dust" });
-      expect(lastSearchBody(fetcherWithBody)).toMatchObject({
-        scope: ["global"],
-        modelIds: ["claude-sonnet-5"],
-      });
-      await userEvent.click(screen.getByRole("button", { name: "Filters" }));
-      await userEvent.click(
-        await screen.findByRole("checkbox", {
-          name: getModelFilterDisplayName("claude-sonnet-5", (descriptor) =>
-            i18n._(descriptor)
-          ),
-        })
-      );
-      await userEvent.click(screen.getByRole("button", { name: "Apply" }));
-      await waitFor(() =>
-        expect(lastSearchBody(fetcherWithBody)).not.toHaveProperty("modelIds")
-      );
-
-      const dustRequests = fetcherWithBody.mock.calls
-        .map(([[, body]]) => body)
-        .filter((body) => body.scope?.includes("global"));
-      for (const body of dustRequests) {
-        for (const key of [
-          "editorIds",
-          "tagIds",
-          "skillIds",
-          "spaceIds",
-          "activeUsersCount",
-        ]) {
-          expect(body).not.toHaveProperty(key);
-        }
-        if (body.limit === 0) {
-          expect(body).toMatchObject({ facets: ["models"] });
-        }
-      }
-
-      await userEvent.click(screen.getByRole("tab", { name: "Workspace" }));
-      await waitFor(() =>
-        expect(lastSearchBody(fetcherWithBody)).toMatchObject({
-          scope: ["hidden"],
-          editorIds: ["other-editor"],
-          tagIds: ["workspace-tag"],
-          skillIds: ["workspace-skill"],
-          spaceIds: ["workspace-space"],
-          activeUsersCount: { min: 1, max: 5 },
-        })
-      );
-      expect(lastSearchBody(fetcherWithBody)).not.toHaveProperty("modelIds");
+      },
+      "all"
+    );
+    window.history.replaceState({}, "", `/#?search=${hash}`);
+    mount();
+    if (tabId === "all") {
+      await screen.findByRole("button", { name: /Weekly report/ });
+      await userEvent.click(screen.getByRole("tab", { name: "Uday" }));
     }
-  );
+    await screen.findByRole("switch", { name: "Default Uday" });
+    expect(lastSearchBody(fetcherWithBody)).toMatchObject({
+      scope: ["global"],
+      modelIds: ["claude-sonnet-5"],
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Filters" }));
+    await userEvent.click(
+      await screen.findByRole("checkbox", {
+        name: getModelFilterDisplayName("claude-sonnet-5", (descriptor) =>
+          i18n._(descriptor)
+        ),
+      })
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Apply" }));
+    await waitFor(() =>
+      expect(lastSearchBody(fetcherWithBody)).not.toHaveProperty("modelIds")
+    );
 
-  it("only shows model filters on the Dust tab", async () => {
+    const udayRequests = fetcherWithBody.mock.calls
+      .map(([[, body]]) => body)
+      .filter((body) => body.scope?.includes("global"));
+    for (const body of udayRequests) {
+      for (const key of [
+        "editorIds",
+        "tagIds",
+        "skillIds",
+        "spaceIds",
+        "activeUsersCount",
+      ]) {
+        expect(body).not.toHaveProperty(key);
+      }
+      if (body.limit === 0) {
+        expect(body).toMatchObject({ facets: ["models"] });
+      }
+    }
+
+    await userEvent.click(screen.getByRole("tab", { name: "Workspace" }));
+    await waitFor(() =>
+      expect(lastSearchBody(fetcherWithBody)).toMatchObject({
+        scope: ["hidden"],
+        editorIds: ["other-editor"],
+        tagIds: ["workspace-tag"],
+        skillIds: ["workspace-skill"],
+        spaceIds: ["workspace-space"],
+        activeUsersCount: { min: 1, max: 5 },
+      })
+    );
+    expect(lastSearchBody(fetcherWithBody)).not.toHaveProperty("modelIds");
+  });
+
+  it("only shows model filters on the Uday tab", async () => {
     const { mount } = await setup();
     mount();
     await screen.findByRole("button", { name: /Weekly report/ });
 
-    await userEvent.click(screen.getByRole("tab", { name: "Dust" }));
+    await userEvent.click(screen.getByRole("tab", { name: "Uday" }));
     await userEvent.click(screen.getByRole("button", { name: "Filters" }));
     expect(
       screen.queryByRole("tab", { name: "Access" })

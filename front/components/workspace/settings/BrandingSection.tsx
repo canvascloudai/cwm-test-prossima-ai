@@ -6,6 +6,7 @@ import {
   useWorkspaceBranding,
 } from "@app/lib/swr/workspace_branding";
 import type { LightWorkspaceType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import {
   Avatar,
   Button,
@@ -13,8 +14,7 @@ import {
   Spinner,
   Upload01,
   XClose,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useCallback, useRef, useState } from "react";
 
 interface BrandingAssetUploaderProps {
@@ -178,7 +178,7 @@ export function BrandingSection({ owner }: BrandingSectionProps) {
       <BrandingAssetUploader
         asset="logo"
         currentVersion={branding?.assets.logo?.version ?? null}
-        description={t`Shown in the header of every shared Frame in place of the Dust logo. Horizontal format works best.`}
+        description={t`Shown in the header of every shared Frame in place of the Uday logo. Horizontal format works best.`}
         onSaved={handleSaved}
         owner={owner}
         title={t`Logo`}

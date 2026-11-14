@@ -2,6 +2,7 @@ import { useSaveProviderCredential } from "@app/lib/swr/provider_credentials";
 import type { ByokModelProviderIdType } from "@app/types/assistant/models/types";
 import { PRETTIFIED_PROVIDER_NAMES } from "@app/types/provider_selection";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   ContextItem,
@@ -14,8 +15,7 @@ import {
   SheetContent,
   SheetHeader,
   SheetTitle,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import type { ComponentType } from "react";
 import { useState } from "react";
 

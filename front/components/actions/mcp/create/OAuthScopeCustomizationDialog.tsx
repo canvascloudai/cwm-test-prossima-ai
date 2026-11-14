@@ -1,4 +1,5 @@
 import type { OAuthScopeDefinition } from "@app/lib/actions/mcp_metadata_extraction";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Checkbox,
   Dialog,
@@ -7,8 +8,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useEffect, useState } from "react";
 
 interface OAuthScopeCustomizationDialogProps {

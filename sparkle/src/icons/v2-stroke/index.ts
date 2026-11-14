@@ -120,7 +120,7 @@ export { default as Image01 } from "./Image01";
 export { default as Inbox01 } from "./Inbox01";
 export { default as InfoCircle } from "./InfoCircle";
 export { default as InfoSquare } from "./InfoSquare";
-export { default as IntersectDust } from "./IntersectDust";
+export { default as IntersectUday } from "./IntersectUday";
 export { default as Italic01 } from "./Italic01";
 export { default as Key01 } from "./Key01";
 export { default as LayerSingle } from "./LayerSingle";

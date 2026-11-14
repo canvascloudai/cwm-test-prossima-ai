@@ -11,6 +11,7 @@ import { decodeSqids } from "@app/lib/utils";
 import { usePokeAgentDetails } from "@app/poke/swr/agent_details";
 import { usePokePageMetadata } from "@app/poke/swr/currentPage";
 import { getModelDisplayNameFromId } from "@app/types/assistant/models/models";
+import { JsonViewer } from "@textea/json-viewer";
 import {
   Button,
   ContextItem,
@@ -28,8 +29,7 @@ import {
   TabsTrigger,
   TextArea,
   Users01,
-} from "@dust-tt/sparkle";
-import { JsonViewer } from "@textea/json-viewer";
+} from "@uday-tt/sparkle";
 
 export function AssistantDetailsPage() {
   const owner = useWorkspace();

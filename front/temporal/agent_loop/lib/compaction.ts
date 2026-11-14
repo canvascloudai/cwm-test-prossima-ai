@@ -7,7 +7,7 @@ import { renderConversationAsText } from "@app/lib/api/assistant/conversation/re
 import { PREVIOUS_INTERACTIONS_TO_PRESERVE } from "@app/lib/api/assistant/conversation_rendering";
 import { isModelWhitelistedForAuth } from "@app/lib/api/assistant/models";
 import { publishConversationEvent } from "@app/lib/api/assistant/streaming/events";
-import { DustFileSystem } from "@app/lib/api/file_system/dust_file_system";
+import { UdayFileSystem } from "@app/lib/api/file_system/uday_file_system";
 import type { Authenticator } from "@app/lib/auth";
 import { ConversationResource } from "@app/lib/resources/conversation_resource";
 import logger from "@app/logger/logger";
@@ -20,7 +20,7 @@ import type {
 import { isCompactionMessageType } from "@app/types/assistant/conversation";
 import type { ModelConversationTypeMultiActions } from "@app/types/assistant/generation";
 import type { SupportedModel } from "@app/types/assistant/models/types";
-import type { DustFileSystemError } from "@app/types/file_system";
+import type { UdayFileSystemError } from "@app/types/file_system";
 import { conversationScopedPath } from "@app/types/file_system";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
@@ -134,7 +134,7 @@ async function createCompactionHistoryFile(
     compactionMessage: CompactionMessageType;
     renderedMessages: string;
   }
-): Promise<Result<FileSystemFileEntry, DustFileSystemError>> {
+): Promise<Result<FileSystemFileEntry, UdayFileSystemError>> {
   const generatedAt = new Date();
   const relativeFilePath = `history/${formatCompactionHistoryTimestamp(generatedAt)}-compaction-${compactionMessage.sId}.history`;
   const metadataLines = [
@@ -147,7 +147,7 @@ async function createCompactionHistoryFile(
     "",
   ];
 
-  const fsResult = await DustFileSystem.forConversation(
+  const fsResult = await UdayFileSystem.forConversation(
     auth,
     targetConversation
   );
@@ -199,7 +199,7 @@ export async function failCompactionMessage(
 ): Promise<void> {
   const owner = auth.getNonNullableWorkspace();
 
-  // oxlint-disable-next-line dust/noExpensiveConversationFetch -- intentional full conversation load
+  // oxlint-disable-next-line uday/noExpensiveConversationFetch -- intentional full conversation load
   const targetConversationRes = await getConversation(
     auth,
     conversationId,
@@ -293,7 +293,7 @@ export async function runCompaction(
 ): Promise<Result<void, Error>> {
   const owner = auth.getNonNullableWorkspace();
 
-  // oxlint-disable-next-line dust/noExpensiveConversationFetch -- intentional full conversation load
+  // oxlint-disable-next-line uday/noExpensiveConversationFetch -- intentional full conversation load
   const targetConversationRes = await getConversation(
     auth,
     conversationId,
@@ -328,7 +328,7 @@ export async function runCompaction(
     sourceConversation &&
     sourceConversation.conversationId !== conversationId
   ) {
-    // oxlint-disable-next-line dust/noExpensiveConversationFetch -- intentional full conversation load
+    // oxlint-disable-next-line uday/noExpensiveConversationFetch -- intentional full conversation load
     const sourceConversationRes = await getConversation(
       auth,
       sourceConversation.conversationId,

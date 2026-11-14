@@ -36,7 +36,7 @@ export abstract class MistralStream extends WithMistralAIInputConverter(
       // https://docs.mistral.ai/inference/regional-inference (verified 2026-09-22)
       server: this.constructor.region === EUROPE ? "eu" : "global",
       // Keep the SDK's current single-attempt default explicit: the agent loop
-      // owns retries so every attempt gets its own Dust trace.
+      // owns retries so every attempt gets its own Uday trace.
       retryConfig: { strategy: "none" },
     });
   }

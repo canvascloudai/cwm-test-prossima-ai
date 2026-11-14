@@ -1,9 +1,9 @@
 import assert from "@app/lib/utils/assert";
 import type { GroupType } from "@app/types/groups";
-import { Button, DataTable, Spinner, Users01, XClose } from "@dust-tt/sparkle";
 import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { CellContext, PaginationState } from "@tanstack/react-table";
+import { Button, DataTable, Spinner, Users01, XClose } from "@uday-tt/sparkle";
 import { useMemo } from "react";
 
 type GroupRowData = {

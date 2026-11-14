@@ -6,13 +6,13 @@ import type { AgentConversationsOrderColumn } from "@app/lib/resources/conversat
 import { usePokeAgentConversations } from "@app/poke/swr/conversation";
 import type { PokeConditionalFetchProps } from "@app/poke/swr/types";
 import type { LightWorkspaceType } from "@app/types/user";
-import { Button, Chip, Input, LinkWrapper } from "@dust-tt/sparkle";
 import { ArrowsUpDownIcon } from "@heroicons/react/20/solid";
 import type {
   ColumnDef,
   PaginationState,
   SortingState,
 } from "@tanstack/react-table";
+import { Button, Chip, Input, LinkWrapper } from "@uday-tt/sparkle";
 import { useState } from "react";
 
 const PAGE_SIZE = 25;

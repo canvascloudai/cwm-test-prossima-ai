@@ -13,7 +13,7 @@ export default defineConfig({
   },
   resolve: {
     alias: {
-      "@dust-tt/sparkle": path.resolve(__dirname, "../src"),
+      "@uday-tt/sparkle": path.resolve(__dirname, "../src"),
       "@sparkle": path.resolve(__dirname, "../src"),
     },
   },

@@ -1,7 +1,7 @@
 import { getEgressPolicyDomainErrorMessage } from "@app/components/sandbox/egress_policy_domain_error";
 import { normalizeEgressPolicyDomain } from "@app/types/sandbox/egress_policy";
-import { Button, Input, Plus } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { Button, Input, Plus } from "@uday-tt/sparkle";
 import { useState } from "react";
 
 interface DomainInputFormProps {

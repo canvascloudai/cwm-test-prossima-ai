@@ -3,11 +3,11 @@ import { compareStrings } from "@app/lib/i18n/format";
 import { classNames } from "@app/lib/utils";
 import type { PendingInvitationOption } from "@app/types/membership_invitation";
 import type { ActiveRoleType } from "@app/types/user";
-import { Button, DataTable, Label } from "@dust-tt/sparkle";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { ColumnDef } from "@tanstack/react-table";
+import { Button, DataTable, Label } from "@uday-tt/sparkle";
 import type { MouseEvent } from "react";
 import { useMemo } from "react";
 

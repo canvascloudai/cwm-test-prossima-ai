@@ -13,13 +13,13 @@ const PR: PullRequestSummary = {
   number: 35240,
   title: "[front] Add a <banner> & more",
   body: "## Description\r\n\r\nAdds a **banner**.\r\n\r\n## Tests\r\n\r\nManual.",
-  html_url: "https://github.com/dust-tt/dust/pull/35240",
+  html_url: "https://github.com/prossima-ai/Beta-App-ProssimaAI/pull/35240",
   state: "open",
   draft: false,
   merged: false,
   user: { login: "sfriquet", avatar_url: "https://avatars.example/u/1" },
   head: { ref: "sf/banner" },
-  base: { ref: "main", repo: { full_name: "dust-tt/dust" } },
+  base: { ref: "main", repo: { full_name: "uday-tt/uday" } },
   labels: [{ name: "PMRR" }],
   additions: 1243,
   deletions: 13,
@@ -44,13 +44,13 @@ describe("formatPullRequestExcerpt", () => {
         [
           "### Why",
           "- *Italic* and __bold__ and ~~gone~~",
-          "- [ ] see [docs](https://dust.tt/docs?a=1&b=2) and `a*b*c`",
+          "- [ ] see [docs](https://uday.prossimatech.com/docs?a=1&b=2) and `a*b*c`",
         ].join("\n")
       ),
       [
         "*Why*",
         "• _Italic_ and *bold* and ~gone~",
-        "• see <https://dust.tt/docs?a=1&amp;b=2|docs> and `a*b*c`",
+        "• see <https://uday.prossimatech.com/docs?a=1&amp;b=2|docs> and `a*b*c`",
       ].join("\n")
     );
   });
@@ -84,7 +84,7 @@ describe("formatPullRequestExcerpt", () => {
 
   it("truncates long descriptions without breaking links", () => {
     const excerpt = formatPullRequestExcerpt(
-      `${"word ".repeat(95)}[link](https://dust.tt/${"a".repeat(80)})`
+      `${"word ".repeat(95)}[link](https://uday.prossimatech.com/${"a".repeat(80)})`
     );
     assert.ok(excerpt.length <= 501);
     assert.ok(excerpt.endsWith("…"));
@@ -137,7 +137,7 @@ describe("formatPullRequestPreview", () => {
         type: "section",
         text: {
           type: "mrkdwn",
-          text: "*<https://github.com/dust-tt/dust/pull/35240|#35240 [front] Add a &lt;banner&gt; &amp; more>*",
+          text: "*<https://github.com/prossima-ai/Beta-App-ProssimaAI/pull/35240|#35240 [front] Add a &lt;banner&gt; &amp; more>*",
         },
       },
       {
@@ -167,7 +167,7 @@ describe("formatPullRequestPreview", () => {
           },
           {
             type: "mrkdwn",
-            text: "dust-tt/dust  ·  <!date^1792148353^{date_short_pretty}|2026-10-16>",
+            text: "uday-tt/uday  ·  <!date^1792148353^{date_short_pretty}|2026-10-16>",
           },
         ],
       },

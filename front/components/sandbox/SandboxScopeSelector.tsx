@@ -1,5 +1,8 @@
 import { podIcon } from "@app/components/sandbox/pod_icon";
 import type { SandboxAdminPod } from "@app/types/api/sandbox/egress_policy";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg, plural } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import {
   Building04,
   Button,
@@ -12,10 +15,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   Spinner,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg, plural } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useMemo, useState } from "react";
 
 type Translate = (descriptor: MessageDescriptor) => string;

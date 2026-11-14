@@ -11,8 +11,8 @@ import { useSubmitFunction } from "@app/lib/client/utils";
 import { useAppRouter } from "@app/lib/platform";
 import { useUser } from "@app/lib/swr/user";
 import type { BillingPeriod } from "@app/types/plan";
-import { BarHeader } from "@dust-tt/sparkle";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { BarHeader } from "@uday-tt/sparkle";
 import React from "react";
 
 export function SelectSubscriptionPage() {

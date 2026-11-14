@@ -73,8 +73,8 @@ msgid "Show comment by {authorName}, {count, plural, one {# message} other {# me
 msgstr "Afficher le commentaire de {authorName}, {count, plural, one {# message} other {# messages}}"
 
 #: front/components/editor/document/DocumentCommentThread.tsx
-msgid "Dust cannot confirm who wrote this message. It may come from an agent or an edit made outside the editor."
-msgstr "Dust ne peut pas confirmer l’auteur de ce message. Il peut provenir d’un agent ou d’une modification faite en dehors de l’éditeur."
+msgid "Uday cannot confirm who wrote this message. It may come from an agent or an edit made outside the editor."
+msgstr "Uday ne peut pas confirmer l’auteur de ce message. Il peut provenir d’un agent ou d’une modification faite en dehors de l’éditeur."
 
 #: front/components/editor/document/DocumentCommentThread.tsx
 msgid "Unverified"

@@ -13,7 +13,7 @@ const { sortExports } = require("./svgr-export-sort-template");
 const DEPRECATED_ALIASES = {
   // `cloud-arrow-left-right.svg` was retired in favour of `sync-cloud-02.svg`.
   // `CloudArrowLeftRight` is the "Connections" icon, imported from
-  // `@dust-tt/sparkle` by ~26 files across front/ and marketing/ (spaces, data
+  // `@uday-tt/sparkle` by ~26 files across front/ and marketing/ (spaces, data
   // sources, connectors, agent builder, pod, labs, paywall), so it stays
   // exported here and now renders the SyncCloud02 artwork. Remove this entry
   // once those call sites have moved to `SyncCloud02`.

@@ -357,48 +357,45 @@ describe("fetchConsumptionTimeseries", () => {
       "tool",
       "skill",
       "source",
-    ] as ConsumptionScopeDimension[])(
-      "ranks %s on its index field and restricts the histogram to the top N",
-      async (dimension) => {
-        const { auth, period } = await setup();
-        mockGroupNames({ k1: "First" });
-        mockBreakdown({ rankedKeys: ["k1"], buckets: [] });
+    ] as ConsumptionScopeDimension[])("ranks %s on its index field and restricts the histogram to the top N", async (dimension) => {
+      const { auth, period } = await setup();
+      mockGroupNames({ k1: "First" });
+      mockBreakdown({ rankedKeys: ["k1"], buckets: [] });
 
-        await fetchConsumptionTimeseries(auth, {
-          period,
-          granularity: "day",
-          mode: "period",
-          breakdownBy: dimension,
-          breakdownCount: 10,
-        });
+      await fetchConsumptionTimeseries(auth, {
+        period,
+        granularity: "day",
+        mode: "period",
+        breakdownBy: dimension,
+        breakdownCount: 10,
+      });
 
-        const field = CONSUMPTION_DIMENSION_FIELDS[dimension];
+      const field = CONSUMPTION_DIMENSION_FIELDS[dimension];
 
-        const [, rankingOptions] = vi.mocked(searchConsumptionAnalytics).mock
-          .calls[0];
-        expect(rankingOptions?.aggregations?.by_group?.terms).toMatchObject({
-          field,
-          size: 10,
-          order: { metric: "desc" },
-        });
+      const [, rankingOptions] = vi.mocked(searchConsumptionAnalytics).mock
+        .calls[0];
+      expect(rankingOptions?.aggregations?.by_group?.terms).toMatchObject({
+        field,
+        size: 10,
+        order: { metric: "desc" },
+      });
 
-        const [, histogramOptions] = vi.mocked(searchConsumptionAnalytics).mock
-          .calls[1];
-        expect(
-          histogramOptions?.aggregations?.by_date?.aggs?.by_group?.terms
-        ).toMatchObject({ field, include: ["k1"] });
+      const [, histogramOptions] = vi.mocked(searchConsumptionAnalytics).mock
+        .calls[1];
+      expect(
+        histogramOptions?.aggregations?.by_date?.aggs?.by_group?.terms
+      ).toMatchObject({ field, include: ["k1"] });
 
-        expect(vi.mocked(resolveDimensionDisplayNames)).toHaveBeenCalledWith(
-          auth,
-          dimension,
-          ["k1"]
-        );
-      }
-    );
+      expect(vi.mocked(resolveDimensionDisplayNames)).toHaveBeenCalledWith(
+        auth,
+        dimension,
+        ["k1"]
+      );
+    });
 
     it("returns one series per ranked group, named and in rank order", async () => {
       const { auth, period } = await setup();
-      mockGroupNames({ agent1: "@dust", agent2: "@deep-dive" });
+      mockGroupNames({ agent1: "@Uday", agent2: "@deep-dive" });
       mockBreakdown({
         rankedKeys: ["agent1", "agent2"],
         buckets: [
@@ -423,7 +420,7 @@ describe("fetchConsumptionTimeseries", () => {
       }
       expect(result.value.breakdownBy).toBe("agent");
       expect(result.value.groups).toEqual([
-        { groupKey: "agent1", name: "@dust" },
+        { groupKey: "agent1", name: "@Uday" },
         { groupKey: "agent2", name: "@deep-dive" },
       ]);
       // A group absent from a bucket still gets a 0, so the stack is complete.
@@ -517,7 +514,7 @@ describe("fetchConsumptionTimeseries", () => {
 
     it("accumulates each series independently in cumulative mode", async () => {
       const { auth, period } = await setup();
-      mockGroupNames({ agent1: "@dust", agent2: "@deep-dive" });
+      mockGroupNames({ agent1: "@Uday", agent2: "@deep-dive" });
       mockBreakdown({
         rankedKeys: ["agent1", "agent2"],
         buckets: [

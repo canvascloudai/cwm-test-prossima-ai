@@ -3,14 +3,14 @@ import { getEffortStops } from "@app/components/model_picker/modelPickerUtils";
 import { RegionalFlag } from "@app/components/shared/RegionalFlag";
 import { CLAUDE_SONNET_5_DEFAULT_MODEL_CONFIG } from "@app/types/assistant/models/anthropic";
 import type { ModelConfigurationType } from "@app/types/assistant/models/types";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import {
   Button,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuTrigger,
-} from "@dust-tt/sparkle";
-import { render, screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+} from "@uday-tt/sparkle";
 import type { ReactNode } from "react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 

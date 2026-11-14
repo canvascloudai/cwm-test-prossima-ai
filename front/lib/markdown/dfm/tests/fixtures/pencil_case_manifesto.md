@@ -23,11 +23,11 @@ Three things? My pencil case has eleven pens and a tiny stapler.
 
 Does a leaking pen count as a feature or a bug?
 
-::message{author=agent:dust name="@dust" at=2026-09-25T14:17:00.955Z}
+::message{author=agent:uday name="@Uday" at=2026-09-25T14:17:00.955Z}
 
 Most fountain pen owners would say feature. A little ink on the fingers is how you tell a writer from a typist.
 
-Source: an entirely unscientific poll of the Dust office.
+Source: an entirely unscientific poll of the Uday office.
 
 ::comment{id=c3 status=resolved}
 
@@ -41,7 +41,7 @@ Exactly, so it is structural, not stationery.
 
 ::comment{id=c4 status=resolved}
 
-::message{author=agent:dust name="@dust" at=2026-09-25T14:19:00.000Z}
+::message{author=agent:uday name="@Uday" at=2026-09-25T14:19:00.000Z}
 
 The paragraph about sticker collections was removed, so this thread is no longer anchored.
 :::

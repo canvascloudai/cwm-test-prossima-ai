@@ -17,14 +17,14 @@ export function buildGitHubConnectionDeletedEmailCopy(
 ): TransactionalEmailCopy {
   return {
     subject: i18n._(
-      msg`[Dust] GitHub connection deleted - important information`
+      msg`[Uday] GitHub connection deleted - important information`
     ),
     content: [
       i18n._(
-        msg`The GitHub connection of the ${workspaceName} workspace was deleted, along with all the related data on Dust servers.`
+        msg`The GitHub connection of the ${workspaceName} workspace was deleted, along with all the related data on Uday servers.`
       ),
       i18n._(
-        msg`You can now uninstall the Dust app from your GitHub account to revoke the authorizations granted to Dust when you connected it.`
+        msg`You can now uninstall the Uday app from your GitHub account to revoke the authorizations granted to Uday when you connected it.`
       ),
       contactSupportLine(i18n),
     ].join("\n"),

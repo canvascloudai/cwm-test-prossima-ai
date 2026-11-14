@@ -21,7 +21,7 @@ const mockConnectDialogProps = vi.hoisted(() => ({
   last: null as { lockUseCase?: boolean; isOpen?: boolean } | null,
 }));
 
-vi.mock("@dust-tt/sparkle", () => ({
+vi.mock("@uday-tt/sparkle", () => ({
   Button: ({
     label,
     onClick,

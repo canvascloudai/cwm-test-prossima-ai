@@ -1,4 +1,4 @@
-import { cn } from "@dust-tt/sparkle";
+import { cn } from "@uday-tt/sparkle";
 import { useEffect, useState } from "react";
 
 // Outlasts `duration-exit`, the exit animation, before the content unmounts.

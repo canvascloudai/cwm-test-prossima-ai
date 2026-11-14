@@ -5,6 +5,8 @@ import { areOpenPodsAllowed } from "@app/lib/workspace_policies";
 import type { SpaceType } from "@app/types/space";
 import { MAX_POD_NAME_LENGTH } from "@app/types/space";
 import type { LightWorkspaceType } from "@app/types/user";
+import { msg } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   ButtonsSwitch,
@@ -20,9 +22,7 @@ import {
   Label,
   Lock01,
   Tooltip,
-} from "@dust-tt/sparkle";
-import { msg } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useCallback, useEffect, useState } from "react";
 
 interface CreatePodModalProps {

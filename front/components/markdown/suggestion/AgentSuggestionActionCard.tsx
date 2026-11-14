@@ -22,11 +22,11 @@ import type {
   AgentTagsSuggestionType,
   AgentToolsSuggestionType,
 } from "@app/types/suggestions/agent_suggestion";
-import type { ActionCardState } from "@dust-tt/sparkle";
-import { ActionCardBlock, Avatar } from "@dust-tt/sparkle";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import type { ActionCardState } from "@uday-tt/sparkle";
+import { ActionCardBlock, Avatar } from "@uday-tt/sparkle";
 
 export function mapSuggestionStateToCardState(
   state: AgentSuggestionState

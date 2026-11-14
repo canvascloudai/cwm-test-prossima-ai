@@ -20,8 +20,8 @@ msgstr "Nouvelle version disponible"
 
 #: extension/platforms/chrome/ChromeExtensionWrapper.tsx
 #: extension/platforms/firefox/FirefoxExtensionWrapper.tsx
-msgid "Install the latest version to keep using Dust."
-msgstr "Installez la dernière version pour continuer à utiliser Dust."
+msgid "Install the latest version to keep using Uday."
+msgstr "Installez la dernière version pour continuer à utiliser Uday."
 
 #: extension/platforms/chrome/ChromeExtensionWrapper.tsx
 #: extension/platforms/firefox/FirefoxExtensionWrapper.tsx
@@ -46,8 +46,8 @@ msgid "Try again"
 msgstr "Réessayer"
 
 #: extension/ui/components/conversation/ConversationContainer.tsx
-msgid "Fill forms with the Dust extension"
-msgstr "Remplissez des formulaires avec l’extension Dust"
+msgid "Fill forms with the Uday extension"
+msgstr "Remplissez des formulaires avec l’extension Uday"
 
 #: extension/ui/components/conversation/ConversationContainer.tsx
 msgid "No more copy-pasting. Fill out forms directly from your agents."
@@ -170,8 +170,8 @@ msgid "Get more done, faster, with the power of your agents at your fingertips."
 msgstr "Accomplissez plus, plus vite, avec la puissance de vos agents à portée de main."
 
 #: extension/ui/pages/LoginPage.tsx
-msgid "Please sign up on the web to start using the Dust extension."
-msgstr "Inscrivez-vous sur le web pour commencer à utiliser l’extension Dust."
+msgid "Please sign up on the web to start using the Uday extension."
+msgstr "Inscrivez-vous sur le web pour commencer à utiliser l’extension Uday."
 
 #: extension/ui/pages/LoginPage.tsx
 msgid "Sign up"
@@ -182,16 +182,16 @@ msgid "Sign in"
 msgstr "Se connecter"
 
 #: extension/ui/pages/LoginPage.tsx
-msgid "By signing in, you agree to Dust's <0>Terms of Use</0> and <1>Privacy Policy</1>."
-msgstr "En vous connectant, vous acceptez les <0>conditions d’utilisation</0> et la <1>politique de confidentialité</1> de Dust."
+msgid "By signing in, you agree to Uday's <0>Terms of Use</0> and <1>Privacy Policy</1>."
+msgstr "En vous connectant, vous acceptez les <0>conditions d’utilisation</0> et la <1>politique de confidentialité</1> de Uday."
 
 #: extension/ui/pages/LoginPage.tsx
 msgid "You are not a member of any workspace."
 msgstr "Vous n’êtes membre d’aucun workspace."
 
 #: extension/ui/pages/LoginPage.tsx
-msgid "Sign up on Dust"
-msgstr "S’inscrire sur Dust"
+msgid "Sign up on Uday"
+msgstr "S’inscrire sur Uday"
 
 #: extension/ui/pages/LoginPage.tsx
 msgid "Then"
@@ -202,8 +202,8 @@ msgid "Or"
 msgstr "Ou"
 
 #: extension/ui/pages/LoginPage.tsx
-msgid "Something unexpected occurred. Please try logging in again. If the problem persists, contact us at support@dust.tt."
-msgstr "Une erreur inattendue s’est produite. Essayez de vous reconnecter. Si le problème persiste, contactez-nous à support@dust.tt."
+msgid "Something unexpected occurred. Please try logging in again. If the problem persists, contact us at ashish@prossimatech.com."
+msgstr "Une erreur inattendue s’est produite. Essayez de vous reconnecter. Si le problème persiste, contactez-nous à ashish@prossimatech.com."
 
 #: extension/ui/pages/MainPage.tsx
 msgid "Error loading conversation"
@@ -243,8 +243,8 @@ msgid "Almost there!"
 msgstr "Vous y êtes presque !"
 
 #: extension/ui/pages/SubscribePage.tsx
-msgid "Subscribe to start using Dust agents from anywhere in your browser."
-msgstr "Abonnez-vous pour utiliser les agents Dust partout dans votre navigateur."
+msgid "Subscribe to start using Uday agents from anywhere in your browser."
+msgstr "Abonnez-vous pour utiliser les agents Uday partout dans votre navigateur."
 
 #: extension/ui/pages/SubscribePage.tsx
 msgid "Get started"

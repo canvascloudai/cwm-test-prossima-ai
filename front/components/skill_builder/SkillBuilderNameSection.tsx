@@ -1,6 +1,6 @@
 import { BaseFormFieldSection } from "@app/components/shared/BaseFormFieldSection";
-import { Input } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { Input } from "@uday-tt/sparkle";
 
 const NAME_FIELD_NAME = "name";
 

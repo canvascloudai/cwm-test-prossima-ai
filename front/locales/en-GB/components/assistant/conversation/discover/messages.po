@@ -273,11 +273,11 @@ msgid "Catch me up on the AI news from the last 7 days that matters most: model 
 msgstr ""
 
 #: front/components/assistant/conversation/discover/homepageUseCaseMessages.ts
-msgid "Show me what's new in Dust"
+msgid "Show me what's new in Uday"
 msgstr ""
 
 #: front/components/assistant/conversation/discover/homepageUseCaseMessages.ts
-msgid "Read the Dust changelog at https://docs.dust.tt/docs/changelog and tell me what shipped over the last month. Keep the five changes most useful to me, say in one line what each one lets me do, and link each entry."
+msgid "Read the Uday changelog at https://uday.prossimatech.com/docs/changelog and tell me what shipped over the last month. Keep the five changes most useful to me, say in one line what each one lets me do, and link each entry."
 msgstr ""
 
 #: front/components/assistant/conversation/discover/homepageUseCaseMessages.ts
@@ -297,11 +297,11 @@ msgid "Help me identify and prioritize my key priorities for this week. Look at 
 msgstr ""
 
 #: front/components/assistant/conversation/discover/homepageUseCaseMessages.ts
-msgid "Show me how my team is using Dust"
+msgid "Show me how my team is using Uday"
 msgstr ""
 
 #: front/components/assistant/conversation/discover/homepageUseCaseMessages.ts
-msgid "Show me how my team is using Dust this month: active members, the agents and skills they lean on, and how that compares with last month. Point out who has not started yet."
+msgid "Show me how my team is using Uday this month: active members, the agents and skills they lean on, and how that compares with last month. Point out who has not started yet."
 msgstr ""
 
 #: front/components/assistant/conversation/discover/homepageUseCaseMessages.ts

@@ -15,7 +15,7 @@ import {
   SlackLogo,
   UsersPlus,
   ZendeskLogo,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import type { ComponentType } from "react";
 
 import type {
@@ -258,7 +258,7 @@ export function createMockRequests(): AdminRequest[] {
       createdAt: hoursAgo(9),
       target: { kind: "connector", label: "Notion" },
       message:
-        "The Product wiki is where the roadmap lives. We need it in Dust before Thursday's sync.",
+        "The Product wiki is where the roadmap lives. We need it in Uday before Thursday's sync.",
       status: "pending",
     },
     {

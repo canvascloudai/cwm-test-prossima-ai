@@ -1,9 +1,9 @@
-import { WithDustGptSixAstraConfig } from "@app/lib/llms/providers/openai/models/gpt_six_astra";
-import { defineDustStreamEndpoint } from "@app/lib/llms/stream/dust_stream_endpoint";
+import { WithUdayGptSixAstraConfig } from "@app/lib/llms/providers/openai/models/gpt_six_astra";
+import { defineUdayStreamEndpoint } from "@app/lib/llms/stream/uday_stream_endpoint";
 import { PREMIUM_MODEL_ENDPOINT_FILTER } from "@app/lib/llms/utils/endpoint_filters";
 import { OpenAIGptSixAstraGlobalOpenAIResponsesStream } from "@app/lib/model_constructors/stream/endpoints/openai_gpt_six_astra_global_openai_responses";
 
-export class DustOpenAIGptSixAstraGlobalOpenAIResponsesStream extends WithDustGptSixAstraConfig(
+export class UdayOpenAIGptSixAstraGlobalOpenAIResponsesStream extends WithUdayGptSixAstraConfig(
   OpenAIGptSixAstraGlobalOpenAIResponsesStream
 ) {
   static readonly endpointFilter = {
@@ -14,4 +14,4 @@ export class DustOpenAIGptSixAstraGlobalOpenAIResponsesStream extends WithDustGp
   };
 }
 
-defineDustStreamEndpoint(DustOpenAIGptSixAstraGlobalOpenAIResponsesStream);
+defineUdayStreamEndpoint(UdayOpenAIGptSixAstraGlobalOpenAIResponsesStream);

@@ -5,8 +5,8 @@ import { getMcpServerViewDisplayName } from "@app/lib/actions/mcp_helper";
 import { isToolsetsResultResourceType } from "@app/lib/actions/mcp_internal_actions/output_schemas";
 import { useMCPServerViews } from "@app/lib/swr/mcp_servers";
 import { useSpaces } from "@app/lib/swr/spaces";
-import { Chip, Zap } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { Chip, Zap } from "@uday-tt/sparkle";
 
 export function MCPListToolsActionDetails({
   owner,

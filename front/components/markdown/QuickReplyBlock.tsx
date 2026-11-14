@@ -3,7 +3,7 @@ import {
   TRACKING_AREAS,
   trackEvent,
 } from "@app/lib/tracking";
-import { Button, MessageChatSquare } from "@dust-tt/sparkle";
+import { Button, MessageChatSquare } from "@uday-tt/sparkle";
 import { useState } from "react";
 import { visit } from "unist-util-visit";
 

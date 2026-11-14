@@ -1,4 +1,4 @@
-import { CheckCircle } from "@dust-tt/sparkle";
+import { CheckCircle } from "@uday-tt/sparkle";
 import type { ContactFormData } from "@marketing/lib/api/hubspot/contactFormSchema";
 import { FIELD_DEFINITIONS } from "@marketing/lib/api/hubspot/contactFormSchema";
 import { TRACKING_AREAS, trackEvent } from "@marketing/lib/tracking";
@@ -63,7 +63,7 @@ export function ContactFormThankYou({ isQualified }: ContactFormThankYouProps) {
   const language = formValues.language ?? "";
   const headquartersRegion = formValues.headquarters_region ?? "";
   const companyHeadcount = formValues.company_headcount_form ?? "";
-  const howToUseDust = formValues.landing_use_cases ?? "";
+  const howToUseUday = formValues.landing_use_cases ?? "";
   const consentMarketing = formValues.consent_marketing ?? false;
 
   // Get tracking params from sessionStorage for dataLayer
@@ -169,7 +169,7 @@ export function ContactFormThankYou({ isQualified }: ContactFormThankYouProps) {
               language,
               headquarters_region: headquartersRegion,
               company_headcount_form: companyHeadcount,
-              landing_use_cases: howToUseDust,
+              landing_use_cases: howToUseUday,
             },
             questions: toDefaultQuestions(FIELD_DEFINITIONS),
             onError: (error) => {
@@ -214,7 +214,7 @@ export function ContactFormThankYou({ isQualified }: ContactFormThankYouProps) {
     language,
     headquartersRegion,
     companyHeadcount,
-    howToUseDust,
+    howToUseUday,
   ]);
 
   return (
@@ -229,7 +229,7 @@ export function ContactFormThankYou({ isQualified }: ContactFormThankYouProps) {
       </div>
 
       <p className="text-lg text-muted-foreground">
-        We're excited to show you Dust. Book a time with our team below.
+        We're excited to show you Uday. Book a time with our team below.
       </p>
     </div>
   );

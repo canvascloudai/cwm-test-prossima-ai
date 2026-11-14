@@ -83,7 +83,7 @@ describe("useUserFromSearchParam", () => {
     window.history.replaceState(
       null,
       "",
-      "/w/w1/conversation/new?user=user_123&agent=dust#?selectedTab=favorites"
+      "/w/w1/conversation/new?user=user_123&agent=uday#?selectedTab=favorites"
     );
 
     renderHook(() => useUserFromSearchParam("w1"));

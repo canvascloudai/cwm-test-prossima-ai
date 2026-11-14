@@ -9,8 +9,8 @@ import {
 } from "@app/lib/swr/model_tiers";
 import type { ModelsTierName } from "@app/types/assistant/models/model_tiers";
 import type { LightWorkspaceType } from "@app/types/user";
-import { SettingsList, SliderToggle } from "@dust-tt/sparkle";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { SettingsList, SliderToggle } from "@uday-tt/sparkle";
 
 interface ModelTiersSettingsCardProps {
   owner: LightWorkspaceType;

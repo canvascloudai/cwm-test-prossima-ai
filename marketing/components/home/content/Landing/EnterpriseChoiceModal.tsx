@@ -8,7 +8,7 @@ import {
   Icon,
   Rocket02,
   Users01,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import {
   TRACKING_ACTIONS,
   TRACKING_AREAS,

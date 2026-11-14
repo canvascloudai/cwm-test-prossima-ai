@@ -25,7 +25,7 @@ parser.add_argument('--variants', nargs='+', default=['baseline', 'daemon', 'ker
 args = parser.parse_args()
 request = urllib.request.Request('http://metadata.google.internal/computeMetadata/v1/project/project-id',
                                  headers={'Metadata-Flavor': 'Google'})
-assert urllib.request.urlopen(request, timeout=5).read() == b'dust-dev'
+assert urllib.request.urlopen(request, timeout=5).read() == b'uday-dev'
 assert args.rounds > 0 and all(count in (1, 2) for count in args.clients)
 assert args.memory_mib > 0
 assert set(args.variants) <= {'baseline', 'daemon', 'kernel', 'kernel-small', 'kernel-zero', 'direct', 'direct-zero', 'writeback', 'writeback-zero'}
@@ -84,7 +84,7 @@ def digest(path):
         return hashlib.file_digest(file, 'sha256').hexdigest()
 
 
-provenance = {'arguments': vars(args), 'runtime': run, 'endpoint': endpoint, 'project': 'dust-dev',
+provenance = {'arguments': vars(args), 'runtime': run, 'endpoint': endpoint, 'project': 'uday-dev',
               'memory_bytes_per_client': args.memory_mib << 20, 'swap_bytes': 0,
               'cache_state': 'fresh daemon and FUSE superblock per run; fresh copy of persisted seed database per cell; host page cache uncontrolled',
               'authorization': 'tenant administrator; regular-principal correctness is tested separately',

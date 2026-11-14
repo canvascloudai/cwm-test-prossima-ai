@@ -93,7 +93,7 @@ async function processProjectSpace(
       if (r.isOk() && r.value.connectorId) {
         if (!hadConnectorBefore) {
           stats.created++;
-          localLogger.info("Successfully created dust_project connector");
+          localLogger.info("Successfully created uday_project connector");
         } else {
           stats.alreadyHasConnector++;
         }
@@ -134,10 +134,10 @@ async function processProjectSpace(
       }
     } else {
       if (hadConnectorBefore) {
-        localLogger.info("Would ensure dust_project connector sync is running");
+        localLogger.info("Would ensure uday_project connector sync is running");
       } else {
         localLogger.info(
-          "Would create dust_project connector and ensure sync is running"
+          "Would create uday_project connector and ensure sync is running"
         );
       }
     }
@@ -198,7 +198,7 @@ makeScript(
         },
         // WORKSPACE_ISOLATION_BYPASS: This script operates across all workspaces to ensure project connectors are created
         // @ts-expect-error -- It's a one-off script that operates across all workspaces
-        // oxlint-disable-next-line dust/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
+        // oxlint-disable-next-line uday/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
         dangerouslyBypassWorkspaceIsolationSecurity: true,
         attributes: ["id", "workspaceId"],
       });

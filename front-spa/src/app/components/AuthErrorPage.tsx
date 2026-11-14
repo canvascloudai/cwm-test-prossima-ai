@@ -1,8 +1,8 @@
-import { ConnectionErrorFallback } from "@dust-tt/front/components/error_boundary/ConnectionErrorFallback";
-import { GlobalErrorFallback } from "@dust-tt/front/components/error_boundary/GlobalErrorFallback";
-import Custom404 from "@dust-tt/front/components/pages/Custom404";
-import type { APIErrorResponse } from "@dust-tt/front/types/error";
-import { isAPIErrorResponse } from "@dust-tt/front/types/error";
+import { ConnectionErrorFallback } from "@uday-tt/front/components/error_boundary/ConnectionErrorFallback";
+import { GlobalErrorFallback } from "@uday-tt/front/components/error_boundary/GlobalErrorFallback";
+import Custom404 from "@uday-tt/front/components/pages/Custom404";
+import type { APIErrorResponse } from "@uday-tt/front/types/error";
+import { isAPIErrorResponse } from "@uday-tt/front/types/error";
 
 interface AuthErrorPageProps {
   error: APIErrorResponse | Error;

@@ -52,7 +52,12 @@ describe("CursorCloudAgentsClient", () => {
 
     const result = await client.createAgent({
       prompt: { text: "Update the README" },
-      repos: [{ url: "https://github.com/dust-tt/dust", startingRef: "main" }],
+      repos: [
+        {
+          url: "https://github.com/prossima-ai/Beta-App-ProssimaAI",
+          startingRef: "main",
+        },
+      ],
       autoCreatePR: true,
     });
 
@@ -68,7 +73,7 @@ describe("CursorCloudAgentsClient", () => {
           prompt: { text: "Update the README" },
           repos: [
             {
-              url: "https://github.com/dust-tt/dust",
+              url: "https://github.com/prossima-ai/Beta-App-ProssimaAI",
               startingRef: "main",
             },
           ],

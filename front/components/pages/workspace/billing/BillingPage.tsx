@@ -17,14 +17,14 @@ import { isCreditPricedFreePlan } from "@app/lib/plans/plan_codes";
 import { useAppRouter } from "@app/lib/platform";
 import { useWorkspaceCoupons } from "@app/lib/swr/workspaces";
 import { isCreditPricedPlan } from "@app/types/plan";
+import { useLingui } from "@lingui/react/macro";
 import {
   Page,
   Tabs,
   TabsContent,
   TabsList,
   TabsTrigger,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useEffect } from "react";
 
 type BillingTab = "billing-information" | "invoices" | "coupons";

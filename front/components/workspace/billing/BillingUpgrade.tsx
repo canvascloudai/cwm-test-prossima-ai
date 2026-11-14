@@ -4,8 +4,8 @@ import {
   CREDIT_PRICED_FREE_PLAN_CODE,
   isEnterprisePlanPrefix,
 } from "@app/lib/plans/plan_codes";
-import { Button } from "@dust-tt/sparkle";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { Button } from "@uday-tt/sparkle";
 import { useSubscriptionContext } from "./SubscriptionContext";
 
 export function BillingUpgrade() {

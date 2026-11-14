@@ -146,7 +146,7 @@ describe("CustomModelSchema", () => {
     expect(CustomModelSchema.safeParse(entry).success).toBe(true);
   });
 
-  it("accepts a model on the Dust-managed key", () => {
+  it("accepts a model on the Uday-managed key", () => {
     expect(
       CustomModelSchema.safeParse({
         ...entry,

@@ -17,8 +17,8 @@ import type {
 } from "@app/hooks/useFileUploaderService";
 import { isSupportedImageContentType } from "@app/types/files";
 import type { LightWorkspaceType } from "@app/types/user";
-import { CitationGrid, cn } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { CitationGrid, cn } from "@uday-tt/sparkle";
 import { useCallback, useMemo } from "react";
 
 interface FileAttachmentsProps {

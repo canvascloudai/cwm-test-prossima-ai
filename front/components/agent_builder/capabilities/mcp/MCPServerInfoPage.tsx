@@ -1,9 +1,9 @@
 import { ToolsList } from "@app/components/actions/mcp/ToolsList";
 import { useBuilderContext } from "@app/components/shared/useBuilderContext";
 import type { MCPServerViewType } from "@app/lib/api/mcp";
-import { Chip, ContentMessage } from "@dust-tt/sparkle";
 import { plural } from "@lingui/core/macro";
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
+import { Chip, ContentMessage } from "@uday-tt/sparkle";
 
 interface MCPServerInfoPageProps {
   infoMCPServerView: MCPServerViewType;

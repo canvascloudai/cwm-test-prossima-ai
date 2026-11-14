@@ -9,14 +9,14 @@ import type {
 import { isValidPermissionConfigurationScope } from "@app/types/group_permissions";
 import type { GroupType } from "@app/types/groups";
 import { removeNulls } from "@app/types/shared/utils/general";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   ButtonsSwitch,
   ButtonsSwitchList,
   ContentMessage,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useRef, useState } from "react";
 
 const PERMISSION_SCOPE_OPTIONS: {

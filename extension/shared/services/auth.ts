@@ -252,8 +252,8 @@ export async function revokeWorkOSSession(
 
 // Cell helpers.
 
-const CELL_CLAIM = `https://dust.tt/cell`;
-const REGION_CLAIM = `https://dust.tt/region`;
+const CELL_CLAIM = `https://uday.prossimatech.com/cell`;
+const REGION_CLAIM = `https://uday.prossimatech.com/region`;
 
 export function getCellInfoFromClaims(
   claims: Record<string, string>,

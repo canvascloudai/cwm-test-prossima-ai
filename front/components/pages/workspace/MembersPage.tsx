@@ -28,6 +28,7 @@ import {
 } from "@app/types/group_permissions";
 import { MANAGEABLE_GROUP_KINDS } from "@app/types/groups";
 import { removeNulls } from "@app/types/shared/utils/general";
+import { useLingui } from "@lingui/react/macro";
 import {
   Page,
   Spinner,
@@ -35,8 +36,7 @@ import {
   TabsContent,
   TabsList,
   TabsTrigger,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 
 const MEMBERS_TABS = ["members", "groups", "roles"] as const;
 type MembersTab = (typeof MEMBERS_TABS)[number];

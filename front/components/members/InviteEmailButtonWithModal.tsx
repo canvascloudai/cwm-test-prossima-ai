@@ -39,6 +39,8 @@ import type { SubscriptionPerSeatPricing } from "@app/types/plan";
 import { assertNever } from "@app/types/shared/utils/assert_never";
 import type { ActiveRoleType, WorkspaceType } from "@app/types/user";
 import { isRoleType } from "@app/types/user";
+import { plural } from "@lingui/core/macro";
+import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Chip,
@@ -53,9 +55,7 @@ import {
   InfoCircle,
   Plus,
   TextArea,
-} from "@dust-tt/sparkle";
-import { plural } from "@lingui/core/macro";
-import { Plural, Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { mutate } from "swr";
 

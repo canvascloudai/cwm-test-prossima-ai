@@ -143,17 +143,17 @@ msgid "Enable trackers (keyword and smart)"
 msgstr "Activer les trackers (mots-clés et intelligents)"
 
 #: front/components/data_source/gong/GongOptionComponent.tsx
-msgid "If activated, Dust will sync the list of keyword and smart trackers associated to each call transcript."
-msgstr "Si cette option est activée, Dust synchronisera la liste des trackers par mots-clés et intelligents associés à chaque transcription d’appel."
+msgid "If activated, Uday will sync the list of keyword and smart trackers associated to each call transcript."
+msgstr "Si cette option est activée, Uday synchronisera la liste des trackers par mots-clés et intelligents associés à chaque transcription d’appel."
 
 #: front/components/data_source/gong/GongOptionComponent.tsx
-msgid "Only new transcripts will be affected, please contact us at support@dust.tt if you need to update the existing transcripts."
-msgstr "Seules les nouvelles transcriptions seront concernées. Contactez-nous à support@dust.tt si vous devez mettre à jour les transcriptions existantes."
+msgid "Only new transcripts will be affected, please contact us at ashish@prossimatech.com if you need to update the existing transcripts."
+msgstr "Seules les nouvelles transcriptions seront concernées. Contactez-nous à ashish@prossimatech.com si vous devez mettre à jour les transcriptions existantes."
 
 #: front/components/data_source/gong/GongOptionComponent.tsx
 msgid "Sync account metadata"
 msgstr "Synchroniser les métadonnées des comptes"
 
 #: front/components/data_source/gong/GongOptionComponent.tsx
-msgid "If activated, Dust will sync the account names from CRM context associated to each call transcript."
-msgstr "Si cette option est activée, Dust synchronisera les noms des comptes du contexte CRM associés à chaque transcription d’appel."
+msgid "If activated, Uday will sync the account names from CRM context associated to each call transcript."
+msgstr "Si cette option est activée, Uday synchronisera les noms des comptes du contexte CRM associés à chaque transcription d’appel."

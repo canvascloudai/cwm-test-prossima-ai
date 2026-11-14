@@ -34,7 +34,7 @@ async function buildWorker() {
 
     // Check for forbidden imports in worker bundle
     const forbiddenPackages = [
-      "@dust-tt/sparkle",
+      "@uday-tt/sparkle",
       "@lingui/core/macro",
       "@lingui/react/macro",
     ];

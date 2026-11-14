@@ -2,6 +2,7 @@ import { ROLE_LABELS, ROLES_DATA } from "@app/components/members/Roles";
 import { useWorkspace } from "@app/lib/auth/AuthContext";
 import type { ActiveRoleType } from "@app/types/user";
 import { ASSIGNABLE_ROLES, isAdmin } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import {
   Button,
   ChevronDown,
@@ -10,8 +11,7 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 
 interface RoleDropDownProps {
   onChange: (role: ActiveRoleType) => void;

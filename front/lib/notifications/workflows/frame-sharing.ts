@@ -27,9 +27,9 @@ export function buildFrameLoginCodeEmailCopy(
   }: Pick<FrameLoginCodePayloadType, "sharedByName" | "expiresInMinutes">
 ): { subject: string; content: string } {
   return {
-    subject: i18n._(msg`Your Dust login code`),
+    subject: i18n._(msg`Your Uday login code`),
     content: [
-      i18n._(msg`${sharedByName} shared a frame with you on Dust.`),
+      i18n._(msg`${sharedByName} shared a frame with you on Uday.`),
       i18n._(
         msg`${plural(expiresInMinutes, {
           one: "The code expires in # minute.",
@@ -47,7 +47,7 @@ export function buildFrameSharedEmailCopy(
 ): { subject: string; content: string; actionLabel: string } {
   return {
     subject: i18n._(msg`${sharedByName} shared a frame with you`),
-    content: i18n._(msg`${sharedByName} is sharing a frame with you on Dust.`),
+    content: i18n._(msg`${sharedByName} is sharing a frame with you on Uday.`),
     actionLabel: i18n._(msg`View frame`),
   };
 }

@@ -86,7 +86,7 @@ export function demoData(): EmbeddingData {
   return {
     version: 1,
     workspace: "synthetic-demo",
-    dustUrl: "https://dust.tt",
+    udayUrl: "https://uday.prossimatech.com",
     status: "active",
     includeUnpublished: false,
     model: "synthetic-demo",

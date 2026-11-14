@@ -14,7 +14,7 @@
   "fuse_threads": 1,
   "max_background": 32,
   "revalidate_listings": true,
-  "url": "https://github.com/dust-tt/dust",
+  "url": "https://github.com/prossima-ai/Beta-App-ProssimaAI",
   "git": "git version 2.47.3",
   "native": {
     "clone_seconds": 102.95921489899774,

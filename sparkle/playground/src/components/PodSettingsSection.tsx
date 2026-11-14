@@ -4,7 +4,7 @@ import {
   TabsContent,
   TabsList,
   TabsTrigger,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import { useState } from "react";
 
 import type { Space } from "../data/types";

@@ -1,4 +1,4 @@
-import { DUST_STREAM_ENDPOINTS } from "@app/lib/llms/stream";
+import { UDAY_STREAM_ENDPOINTS } from "@app/lib/llms/stream";
 import type {
   DegradedModelEndpointType,
   DegradedModelEndpointUpdateType,
@@ -36,7 +36,7 @@ export const UpdateDegradedModelsSchema = z.object({
 export function listDegradableEndpoints(): DegradableModelEndpointType[] {
   const byKey = new Map<string, DegradableModelEndpointType>();
 
-  for (const endpoint of Object.values(DUST_STREAM_ENDPOINTS)) {
+  for (const endpoint of Object.values(UDAY_STREAM_ENDPOINTS)) {
     if (endpoint.host === NOOP_HOST) {
       continue;
     }

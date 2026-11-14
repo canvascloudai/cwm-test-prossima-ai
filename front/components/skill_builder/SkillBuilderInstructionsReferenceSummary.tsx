@@ -8,6 +8,7 @@ import { getSkillIcon } from "@app/lib/skill";
 import { extractSkillReferenceTags } from "@app/lib/skills/format";
 import { extractToolTags } from "@app/lib/tools/format";
 import { assertNever } from "@app/types/shared/utils/assert_never";
+import { useLingui } from "@lingui/react/macro";
 import {
   AttachmentChip,
   Button,
@@ -16,8 +17,7 @@ import {
   Chip,
   cn,
   File02,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import type { RefObject } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
@@ -200,18 +200,24 @@ export function SkillBuilderInstructionsReferenceSummary({
   const referenceItems = useMemo(
     () =>
       [
-        ...knowledgeReferences.map((item): ReferenceSummaryItem => ({
-          ...item,
-          kind: "knowledge",
-        })),
-        ...skillReferences.map((skill): ReferenceSummaryItem => ({
-          ...skill,
-          kind: "skill",
-        })),
-        ...toolReferences.map((tool): ReferenceSummaryItem => ({
-          ...tool,
-          kind: "tool",
-        })),
+        ...knowledgeReferences.map(
+          (item): ReferenceSummaryItem => ({
+            ...item,
+            kind: "knowledge",
+          })
+        ),
+        ...skillReferences.map(
+          (skill): ReferenceSummaryItem => ({
+            ...skill,
+            kind: "skill",
+          })
+        ),
+        ...toolReferences.map(
+          (tool): ReferenceSummaryItem => ({
+            ...tool,
+            kind: "tool",
+          })
+        ),
       ].toSorted(compareReferenceSummaryItems),
     [knowledgeReferences, skillReferences, toolReferences]
   );

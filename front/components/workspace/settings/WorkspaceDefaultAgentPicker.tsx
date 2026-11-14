@@ -6,8 +6,8 @@ import { useFeatureFlags } from "@app/lib/auth/AuthContext";
 import { useUnifiedAgentConfigurations } from "@app/lib/swr/assistants";
 import { GLOBAL_AGENTS_SID } from "@app/types/assistant/assistant";
 import type { WorkspaceType } from "@app/types/user";
-import { Avatar, Button, Robot } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { Avatar, Button, Robot } from "@uday-tt/sparkle";
 import { useContext } from "react";
 
 interface WorkspaceDefaultAgentPickerProps {
@@ -36,26 +36,26 @@ function DefaultAgentRow({ owner }: WorkspaceDefaultAgentPickerProps) {
     workspaceId: owner.sId,
   });
 
-  const dustAgent =
-    agentConfigurations.find((a) => a.sId === GLOBAL_AGENTS_SID.DUST) ?? null;
+  const udayAgent =
+    agentConfigurations.find((a) => a.sId === GLOBAL_AGENTS_SID.UDAY) ?? null;
 
-  // Fall back to @dust when the configured default agent isn't available (e.g.
+  // Fall back to @Uday when the configured default agent isn't available (e.g.
   // unpublished/deleted). `agentConfigurations` only contains viewable agents.
   const displayedDefaultAgent =
     (workspaceDefaultAgentId &&
       agentConfigurations.find((a) => a.sId === workspaceDefaultAgentId)) ||
-    dustAgent;
+    udayAgent;
 
   const saveDefaultAgent = async (agentId: string | null) => {
-    // Selecting dust clears the stored workspaceDefaultAgentId in the DB.
-    const nextAgentId = agentId === GLOBAL_AGENTS_SID.DUST ? null : agentId;
+    // Selecting uday clears the stored workspaceDefaultAgentId in the DB.
+    const nextAgentId = agentId === GLOBAL_AGENTS_SID.UDAY ? null : agentId;
 
     // Warn about the implications of using another default agent before
-    // switching. Resetting back to @dust needs no confirmation.
+    // switching. Resetting back to @Uday needs no confirmation.
     if (nextAgentId) {
       const confirmed = await confirm({
         title: t`Warning`,
-        message: t`Dust is designed to give your users the best experience by default. A custom default agent may not handle every request as reliably. Do you want to set it as the workspace default anyway?`,
+        message: t`Uday is designed to give your users the best experience by default. A custom default agent may not handle every request as reliably. Do you want to set it as the workspace default anyway?`,
         validateVariant: "warning",
         validateLabel: t`Yes`,
         cancelLabel: t`No`,
@@ -95,7 +95,7 @@ function DefaultAgentRow({ owner }: WorkspaceDefaultAgentPickerProps) {
                     )
                   : Robot
               }
-              label={displayedDefaultAgent?.name ?? "Dust"}
+              label={displayedDefaultAgent?.name ?? "Uday"}
             />
           }
         />

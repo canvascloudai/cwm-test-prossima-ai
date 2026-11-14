@@ -5,8 +5,8 @@ import {
 } from "@app/components/model_picker/modelPickerUtils";
 import { classNames } from "@app/lib/utils";
 import type { ReasoningEffort } from "@app/types/assistant/models/types";
-import { SliderSteps } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { SliderSteps } from "@uday-tt/sparkle";
 
 // The picker is too narrow to label more stops than this: beyond it, only the
 // ends and the selected stop are labelled, and every other stop names itself in

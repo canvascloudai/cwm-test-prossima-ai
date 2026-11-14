@@ -1,7 +1,7 @@
 import { DegradedInfoIcon } from "@app/components/model_picker/DegradedModelIcon";
-import { MODEL_TIER_ICON } from "@app/components/model_picker/modelPickerIcons";
 import { ModelPickerMakersView } from "@app/components/model_picker/ModelPickerMakersView";
 import { ModelPickerSelectionIndicator } from "@app/components/model_picker/ModelPickerSelectionIndicator";
+import { MODEL_TIER_ICON } from "@app/components/model_picker/modelPickerIcons";
 import type {
   MakerGroup,
   ModelPickerSelectionModel,
@@ -29,6 +29,7 @@ import type {
   ReasoningEffort,
 } from "@app/types/assistant/models/types";
 import type { RegionType } from "@app/types/region";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   ChevronDown,
@@ -44,8 +45,7 @@ import {
   PopoverContent,
   PopoverRoot,
   PopoverTrigger,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 
 interface ModelPickerContentProps {
   side: "top" | "bottom";

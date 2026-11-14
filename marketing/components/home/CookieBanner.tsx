@@ -1,4 +1,4 @@
-import { Button, cn } from "@dust-tt/sparkle";
+import { Button, cn } from "@uday-tt/sparkle";
 import { A } from "@marketing/components/home/ContentComponents";
 import { useState } from "react";
 

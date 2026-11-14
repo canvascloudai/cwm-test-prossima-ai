@@ -1,7 +1,7 @@
 import type { GongClient } from "@app/lib/api/actions/servers/gong/client";
 import { getGongClient } from "@app/lib/api/actions/servers/gong/client";
 import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
-import { fetch as undiciFetch, Response } from "undici";
+import { Response, fetch as undiciFetch } from "undici";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@app/lib/egress/server", () => ({

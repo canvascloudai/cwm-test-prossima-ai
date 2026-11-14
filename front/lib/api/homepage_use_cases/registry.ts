@@ -58,10 +58,11 @@ export function isDismissibleAudience(audience: UseCaseAudience): boolean {
  * workspace. An empty list imposes no requirement. A `workspacePermission` requirement resolves
  * only when the user holds that workspace permission.
  */
-export interface HomepageUseCaseDefinition extends Omit<
-  HomepageUseCaseType,
-  "skills" | "tools" | "tier" | "isDismissible"
-> {
+export interface HomepageUseCaseDefinition
+  extends Omit<
+    HomepageUseCaseType,
+    "skills" | "tools" | "tier" | "isDismissible"
+  > {
   audience: UseCaseAudience;
   requires: UseCaseRequirement[];
 }
@@ -112,7 +113,7 @@ export const HOMEPAGE_USE_CASES: HomepageUseCaseDefinition[] = [
     requires: [{ type: "internalServer", name: "web_search_&_browse" }],
   },
   {
-    id: "dust-news",
+    id: "uday-news",
     icon: "ActionSparklesIcon",
     audience: { type: "everyone" },
     requires: [{ type: "internalServer", name: "web_search_&_browse" }],

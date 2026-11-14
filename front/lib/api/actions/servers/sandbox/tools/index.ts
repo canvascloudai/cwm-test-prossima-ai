@@ -63,7 +63,7 @@ import { isDevelopment } from "@app/types/shared/env";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import { assertNever } from "@app/types/shared/utils/assert_never";
-import { INTERNAL_MIME_TYPES } from "@dust-tt/client";
+import { INTERNAL_MIME_TYPES } from "@uday-tt/client";
 import assert from "assert";
 import { z } from "zod";
 
@@ -434,9 +434,9 @@ export async function runSandboxBashTool(
   const execResult = await sandbox.exec(auth, commandToRun, {
     workingDirectory: workingDirectory ?? DEFAULT_WORKING_DIRECTORY,
     envVars: {
-      DUST_SANDBOX_TOKEN: sandboxToken,
-      DUST_VIZ_URL: config.getSandboxVizUrl(),
-      DUST_API_URL: `${sandboxAPIBase}/api/v1/w/${auth.getNonNullableWorkspace().sId}`,
+      UDAY_SANDBOX_TOKEN: sandboxToken,
+      UDAY_VIZ_URL: config.getSandboxVizUrl(),
+      UDAY_API_URL: `${sandboxAPIBase}/api/v1/w/${auth.getNonNullableWorkspace().sId}`,
     },
     timeoutMs: execTimeoutMs,
     user: "agent-proxied",

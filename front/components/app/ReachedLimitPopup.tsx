@@ -14,6 +14,9 @@ import type {
 import { isCreditPricedPlan } from "@app/types/plan";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
 import type { WorkspaceType } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg, plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Dialog,
   DialogContainer,
@@ -23,10 +26,7 @@ import {
   DialogTitle,
   Hoverable,
   Page,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg, plural } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useRef, useState } from "react";
 
 export type WorkspaceLimit =
@@ -228,8 +228,8 @@ function getLimitPromptForCode(
 
       if (isFreeTrialPhonePlan(subscription.plan.code)) {
         return {
-          title: t(msg`Dust trial message limit reached`),
-          validateLabel: isAdmin ? t(msg`Subscribe to Dust`) : t(msg`Ok`),
+          title: t(msg`Uday trial message limit reached`),
+          validateLabel: isAdmin ? t(msg`Subscribe to Uday`) : t(msg`Ok`),
           onValidate: isAdmin
             ? () => {
                 void router.push(`/w/${owner.sId}/subscription`);
@@ -240,7 +240,7 @@ function getLimitPromptForCode(
               <Page.P>
                 <Trans>
                   You have reached the message limit under the trial. You can
-                  subscribe to a paid plan to continue using Dust.
+                  subscribe to a paid plan to continue using Uday.
                 </Trans>
               </Page.P>
             </>
@@ -329,7 +329,7 @@ function getLimitPromptForCode(
             <Page.P>
               {isAdmin
                 ? t(
-                    msg`Your workspace has run out of credits. Please purchase more credits to continue using Dust.`
+                    msg`Your workspace has run out of credits. Please purchase more credits to continue using Uday.`
                   )
                 : t(
                     msg`Your workspace has run out of credits. Please contact your administrator to purchase more credits.`
@@ -366,7 +366,7 @@ function getLimitPromptForCode(
     }
 
     case "user_credits_exhausted": {
-      // Off credit plans the per-member cap is set by Dust, not on the Usage
+      // Off credit plans the per-member cap is set by Uday, not on the Usage
       // page, so there is nothing for an admin to change there.
       const canManageCap = isAdmin && isCreditPricedPlan(subscription.plan);
       return {
@@ -386,7 +386,7 @@ function getLimitPromptForCode(
                   )
                 : isAdmin
                   ? t(
-                      msg`You have reached your personal usage cap. Please contact your Dust representative to adjust it.`
+                      msg`You have reached your personal usage cap. Please contact your Uday representative to adjust it.`
                     )
                   : t(
                       msg`You have reached your personal usage cap. Please contact your administrator to increase it.`

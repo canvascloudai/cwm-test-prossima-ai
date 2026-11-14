@@ -1,7 +1,7 @@
 import type { SearchFilterFacets } from "@app/components/shared/filter_panel/searchFilter";
-import { Slider, Spinner } from "@dust-tt/sparkle";
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { Slider, Spinner } from "@uday-tt/sparkle";
 
 interface UsageRange {
   min: number;

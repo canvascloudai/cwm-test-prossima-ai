@@ -70,8 +70,8 @@ msgid "Verify"
 msgstr "Vérifier"
 
 #: front/components/pages/share/SharedFramePage.tsx
-msgid "{humanFriendlyTitle} - Powered by Dust"
-msgstr "{humanFriendlyTitle} - Créé avec Dust"
+msgid "{humanFriendlyTitle} - Powered by Uday"
+msgstr "{humanFriendlyTitle} - Créé avec Uday"
 
 #: front/components/pages/share/SharedFramePage.tsx
 msgid "Discover what {workspaceName} built with AI. Explore now."

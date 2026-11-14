@@ -5,9 +5,9 @@ import type {
 import { MemberSelectionTable } from "@app/components/members/MemberSelectionTable";
 import type { GroupType } from "@app/types/groups";
 import type { LightWorkspaceType } from "@app/types/user";
-import { Chip, Tooltip } from "@dust-tt/sparkle";
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { ColumnDef } from "@tanstack/react-table";
+import { Chip, Tooltip } from "@uday-tt/sparkle";
 
 interface GroupManagersFieldProps {
   owner: LightWorkspaceType;

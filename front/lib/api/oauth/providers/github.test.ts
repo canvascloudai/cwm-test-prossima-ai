@@ -11,11 +11,11 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@app/lib/api/config", () => ({
   default: {
-    getAppUrl: () => "https://dust.tt",
-    getLegacyOAuthRedirectBaseUrl: () => "https://dust.tt",
-    getOAuthGithubApp: () => "dust-github",
+    getAppUrl: () => "https://uday.prossimatech.com",
+    getLegacyOAuthRedirectBaseUrl: () => "https://uday.prossimatech.com",
+    getOAuthGithubApp: () => "uday-github",
     getOAuthGithubAppClientId: () => "github-app-client-id",
-    getOAuthGithubAppPlatformActions: () => "dust-github-platform",
+    getOAuthGithubAppPlatformActions: () => "uday-github-platform",
     getOAuthGithubAppPlatformActionsClientId: () => "platform-client-id",
     getOAuthGithubAppPersonalActions: () => "personal-client-id",
     getOAuthGithubAppWebhooks: () => "webhooks-client-id",

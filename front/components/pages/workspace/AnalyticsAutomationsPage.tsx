@@ -19,14 +19,14 @@ import {
 import { isCreditPricedPlan } from "@app/types/plan";
 import type { LightWorkspaceType } from "@app/types/user";
 import { isAdmin } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Page,
   Tabs,
   TabsContent,
   TabsList,
   TabsTrigger,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useEffect, useState } from "react";
 
 type AutomationsTab = "triggers" | "slack-workflows";

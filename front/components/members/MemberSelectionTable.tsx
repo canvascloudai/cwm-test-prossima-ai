@@ -5,13 +5,6 @@ import type {
   LightWorkspaceType,
   UserTypeWithWorkspace,
 } from "@app/types/user";
-import {
-  Avatar,
-  createSelectionColumn,
-  DataTable,
-  EmptyCTA,
-  SearchInput,
-} from "@dust-tt/sparkle";
 import { Trans, useLingui } from "@lingui/react/macro";
 import type {
   CellContext,
@@ -19,6 +12,13 @@ import type {
   PaginationState,
   RowSelectionState,
 } from "@tanstack/react-table";
+import {
+  Avatar,
+  createSelectionColumn,
+  DataTable,
+  EmptyCTA,
+  SearchInput,
+} from "@uday-tt/sparkle";
 import { useMemo, useRef, useState } from "react";
 
 export type SearchMemberType =

@@ -18,6 +18,7 @@ import type {
 } from "@app/types/dataset";
 import { normalizeError } from "@app/types/shared/utils/error_utils";
 import { isString } from "@app/types/shared/utils/general";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Download01,
@@ -27,8 +28,7 @@ import {
   PlusCircle,
   Upload01,
   XCircle,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useEffect, useRef, useState } from "react";
 import TextareaAutosize from "react-textarea-autosize";
 
@@ -590,7 +590,7 @@ export default function DatasetView({
                   <span className="font-medium text-warning-500">
                     {" "}
                     <Trans>
-                      (JSON inputs are only supported when using Dust Apps
+                      (JSON inputs are only supported when using Uday Apps
                       through the API and not through agent actions)
                     </Trans>
                   </span>

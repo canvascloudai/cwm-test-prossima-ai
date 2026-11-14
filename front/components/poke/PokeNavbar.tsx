@@ -28,7 +28,7 @@ import {
   Chip,
   LinkWrapper,
   Logo,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import type { ComponentProps } from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
@@ -320,7 +320,7 @@ function PokeSearchCommandUI({
                   </span>
                 </div>
                 <div>
-                  <span className="font-medium">Dust API project ID:</span>{" "}
+                  <span className="font-medium">Uday API project ID:</span>{" "}
                   <span className="font-mono">123456</span>
                 </div>
                 <div>

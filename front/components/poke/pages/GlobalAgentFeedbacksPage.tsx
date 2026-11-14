@@ -14,14 +14,14 @@ import { formatDate, formatTime } from "@app/lib/i18n/format";
 import { getCellChipColor, getCellDisplay } from "@app/lib/poke/cells";
 import { usePokePageMetadata } from "@app/poke/swr/currentPage";
 import type { CellType } from "@app/types/cell";
+import type { ColumnDef } from "@tanstack/react-table";
 import {
   Button,
   CheckboxWithText,
   Chip,
   LinkWrapper,
   Spinner,
-} from "@dust-tt/sparkle";
-import type { ColumnDef } from "@tanstack/react-table";
+} from "@uday-tt/sparkle";
 import { useCallback, useMemo, useState } from "react";
 
 interface MakeColumnsParams {

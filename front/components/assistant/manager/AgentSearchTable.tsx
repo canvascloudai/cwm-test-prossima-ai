@@ -2,8 +2,8 @@ import { SCOPE_INFO } from "@app/components/assistant/details/AgentDetailsSheet"
 import { AgentSearchActionsMenu } from "@app/components/assistant/manager/AgentSearchActionsMenu";
 import { DefaultAgentToggle } from "@app/components/assistant/manager/DefaultAgentToggle";
 import { TableTagSelector } from "@app/components/assistant/manager/TableTagSelector";
-import { formatModelEffortLabel } from "@app/components/model_picker/modelPickerUtils";
 import { ModelTierChip } from "@app/components/model_picker/ModelTierChip";
+import { formatModelEffortLabel } from "@app/components/model_picker/modelPickerUtils";
 import { getModelMakerLogo } from "@app/components/providers/types";
 import {
   SkillEditorsCell,
@@ -11,10 +11,10 @@ import {
 } from "@app/components/skills/SkillTableCells";
 import { useTheme } from "@app/components/sparkle/ThemeContext";
 import { EntityTooltipCard } from "@app/components/workspace/analytics/creditsTableCells";
-import { getAgentDisplayDescription } from "@app/lib/dust_provided_descriptions";
 import { formatNumber } from "@app/lib/i18n/format";
 import { getSupportedModelConfig } from "@app/lib/llms/model_configurations";
 import { useTags } from "@app/lib/swr/tags";
+import { getAgentDisplayDescription } from "@app/lib/uday_provided_descriptions";
 import { tagsSorter } from "@app/lib/utils";
 import type { SearchAgentsResponseBody } from "@app/types/agent_search/agent_search";
 import type { AgentConfigurationScope } from "@app/types/assistant/agent";
@@ -22,6 +22,14 @@ import { getTieredReasoningEffort } from "@app/types/assistant/models/model_tier
 import { getModelMaker } from "@app/types/assistant/models/providers";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
 import type { LightWorkspaceType } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
+import type {
+  ColumnDef,
+  PaginationState,
+  SortingState,
+} from "@tanstack/react-table";
 import {
   Avatar,
   AvatarCellSkeleton,
@@ -35,15 +43,7 @@ import {
   Spinner,
   TextCellSkeleton,
   Tooltip,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
-import type {
-  ColumnDef,
-  PaginationState,
-  SortingState,
-} from "@tanstack/react-table";
+} from "@uday-tt/sparkle";
 import type { ReactNode } from "react";
 import { useMemo } from "react";
 

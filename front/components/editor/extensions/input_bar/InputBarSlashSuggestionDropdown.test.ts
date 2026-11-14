@@ -1,3 +1,7 @@
+import {
+  INSERT_KNOWLEDGE_SLASH_COMMAND_ACTION,
+  isRunCommandSlashCommand,
+} from "@app/components/editor/extensions/shared/SlashCommandCapabilitiesItems";
 import { filterSlashCommandItems } from "@app/components/editor/extensions/shared/slash_suggestion/buildSlashCommandItems";
 import { PICK_MODEL_SLASH_COMMAND_ACTION } from "@app/components/editor/extensions/shared/slash_suggestion/pickModelSlashCommand";
 import type { SlashCommand } from "@app/components/editor/extensions/shared/slash_suggestion/SlashCommandDropdown";
@@ -6,10 +10,6 @@ import {
   PICK_MODEL_SUB_MENU_ID,
   resolveSlashSubMenuFromQuery,
 } from "@app/components/editor/extensions/shared/slash_suggestion/slashMenuNavigation";
-import {
-  INSERT_KNOWLEDGE_SLASH_COMMAND_ACTION,
-  isRunCommandSlashCommand,
-} from "@app/components/editor/extensions/shared/SlashCommandCapabilitiesItems";
 import { i18n, loadCatalog } from "@app/lib/i18n/i18n";
 import type { MessageDescriptor } from "@lingui/core";
 import { setupI18n } from "@lingui/core";

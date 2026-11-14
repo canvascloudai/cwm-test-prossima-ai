@@ -6,6 +6,9 @@ import {
   usePresence,
 } from "@app/components/editor/document/usePresence";
 import type { DfmComment } from "@app/lib/markdown/dfm";
+import { plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
+import type { Extensions } from "@tiptap/core";
 import {
   Button,
   Collapsible,
@@ -15,10 +18,7 @@ import {
   Icon,
   MessageCircle01,
   XClose,
-} from "@dust-tt/sparkle";
-import { plural } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
-import type { Extensions } from "@tiptap/core";
+} from "@uday-tt/sparkle";
 import type { ReactNode } from "react";
 import { useEffect, useRef } from "react";
 

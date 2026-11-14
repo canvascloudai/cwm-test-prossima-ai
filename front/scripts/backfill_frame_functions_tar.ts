@@ -71,7 +71,7 @@ makeScript(
       group: ["fileId", "workspaceId"],
       // @ts-expect-error
       // WORKSPACE_ISOLATION_BYPASS: Discovery query across workspaces that own Frame functions.
-      // oxlint-disable-next-line dust/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
+      // oxlint-disable-next-line uday/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
       dangerouslyBypassWorkspaceIsolationSecurity: true,
       raw: true,
     })) as unknown as { fileId: ModelId; workspaceId: ModelId }[];

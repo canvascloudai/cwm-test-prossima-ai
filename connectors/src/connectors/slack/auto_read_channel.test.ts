@@ -1,7 +1,7 @@
 import mainLogger from "@connectors/logger/logger";
 import { ConnectorResource } from "@connectors/resources/connector_resource";
 import type { SlackAutoReadPattern } from "@connectors/types";
-import { DustAPI, Err } from "@dust-tt/client";
+import { Err, UdayAPI } from "@uday-tt/client";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock(import("@connectors/connectors/slack/temporal/client"), () => ({
@@ -14,7 +14,7 @@ vi.mock(import("@connectors/lib/api/config"), async (importOriginal) => {
     ...original,
     apiConfig: {
       ...original.apiConfig,
-      getDustFrontAPIUrl: () => "https://dust.test",
+      getUdayFrontAPIUrl: () => "https://uday.test",
     },
   };
 });
@@ -81,7 +81,7 @@ describe("autoReadChannel", () => {
     await makeSlackConnector("T_UNAVAILABLE_WS", [
       { pattern: "C.*", spaceId: "space-id" },
     ]);
-    const existsSpy = vi.spyOn(DustAPI.prototype, "exists").mockResolvedValue(
+    const existsSpy = vi.spyOn(UdayAPI.prototype, "exists").mockResolvedValue(
       new Err({
         type: "plan_limit_error",
         message:

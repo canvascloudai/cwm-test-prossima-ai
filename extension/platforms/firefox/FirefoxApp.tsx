@@ -3,7 +3,6 @@ import { SparkleLocaleProvider } from "@app/components/app/SparkleLocaleProvider
 import { CellProvider, useCellContext } from "@app/lib/auth/CellContext";
 import { ClientTypeProvider } from "@app/lib/context/clientType";
 import { i18n } from "@app/lib/i18n/i18n";
-import { SparkleContext } from "@dust-tt/sparkle";
 import { PortProvider } from "@extension/platforms/firefox/context/PortContext";
 import { FirefoxPlatformService } from "@extension/platforms/firefox/services/platform";
 import { AuthenticatedImage } from "@extension/shared/AuthenticatedImage";
@@ -14,6 +13,7 @@ import { ReactRouterLinkWrapper } from "@extension/shared/ReactRouterLinkWrapper
 import { ExtensionAuthProvider } from "@extension/ui/components/auth/AuthProvider";
 import { routes } from "@extension/ui/pages/routes";
 import { I18nProvider } from "@lingui/react";
+import { SparkleContext } from "@uday-tt/sparkle";
 import { useMemo } from "react";
 import { createBrowserRouter, RouterProvider } from "react-router-dom";
 import { FirefoxExtensionWrapper } from "./FirefoxExtensionWrapper";

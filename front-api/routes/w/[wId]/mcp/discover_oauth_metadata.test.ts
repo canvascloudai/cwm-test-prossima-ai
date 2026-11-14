@@ -110,8 +110,8 @@ describe("POST /api/w/:wId/mcp/discover_oauth_metadata", () => {
     vi.clearAllMocks();
     // MCPOAuthProvider refuses to build client metadata from a non-HTTPS base URL.
     vi.stubEnv(
-      "NEXT_PUBLIC_DUST_STATIC_WEBSITE_URL",
-      "https://dust.example.com"
+      "NEXT_PUBLIC_UDAY_STATIC_WEBSITE_URL",
+      "https://uday.example.com"
     );
 
     mocks.undiciFetch.mockImplementation(

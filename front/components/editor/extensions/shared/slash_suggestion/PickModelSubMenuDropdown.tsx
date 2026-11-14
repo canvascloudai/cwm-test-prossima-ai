@@ -17,10 +17,8 @@ import { useLingui } from "@lingui/react/macro";
 import type { SuggestionProps } from "@tiptap/suggestion";
 import { forwardRef, useImperativeHandle, useMemo, useRef } from "react";
 
-interface PickModelSubMenuDropdownProps extends Pick<
-  SuggestionProps<SlashCommand>,
-  "clientRect" | "query"
-> {
+interface PickModelSubMenuDropdownProps
+  extends Pick<SuggestionProps<SlashCommand>, "clientRect" | "query"> {
   activeFrame: SlashMenuStackFrame;
   dropdownHeaders?: React.ReactNode;
   onBack: () => void;

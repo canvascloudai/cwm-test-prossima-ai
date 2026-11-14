@@ -1,10 +1,12 @@
 import { dropTemperature } from "@app/lib/llms/stream/types/configuration";
 import { GEMINI_4_ARGON_MODEL_CONFIG } from "@app/types/assistant/models/google_ai_studio";
 
-export function WithDustGoogleGeminiFourArgonConfig<
-  TBase extends abstract new (...args: any[]) => object,
+export function WithUdayGoogleGeminiFourArgonConfig<
+  TBase extends abstract new (
+    ...args: any[]
+  ) => object,
 >(Base: TBase) {
-  abstract class DustGoogleGeminiFourArgon extends Base {
+  abstract class UdayGoogleGeminiFourArgon extends Base {
     static readonly displayName = "Gemini 4 Argon";
     static readonly description =
       "Google's flagship reasoning model for complex and agentic tasks (1m context).";
@@ -17,5 +19,5 @@ export function WithDustGoogleGeminiFourArgonConfig<
     static readonly configParsers = [dropTemperature];
   }
 
-  return DustGoogleGeminiFourArgon;
+  return UdayGoogleGeminiFourArgon;
 }

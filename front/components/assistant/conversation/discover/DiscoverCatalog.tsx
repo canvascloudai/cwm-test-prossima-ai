@@ -27,6 +27,9 @@ import { useUpdateSkillFavorite } from "@app/lib/swr/skill_configurations";
 import { tagsSorter } from "@app/lib/utils";
 import type { RichAgentMentionCandidate } from "@app/types/assistant/mentions";
 import type { LightWorkspaceType, WorkspaceType } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg, plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Avatar,
   Button,
@@ -43,10 +46,7 @@ import {
   Star01,
   StarFilled,
   Users01,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg, plural } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import type { ReactNode } from "react";
 import { useEffect, useMemo, useState } from "react";
 
@@ -88,11 +88,11 @@ interface ItemAuthorProps {
 
 export function ItemAuthor({ item }: ItemAuthorProps) {
   const { t } = useLingui();
-  if (item.isDustProvided) {
+  if (item.isUdayProvided) {
     return (
       <span className="flex shrink-0 items-center gap-1 text-highlight">
         <Icon visual={CheckVerified01} size="xs" />
-        Dust
+        Uday
       </span>
     );
   }

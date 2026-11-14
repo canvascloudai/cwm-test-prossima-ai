@@ -1,4 +1,4 @@
-import { Minus, Plus, Separator } from "@dust-tt/sparkle";
+import { Minus, Plus, Separator } from "@uday-tt/sparkle";
 import { H2 } from "@marketing/components/home/ContentComponents";
 import { cn } from "@marketing/components/poke/shadcn/lib/utils";
 import type { ReactNode } from "react";

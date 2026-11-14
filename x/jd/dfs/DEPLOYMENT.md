@@ -4,7 +4,7 @@
 
 ## Build on GCP
 
-- Run builds, tests and benchmarks on Linux in **GCP project `dust-dev`**. Local work is editing, upload preparation, orchestration and evidence review.
+- Run builds, tests and benchmarks on Linux in **GCP project `uday-dev`**. Local work is editing, upload preparation, orchestration and evidence review.
 - Install Rust 1.96, a C++ compiler, Clang/libclang, CMake, pkg-config, Python 3, ripgrep and FUSE 3. Mount tests need `/dev/fuse`.
 - Upload this prototype, including `proto/dfs.proto` and `lexical/openapi.json`. No separate search service is required.
 

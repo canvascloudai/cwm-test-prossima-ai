@@ -499,7 +499,7 @@ describe("getJITServers", () => {
       await DataSourceViewFactory.fromConnector(
         workspace,
         conversationsSpace,
-        "dust_project",
+        "uday_project",
         auth.user()
       );
 
@@ -549,13 +549,13 @@ describe("getJITServers", () => {
       expect(viewNames).toContain("pod_manager");
     });
 
-    it("auto-enables schedules for the dust default agent", async () => {
+    it("auto-enables schedules for the uday default agent", async () => {
       await MCPServerViewResource.ensureAllAutoToolsAreCreated(auth);
 
       const buckets = await SkillResource.listForAgentLoop(auth, {
         agentConfiguration: {
           ...agentConfig,
-          sId: GLOBAL_AGENTS_SID.DUST,
+          sId: GLOBAL_AGENTS_SID.UDAY,
         },
         conversation,
       });
@@ -1286,7 +1286,7 @@ describe("getJITServers", () => {
         expect(server.timeFrame).toBeNull();
         expect(server.jsonSchema).toBeNull();
         expect(server.secretName).toBeNull();
-        expect(server.dustAppConfiguration).toBeNull();
+        expect(server.udayAppConfiguration).toBeNull();
       }
     });
 

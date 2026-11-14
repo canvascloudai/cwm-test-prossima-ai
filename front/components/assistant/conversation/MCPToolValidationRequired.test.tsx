@@ -1,11 +1,10 @@
 import type { MCPValidationOutputType } from "@app/lib/actions/constants";
-import { render, screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
-
 import { LightUserFactory } from "@app/tests/utils/LightUserFactory";
 import { LightWorkspaceFactory } from "@app/tests/utils/LightWorkspaceFactory";
 import { ValidationRequiredToolExecutionFactory } from "@app/tests/utils/ValidationRequiredToolExecutionFactory";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
 import { MCPToolValidationRequired } from "./MCPToolValidationRequired";
 
 const currentUser = LightUserFactory.build();

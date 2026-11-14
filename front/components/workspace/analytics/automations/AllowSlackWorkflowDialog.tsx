@@ -3,6 +3,7 @@ import { useAllowSlackWorkflow } from "@app/lib/swr/slack_workflows";
 import { useSpacesAsAdmin } from "@app/lib/swr/spaces";
 import { GLOBAL_SPACE_NAME } from "@app/types/groups";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Dialog,
@@ -21,8 +22,7 @@ import {
   Label,
   Spinner,
   XClose,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useMemo, useState } from "react";
 
 interface SelectedSpace {

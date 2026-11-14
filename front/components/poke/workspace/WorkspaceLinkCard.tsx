@@ -1,5 +1,5 @@
 import { cn } from "@app/components/poke/shadcn/lib/utils";
-import { ArrowRight, Icon, LinkWrapper } from "@dust-tt/sparkle";
+import { ArrowRight, Icon, LinkWrapper } from "@uday-tt/sparkle";
 import type { ComponentType } from "react";
 
 interface WorkspaceLinkCardProps {

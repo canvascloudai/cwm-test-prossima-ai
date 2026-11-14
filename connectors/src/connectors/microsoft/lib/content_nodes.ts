@@ -9,8 +9,8 @@ import { internalIdFromTypeAndPath } from "@connectors/connectors/microsoft/lib/
 import type { MicrosoftNodeResource } from "@connectors/resources/microsoft_resource";
 import type { ContentNode, ContentNodeType } from "@connectors/types";
 import { INTERNAL_MIME_TYPES } from "@connectors/types";
-import { assertNever } from "@dust-tt/client";
 import type { Drive, List, Site } from "@microsoft/microsoft-graph-types";
+import { assertNever } from "@uday-tt/client";
 
 export function getRootNodes(): ContentNode[] {
   return [getSitesRootAsContentNode()];

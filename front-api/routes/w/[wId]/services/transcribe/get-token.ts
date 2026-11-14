@@ -4,7 +4,7 @@ import {
   REGION_TO_ELEVENLABS_ENVIRONMENT,
 } from "@app/lib/utils/transcribe_service";
 import { isAudioTranscriptionAvailable } from "@app/lib/workspace_policies";
-import { dustManagedServiceCredentials } from "@app/types/api/credentials";
+import { udayManagedServiceCredentials } from "@app/types/api/credentials";
 import type { GetTranscribeTokenResponseBody } from "@app/types/api/transcribe";
 import { normalizeError } from "@app/types/shared/utils/error_utils";
 import { createHono } from "@front-api/lib/hono";
@@ -33,7 +33,7 @@ app.get("/", async (ctx): HandlerResult<GetTranscribeTokenResponseBody> => {
     });
   }
 
-  const { ELEVENLABS_API_KEY: apiKey } = dustManagedServiceCredentials();
+  const { ELEVENLABS_API_KEY: apiKey } = udayManagedServiceCredentials();
 
   if (!apiKey) {
     return apiError(ctx, {

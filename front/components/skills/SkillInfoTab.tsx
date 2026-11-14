@@ -17,11 +17,11 @@ import { RequestedSpacesSection } from "@app/components/spaces/RequestedSpacesSe
 import { getMcpServerViewDisplayName } from "@app/lib/actions/mcp_helper";
 import { getAvatar } from "@app/lib/actions/mcp_icons";
 import type { MCPServerViewType } from "@app/lib/api/mcp";
+import { getSkillAvatarIcon } from "@app/lib/skill";
 import {
   getMcpServerViewDisplayDescription,
   getSkillDisplayDescription,
-} from "@app/lib/dust_provided_descriptions";
-import { getSkillAvatarIcon } from "@app/lib/skill";
+} from "@app/lib/uday_provided_descriptions";
 import type {
   SkillRelations,
   SkillType,
@@ -29,9 +29,9 @@ import type {
 import type { EnrichedSpaceType } from "@app/types/space";
 import { isFilesSkillSuggestion } from "@app/types/suggestions/skill_suggestion";
 import type { LightWorkspaceType } from "@app/types/user";
-import { AttachmentChip, File02, Separator, Tooltip } from "@dust-tt/sparkle";
 import type { MessageDescriptor } from "@lingui/core";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { AttachmentChip, File02, Separator, Tooltip } from "@uday-tt/sparkle";
 import sortBy from "lodash/sortBy";
 import { useCallback, useMemo, useState } from "react";
 

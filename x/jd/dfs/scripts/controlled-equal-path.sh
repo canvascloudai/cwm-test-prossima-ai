@@ -8,9 +8,9 @@ if ! rg -q '^user_allow_other$' /etc/fuse.conf; then printf 'user_allow_other\n'
 common=(--endpoint https://10.128.0.6:7443 --ca runtime/data/controlled/server.crt --token-file runtime/data/controlled/credentials/admin.token)
 RUST_LOG=info target/release/dfs-mount "${common[@]}" --allow-other --mountpoint "$run/dfs" --metrics-file "$out/dfs-metrics.json" > "$out/dfs-mount.log" 2>&1 &
 dfs=$!
-gcsfuse --foreground -o allow_other --implicit-dirs --only-dir corpus --log-file "$out/gcs-default.log" dust-dev-dfs-opt-corpus-jd-20260930 "$run/gcs-default" > "$out/gcs-default-start.log" 2>&1 &
+gcsfuse --foreground -o allow_other --implicit-dirs --only-dir corpus --log-file "$out/gcs-default.log" uday-dev-dfs-opt-corpus-jd-20260930 "$run/gcs-default" > "$out/gcs-default-start.log" 2>&1 &
 gcs_default=$!
-gcsfuse --foreground -o allow_other --implicit-dirs --only-dir corpus --cache-dir "$run/gcs-cache" --file-cache-max-size-mb 256 --log-file "$out/gcs-cached.log" dust-dev-dfs-opt-corpus-jd-20260930 "$run/gcs-cached" > "$out/gcs-cached-start.log" 2>&1 &
+gcsfuse --foreground -o allow_other --implicit-dirs --only-dir corpus --cache-dir "$run/gcs-cache" --file-cache-max-size-mb 256 --log-file "$out/gcs-cached.log" uday-dev-dfs-opt-corpus-jd-20260930 "$run/gcs-cached" > "$out/gcs-cached-start.log" 2>&1 &
 gcs_cached=$!
 cleanup() {
   if mountpoint -q "$run/bench"; then sudo umount "$run/bench"; fi

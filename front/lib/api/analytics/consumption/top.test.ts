@@ -142,9 +142,9 @@ describe("consumption top rankings", () => {
         [
           "agent1",
           {
-            name: "@dust",
-            pictureUrl: "http://pic/dust",
-            description: "Answers questions about Dust",
+            name: "@Uday",
+            pictureUrl: "http://pic/uday",
+            description: "Answers questions about Uday",
             modelId: "claude-4-sonnet",
             modelDisplayName: "Claude 4 Sonnet",
           },
@@ -179,9 +179,9 @@ describe("consumption top rankings", () => {
     expect(result.value.agents).toEqual([
       {
         agentId: "agent1",
-        name: "@dust",
-        pictureUrl: "http://pic/dust",
-        description: "Answers questions about Dust",
+        name: "@Uday",
+        pictureUrl: "http://pic/uday",
+        description: "Answers questions about Uday",
         modelId: "claude-4-sonnet",
         modelDisplayName: "Claude 4 Sonnet",
         credits: 3,
@@ -281,41 +281,38 @@ describe("consumption top rankings", () => {
       { terms: { "agent.attributed_id": ["agent80"] } },
     ],
     ["missing", "Pagination Agent 080", { match_none: {} }],
-  ])(
-    "filters the ranking for search %s",
-    async (search, label, expectedFilter) => {
-      const { auth } = await setup();
-      vi.mocked(listConsumptionFacetCatalogDimension).mockResolvedValue([
-        { value: "agent80", label, pictureUrl: null },
-      ]);
-      mockLabels({});
-      mockAggs({
-        buckets: [],
-        totalCount: 0,
-        totalMicro: 10_000_000,
-        filtered: true,
-      });
+  ])("filters the ranking for search %s", async (search, label, expectedFilter) => {
+    const { auth } = await setup();
+    vi.mocked(listConsumptionFacetCatalogDimension).mockResolvedValue([
+      { value: "agent80", label, pictureUrl: null },
+    ]);
+    mockLabels({});
+    mockAggs({
+      buckets: [],
+      totalCount: 0,
+      totalMicro: 10_000_000,
+      filtered: true,
+    });
 
-      const result = await fetchConsumptionTopAgents(auth, {
-        period: PERIOD,
-        limit: 25,
-        search,
-      });
+    const result = await fetchConsumptionTopAgents(auth, {
+      period: PERIOD,
+      limit: 25,
+      search,
+    });
 
-      expect(result.isOk()).toBe(true);
-      if (!result.isOk()) {
-        return;
-      }
-      expect(result.value.totalCredits).toBe(10);
-      expect(listConsumptionFacetCatalogDimension).toHaveBeenCalledWith(
-        auth,
-        "agent"
-      );
-      expect(lastSearchCall()[1]?.aggregations?.ranking?.filter).toEqual(
-        expectedFilter
-      );
+    expect(result.isOk()).toBe(true);
+    if (!result.isOk()) {
+      return;
     }
-  );
+    expect(result.value.totalCredits).toBe(10);
+    expect(listConsumptionFacetCatalogDimension).toHaveBeenCalledWith(
+      auth,
+      "agent"
+    );
+    expect(lastSearchCall()[1]?.aggregations?.ranking?.filter).toEqual(
+      expectedFilter
+    );
+  });
 
   it("splits broad searches into bounded terms clauses", async () => {
     const { auth } = await setup();
@@ -853,7 +850,7 @@ describe("consumption top rankings", () => {
 
   it("reports a zero average for a group with no counted unit", async () => {
     const { auth } = await setup();
-    mockLabels({ agent1: "@dust" });
+    mockLabels({ agent1: "@Uday" });
     mockAggs({
       buckets: [
         {
@@ -880,7 +877,7 @@ describe("consumption top rankings", () => {
 
   it("still returns the ranking when the previous-period lookup fails", async () => {
     const { auth } = await setup();
-    mockLabels({ agent1: "@dust" });
+    mockLabels({ agent1: "@Uday" });
     // The ranking query succeeds, then the previous-period query fails.
     vi.mocked(searchConsumptionAnalytics).mockResolvedValueOnce(
       esResponse({
@@ -917,7 +914,7 @@ describe("consumption top rankings", () => {
 
   it("ranks ascending when sortOrder is asc", async () => {
     const { auth } = await setup();
-    mockLabels({ agent1: "@dust" });
+    mockLabels({ agent1: "@Uday" });
     mockAggs({
       buckets: [
         {

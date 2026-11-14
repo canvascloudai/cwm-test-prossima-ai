@@ -1,3 +1,4 @@
+import { useLingui } from "@lingui/react/macro";
 import {
   Avatar,
   Button,
@@ -9,8 +10,7 @@ import {
   CollapsibleTrigger,
   Icon,
   PuzzlePiece01,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import type { ComponentProps, ReactNode } from "react";
 
 export const DEFAULT_SUGGESTION_VISUAL = (

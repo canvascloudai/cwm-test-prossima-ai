@@ -1,15 +1,17 @@
 import { dropTemperatureWhenReasoning } from "@app/lib/llms/stream/types/configuration";
 import { GPT_6_1_SOL_MODEL_CONFIG } from "@app/types/assistant/models/openai";
 
-export function WithDustGptSixDotOneSolConfig<
-  TBase extends abstract new (...args: any[]) => object,
+export function WithUdayGptSixDotOneSolConfig<
+  TBase extends abstract new (
+    ...args: any[]
+  ) => object,
 >(Base: TBase) {
-  abstract class DustGptSixDotOneSol extends Base {
+  abstract class UdayGptSixDotOneSol extends Base {
     static readonly displayName = "GPT-6.1 Sol";
     static readonly description =
       "OpenAI's GPT-6.1 Sol reasoning model for complex coding and agentic workflows (272k context).";
     static readonly byok = true;
-    // Dust exposes the same context window as the rest of the GPT-6 family.
+    // Uday exposes the same context window as the rest of the GPT-6 family.
     static readonly contextSize = 272_000;
     // Keep the family's 208k input budget by reserving the same 64k for output.
     static readonly maxOutputTokens = 64_000;
@@ -19,5 +21,5 @@ export function WithDustGptSixDotOneSolConfig<
     static readonly modelConfig = GPT_6_1_SOL_MODEL_CONFIG;
   }
 
-  return DustGptSixDotOneSol;
+  return UdayGptSixDotOneSol;
 }

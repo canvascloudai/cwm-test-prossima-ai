@@ -1,6 +1,7 @@
 import { useDatasets } from "@app/lib/swr/datasets";
 import type { AppType } from "@app/types/app";
 import type { WorkspaceType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import {
   Button,
   DropdownMenu,
@@ -8,8 +9,7 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 
 export default function DatasetPicker({
   owner,

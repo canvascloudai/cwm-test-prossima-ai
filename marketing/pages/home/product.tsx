@@ -97,8 +97,8 @@ export function Landing() {
   return (
     <>
       <PageMetadata
-        title="Dust Product: AI Agents That Know Your Company"
-        description="Discover how Dust AI agents access your company knowledge, integrate with your tools, and help teams work smarter. Secure, customizable, and enterprise-ready."
+        title="Uday Product: AI Agents That Know Your Company"
+        description="Discover how Uday AI agents access your company knowledge, integrate with your tools, and help teams work smarter. Secure, customizable, and enterprise-ready."
         pathname={router.asPath}
       />
       {/* Single section child: keeps the LandingLayout container gap from
@@ -134,7 +134,7 @@ export function Landing() {
   );
 }
 
-// oxlint-disable-next-line dust/nextjsPageComponentNaming -- pre-existing
+// oxlint-disable-next-line uday/nextjsPageComponentNaming -- pre-existing
 export default function Home() {
   return <Landing />;
 }

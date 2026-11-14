@@ -1,4 +1,5 @@
 import type { AgentLoopBlockedToolExecution } from "@app/lib/actions/mcp";
+import { LightWorkspaceFactory } from "@app/tests/utils/LightWorkspaceFactory";
 import {
   act,
   fireEvent,
@@ -9,8 +10,6 @@ import {
 import userEvent from "@testing-library/user-event";
 import React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
-import { LightWorkspaceFactory } from "@app/tests/utils/LightWorkspaceFactory";
 import { UserAnswerRequired } from "./UserAnswerRequired";
 
 const removeCompletedActionMock = vi.fn();
@@ -50,7 +49,7 @@ vi.mock("@app/hooks/useAnswerUserQuestion", () => ({
   }),
 }));
 
-vi.mock("@dust-tt/sparkle", () => {
+vi.mock("@uday-tt/sparkle", () => {
   const cn = (...values: Array<unknown>) =>
     values
       .flatMap((value) => (Array.isArray(value) ? value : [value]))

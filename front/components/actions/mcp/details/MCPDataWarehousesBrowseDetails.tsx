@@ -3,14 +3,14 @@ import type { ToolExecutionDetailsProps } from "@app/components/actions/mcp/deta
 import { isWarehousesBrowseType } from "@app/lib/actions/mcp_internal_actions/output_schemas";
 import { getDocumentIcon } from "@app/lib/content_nodes";
 import { getSafeSourceUrl, openSourceUrl } from "@app/lib/utils/source_urls";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Citation,
   CitationIcons,
   CitationTitle,
   Icon,
   Table,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 
 export function MCPDataWarehousesBrowseDetails({
   toolOutput,

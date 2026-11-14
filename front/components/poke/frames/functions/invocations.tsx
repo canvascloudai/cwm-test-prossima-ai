@@ -26,7 +26,7 @@ import {
   ContentMessageInline,
   Separator,
   Spinner,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import type { ComponentProps } from "react";
 import { useState } from "react";
 

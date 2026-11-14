@@ -2,13 +2,13 @@
 
 ## Overall architecture
 
-dfs:// (Dust Distributed FileSystem) is a multi-tenant filesystem served by a **Rust server** over
+dfs:// (Uday Distributed FileSystem) is a multi-tenant filesystem served by a **Rust server** over
 **gRPC / Protobuf**. Applications use this API directly; a **Rust FUSE client** exposes it as a
 filesystem mount in sandboxes, letting agents work with files through ordinary filesystem
 operations.
 
 It is designed to provide search capabilities on top of regular filesystem operations with a
-flexible grant model (assuming high cardinality of grants to support all existing Dust workspace
+flexible grant model (assuming high cardinality of grants to support all existing Uday workspace
 permission use cases (frames, agents, skills, conversations, pods, ...)). See [API.md](API.md) for
 details on this.
 

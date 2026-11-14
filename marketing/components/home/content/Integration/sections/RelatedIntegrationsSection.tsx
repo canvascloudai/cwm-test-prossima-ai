@@ -1,4 +1,4 @@
-import { ArrowRight, getPlatformLogo, PuzzlePiece01 } from "@dust-tt/sparkle";
+import { ArrowRight, getPlatformLogo, PuzzlePiece01 } from "@uday-tt/sparkle";
 import { H2 } from "@marketing/components/home/ContentComponents";
 import { ResourceAvatar } from "@marketing/components/resources/resources_icons";
 import Link from "next/link";

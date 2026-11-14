@@ -1,4 +1,4 @@
-import { BookOpen01, Plus } from "@dust-tt/sparkle";
+import { BookOpen01, Plus } from "@uday-tt/sparkle";
 import { H2 } from "@marketing/components/home/ContentComponents";
 
 import type { IntegrationTool } from "../types";

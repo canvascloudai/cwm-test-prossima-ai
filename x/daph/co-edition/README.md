@@ -13,8 +13,8 @@ and by agents starting a session on this initiative: read them first, update the
 ## Problem
 
 Several humans and several agents write, review, comment on and edit the same textual
-document in Dust, at the same time, without a round trip through Notion or Google Docs. The
-document, the conversation and the agents working on it all live in Dust.
+document in Uday, at the same time, without a round trip through Notion or Google Docs. The
+document, the conversation and the agents working on it all live in Uday.
 
 The one invariant everything below protects: nobody ever loses text or a comment.
 
@@ -29,16 +29,16 @@ The one invariant everything below protects: nobody ever loses text or a comment
    refused with a message pointing agents to the co-edition tools.
 4. Access comes from the file system. No new ACL. Viewer, commenter, editor roles like Google
    Docs.
-5. Rollout: Dust internal until live editing and comments work, then everyone.
+5. Rollout: Uday internal until live editing and comments work, then everyone.
 
 ## Related context
 
-- Feature flag `co_edition` (dust_only, #33638). The editor and every later piece sit behind it
+- Feature flag `co_edition` (uday_only, #33638). The editor and every later piece sit behind it
   until the conditions in `WORK.md` are met.
 - Codec: `front/lib/markdown/dfm/` (#33773, merged 2026-10-02). Its `README.md` is the
   format reference; the `@cc` contracts on the public functions are the rules.
 - Frame documents (`frame_documents`, #33087, #33132) are the predecessor. Draft #33676 marks
-  the flag superseded. The Sparkle `Document` component and the `@dust/document/v1` viz
+  the flag superseded. The Sparkle `Document` component and the `@Uday/document/v1` viz
   wrapper are removed once no Frame imports them.
 - Revision guard on file writes: #32977, `front/lib/api/files/revisions.ts`.
 - Precedent for an agent-edited Markdown file with lock and notification: plan mode,
@@ -50,7 +50,7 @@ The one invariant everything below protects: nobody ever loses text or a comment
 
 ### 1. The file is the source of truth, in DFM
 
-DFM (Dust-Flavored Markdown) is Markdown plus optional YAML front matter, paired
+DFM (Uday-Flavored Markdown) is Markdown plus optional YAML front matter, paired
 `:comment-start{id}` / `:comment-end{id}` anchors around commented text, and a trailing
 `:::annotations` block holding the threads: `::comment{id status}` then one
 `::message{author name at}` per message, each followed by its Markdown body. Details and a
@@ -73,8 +73,8 @@ Markdown rules remain.
 A thread is flat messages with typed authors. That record stays in the file: it is what search
 indexes, what the sandbox reads, what survives a move.
 
-An agent reply, for instance after "@dust can you refine this" in a comment, has to run
-somewhere with the agent loop, tools, streaming and retries. In Dust that is a conversation.
+An agent reply, for instance after "@Uday can you refine this" in a comment, has to run
+somewhere with the agent loop, tools, streaming and retries. In Uday that is a conversation.
 Mentions, steering and the agent loop are all keyed to a conversation message; there is no
 other trigger surface and no thread or sub-conversation concept. So:
 
@@ -102,7 +102,7 @@ Two distinct needs, often conflated:
 The plan:
 
 1. **Agent-only mode and the safety net, now.** Optimistic concurrency on every file write.
-   The file PUT route already supports `X-Dust-If-Revision-Match` and answers 412 on
+   The file PUT route already supports `X-Uday-If-Revision-Match` and answers 412 on
    conflict, backed by the GCS object generation. Only the Frames client uses it. The editor
    saves through it and keeps the draft on conflict. This is what protects the file whenever
    no session is open, and the fallback if a session breaks.
@@ -163,15 +163,15 @@ File storage
 
 - Storage mode is per pod or conversation: `gcs` (default; bytes in the private bucket,
   sandboxes see them through gcsfuse) or `database` (Postgres tree, GCS blobs; enabled by a
-  pod name starting with `[Dust FS] ` or `metadata.useDatabaseFileSystem`).
+  pod name starting with `[Uday FS] ` or `metadata.useDatabaseFileSystem`).
 - `front-api/routes/w/[wId]/files/path/[...canonicalPath].ts`: GET returns
-  `X-Dust-File-Revision` on GCS; PUT takes `x-dust-if-revision-match`, answers 412 on
+  `X-Uday-File-Revision` on GCS; PUT takes `x-uday-if-revision-match`, answers 412 on
   conflict, 413 above 512 KB. The DB backend has its own compare-and-swap on `blobId` and a
   `contentRevision`, not surfaced on this route.
 - `writeFileContentByPath` and `useFileContentByUrl` (`front/lib/swr/files.ts`) send and
   keep no revision. `useFrameFiles` (`front/lib/swr/frame_files.ts`) does both and maps 412
   to a conflict. Reuse it.
-- Agent tools `files.edit` and `files.create` do read-modify-write through `dustFs.write`
+- Agent tools `files.edit` and `files.create` do read-modify-write through `udayFs.write`
   with no revision. Sandbox `edit_file` and `write_file` write through the mount and bypass
   front in GCS mode.
 - There is no file-change event. An agent edit does not refresh an open preview. Plan mode's

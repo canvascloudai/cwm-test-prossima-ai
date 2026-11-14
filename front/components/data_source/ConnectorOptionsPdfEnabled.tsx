@@ -3,13 +3,13 @@ import {
   useConnectorConfig,
   useTogglePdfEnabled,
 } from "@app/lib/swr/connectors";
+import type { MessageDescriptor } from "@lingui/core";
+import { useLingui } from "@lingui/react/macro";
 import {
   ContextItem,
   GooglePdfLogo as GenericPdfLogo,
   SliderToggle,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 
 export const createConnectorOptionsPdfEnabled = (
   description: MessageDescriptor

@@ -20,8 +20,8 @@ const memberResponse = (id: string, fullName: string) => ({
     firstName: fullName,
     lastName: "",
     fullName,
-    email: `${id}@dust.tt`,
-    image: `https://images.dust.tt/${id}.png`,
+    email: `${id}@prossimatech.com`,
+    image: `https://images.uday.prossimatech.com/${id}.png`,
   },
 });
 

@@ -1,7 +1,7 @@
 import { getNovuClient } from "@app/lib/notifications/novu-client";
 import logger from "@app/logger/logger";
-import { MEMBERSHIP_UPGRADE_REQUEST_CAUSES } from "@app/types/memberships";
 import type { MembershipUpgradeRequestCause } from "@app/types/memberships";
+import { MEMBERSHIP_UPGRADE_REQUEST_CAUSES } from "@app/types/memberships";
 import { UPGRADE_REQUEST_CREATED_TRIGGER_ID } from "@app/types/notification_preferences";
 import z from "zod";
 
@@ -21,7 +21,7 @@ export type UpgradeRequestCreatedPayloadType = z.infer<
 
 /**
  * Email a workspace's admins and managers that a member requested an upgrade (a higher personal
- * limit, a raise of their group budget, or a seat, depending on `cause`). One Novu event is triggered per admin (subscribed by their Dust user sId),
+ * limit, a raise of their group budget, or a seat, depending on `cause`). One Novu event is triggered per admin (subscribed by their Uday user sId),
  * deduped via a `transactionId` keyed on the upgrade-request sId so redeliveries don't
  * re-send. Fire-and-forget — errors are logged but don't block the caller.
  */

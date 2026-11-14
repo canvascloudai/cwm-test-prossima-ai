@@ -11,7 +11,7 @@ import {
   CodeBlock,
   cn,
   XClose,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 
 function getActionLabel(action: PokeAgentMessageType["actions"][number]) {
   return action.displayLabels?.done ?? action.functionCallName;

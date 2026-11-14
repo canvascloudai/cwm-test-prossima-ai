@@ -50,7 +50,7 @@ const EMAIL_REPLY_CONTEXT_TTL_SECONDS = 3 * 60 * 60; // 3 hours
 const EMAIL_THREAD_CONVERSATION_PREFIX = "email-thread-conversation";
 const EMAIL_THREAD_CONVERSATION_TTL_SECONDS = 30 * 24 * 60 * 60; // 30 days
 const EMAIL_THREAD_LOOKUP_MAX_MESSAGE_IDS = 10;
-// Same-email multi-workspace routing is rare and mostly specific to Dust, so a
+// Same-email multi-workspace routing is rare and mostly specific to Uday, so a
 // single hardcoded priority workspace is enough for now.
 const EMAIL_PRIORITY_WORKSPACE_IDS = ["0ec9852c2f"] as const;
 
@@ -364,8 +364,8 @@ export function makeUserNotFoundEmailTriggerError(
   return {
     type: "user_not_found",
     message:
-      `Failed to match a valid Dust user for email: ${email}. ` +
-      `Please sign up for Dust at https://dust.tt to interact with assistants over email.`,
+      `Failed to match a valid Uday user for email: ${email}. ` +
+      `Please sign up for Uday at https://uday.prossimatech.com to interact with assistants over email.`,
   };
 }
 
@@ -375,8 +375,8 @@ export function makeWorkspaceNotFoundEmailTriggerError(
   return {
     type: "workspace_not_found",
     message:
-      `Failed to match a valid Dust workspace associated with email: ${email}. ` +
-      `Please sign up for Dust at https://dust.tt to interact with agents over email.`,
+      `Failed to match a valid Uday workspace associated with email: ${email}. ` +
+      `Please sign up for Uday at https://uday.prossimatech.com to interact with agents over email.`,
   };
 }
 
@@ -552,9 +552,9 @@ export function buildEmailUserMessage({
           )}</email_cc>`,
         ]
       : []),
-    `  <dust_agent_recipients>${escapeTagContent(
+    `  <uday_agent_recipients>${escapeTagContent(
       formatEmailRecipients(assistantRecipients)
-    )}</dust_agent_recipients>`,
+    )}</uday_agent_recipients>`,
     "  <email_body>",
     escapeTagContent(userMessage),
     "  </email_body>",
@@ -594,7 +594,7 @@ export function getEmailBlacklistedAgentIds({
       type: "invalid_email_blacklist_metadata",
       message:
         "Email interactions with agents are temporarily unavailable for this workspace. " +
-        "Please contact Dust support.",
+        "Please contact Uday support.",
     });
   }
 
@@ -796,7 +796,7 @@ export async function triggerFromEmail(
     return new Err({
       type: "unexpected_error",
       message:
-        "An unexpected error occurred. Please try again or contact us at support@dust.tt.",
+        "An unexpected error occurred. Please try again or contact us at ashish@prossimatech.com.",
     });
   }
 
@@ -1076,7 +1076,7 @@ export async function sendToolValidationEmail({
     agentName: agent.name,
   });
 
-  const name = `${agent.name} (Dust agent)`;
+  const name = `${agent.name} (Uday agent)`;
   const sender = `${agent.name}@${ASSISTANT_EMAIL_SUBDOMAIN}`;
 
   const subject = email.subject
@@ -1138,7 +1138,7 @@ export async function sendToolValidationEmail({
       <p><strong>@${sanitizeHtml(agent.name, { allowedTags: [], allowedAttributes: {} })}</strong> needs permission to use the following tool(s):</p>
       ${actionBlocks.join("")}
       <p style="color: #666; margin-top: 16px;">Links expire in 24 hours.</p>
-      <p><a href="${conversationUrl}" style="color: #2563eb;">View conversation in Dust</a></p>
+      <p><a href="${conversationUrl}" style="color: #2563eb;">View conversation in Uday</a></p>
     </div>
   `;
 
@@ -1196,7 +1196,7 @@ export async function replyToEmail({
   htmlContent: string;
   recipient: string;
 }) {
-  const name = agent ? `${agent.name} (Dust agent)` : "Dust agent";
+  const name = agent ? `${agent.name} (Uday agent)` : "Uday agent";
   const sender = agent
     ? `${agent.name}@${ASSISTANT_EMAIL_SUBDOMAIN}`
     : `assistants@${ASSISTANT_EMAIL_SUBDOMAIN}`;

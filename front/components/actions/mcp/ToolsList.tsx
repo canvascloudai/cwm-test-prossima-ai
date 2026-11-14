@@ -18,6 +18,7 @@ import type { MCPServerViewType } from "@app/lib/api/mcp";
 import { asDisplayName } from "@app/types/shared/utils/string_utils";
 import type { LightWorkspaceType } from "@app/types/user";
 import { isAdmin } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Card,
@@ -31,8 +32,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
   InfoCircle,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { memo } from "react";
 import { Controller, useFormContext } from "react-hook-form";
 

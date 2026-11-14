@@ -29,7 +29,7 @@ import {
   Table,
   Trash01,
   UploadCloud02,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import type { ColumnDef } from "@tanstack/react-table";
 import { type DragEvent, useEffect, useMemo, useState } from "react";
 

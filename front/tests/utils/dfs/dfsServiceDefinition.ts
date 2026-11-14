@@ -1,10 +1,10 @@
+import type { DfsMethod, DfsWireMessage } from "@app/lib/dfs/proto";
 import {
   DFS_METHODS,
   decodeDfsMessage,
   dfsMethodPath,
   encodeDfsMessage,
 } from "@app/lib/dfs/proto";
-import type { DfsMethod, DfsWireMessage } from "@app/lib/dfs/proto";
 import type { ServiceDefinition } from "@grpc/grpc-js";
 
 function isDfsMethod(method: string): method is DfsMethod {

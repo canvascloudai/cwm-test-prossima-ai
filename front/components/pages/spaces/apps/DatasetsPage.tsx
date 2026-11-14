@@ -11,8 +11,8 @@ import { useApp } from "@app/lib/swr/apps";
 import { useDatasets } from "@app/lib/swr/datasets";
 import { useWorkspacePermissions } from "@app/lib/swr/permissions";
 import { classNames } from "@app/lib/utils";
-import { Button, Chip, Plus, Spinner, Trash01 } from "@dust-tt/sparkle";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { Button, Chip, Plus, Spinner, Trash01 } from "@uday-tt/sparkle";
 import { useContext } from "react";
 
 export function DatasetsPage() {
@@ -35,7 +35,7 @@ export function DatasetsPage() {
   });
 
   const confirm = useContext(ConfirmContext);
-  const readOnly = !hasPermission("admin", "dust_app");
+  const readOnly = !hasPermission("admin", "uday_app");
 
   const handleDelete = async (datasetName: string) => {
     if (!app) {

@@ -1,6 +1,6 @@
 {
   "label": "dfs v1 [client optimization]",
-  "bucket": "dust-dev-dfs-poc-spolu-20260930",
+  "bucket": "uday-dev-dfs-poc-spolu-20260930",
   "prefix": "dfs-v1/tests/jd-vfs-0696495698f64e74815a67143a4a156e",
   "manifest_sha256": "67fdf87da1a1b94bc1f6482f00b912c1010d512a907846e5747ba9c893d8a3c1",
   "profile": "release",

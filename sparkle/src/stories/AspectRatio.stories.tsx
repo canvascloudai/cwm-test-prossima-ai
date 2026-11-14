@@ -39,7 +39,7 @@ export const Widescreen16x9: Story = {
     <div className="w-96">
       <AspectRatio {...args} className="overflow-hidden rounded-lg bg-muted">
         <img
-          src="https://dust.tt/static/droidavatar/Droid_Lime_2.jpg"
+          src="https://uday.prossimatech.com/static/droidavatar/Droid_Lime_2.jpg"
           alt="Droid avatar cropped to a 16:9 frame"
           className="h-full w-full object-cover"
         />
@@ -61,7 +61,7 @@ export const Standard4x3: Story = {
     <div className="w-96">
       <AspectRatio {...args} className="overflow-hidden rounded-lg bg-muted">
         <img
-          src="https://dust.tt/static/droidavatar/Droid_Lime_2.jpg"
+          src="https://uday.prossimatech.com/static/droidavatar/Droid_Lime_2.jpg"
           alt="Droid avatar cropped to a 4:3 frame"
           className="h-full w-full object-cover"
         />

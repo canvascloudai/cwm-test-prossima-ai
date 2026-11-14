@@ -9,10 +9,10 @@ import { useWorkspacePodTask } from "@app/lib/swr/pods";
 import type { PodTaskStatus } from "@app/types/project_task";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
 import type { LightWorkspaceType, UserType } from "@app/types/user";
-import { Avatar, Checkbox, Chip, Spinner } from "@dust-tt/sparkle";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
+import { Avatar, Checkbox, Chip, Spinner } from "@uday-tt/sparkle";
 import { useMemo } from "react";
 
 type Translate = (descriptor: MessageDescriptor) => string;
@@ -384,7 +384,7 @@ export function PodTasksUpdateValidationDetails({
   const { t } = useLingui();
   const { podLabel, isPodLabelLoading } = usePodLabel({
     owner,
-    dustPodUri: input.dustPod?.uri,
+    udayPodUri: input.udayPod?.uri,
     conversationId,
   });
 

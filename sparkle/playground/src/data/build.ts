@@ -20,7 +20,7 @@ import {
   Terminal,
   Type01,
   ZendeskLogo,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import type { ComponentType } from "react";
 
 import type { Agent } from "./types";
@@ -75,7 +75,7 @@ function seededPick<T>(
 
 // ── Tools ────────────────────────────────────────────────────────────────────
 
-/** How insistently Dust asks before running a tool. */
+/** How insistently Uday asks before running a tool. */
 export type ToolStake = "high" | "medium" | "low" | "never_ask";
 
 /**
@@ -140,7 +140,7 @@ export type MockTool = {
   icon: ComponentType<{ className?: string }>;
   /**
    * Where the tool is hosted, for a custom MCP server the workspace pointed
-   * Dust at. A built-in tool has none, and the product then offers neither the
+   * Uday at. A built-in tool has none, and the product then offers neither the
    * URL nor the icon picker.
    */
   serverUrl: string | null;
@@ -478,13 +478,13 @@ export type ManagedSkill = {
   icon: ComponentType<{ className?: string }>;
   availability: SkillAvailability;
   status: "active" | "archived";
-  /** Messages over the last 30 days. A Dust skill is always on, so it has none. */
+  /** Messages over the last 30 days. A Uday skill is always on, so it has none. */
   usageCount: number | null;
   usedByAgentIds: string[];
   editorIds: string[];
   updatedAt: Date;
-  /** A Dust-provided skill has no editors and can never be batch-edited. */
-  isDustProvided: boolean;
+  /** A Uday-provided skill has no editors and can never be batch-edited. */
+  isUdayProvided: boolean;
   guidelines: string;
   toolIds: string[];
   spaceIds: string[];
@@ -495,7 +495,7 @@ type SkillSeed = {
   name: string;
   description: string;
   icon: ComponentType<{ className?: string }>;
-  isDustProvided?: boolean;
+  isUdayProvided?: boolean;
 };
 
 // The six skills of `podSettings.ts`, plus the ones a workspace builds for
@@ -506,28 +506,28 @@ const SKILL_SEEDS: SkillSeed[] = [
     name: "Web search",
     description: "Search the web for up-to-date information.",
     icon: Globe01,
-    isDustProvided: true,
+    isUdayProvided: true,
   }, // prettier-ignore
   {
     id: "skill-summarize",
     name: "Summarize",
     description: "Condense long documents into key takeaways.",
     icon: File02,
-    isDustProvided: true,
+    isUdayProvided: true,
   }, // prettier-ignore
   {
     id: "skill-image",
     name: "Image generation",
     description: "Create images from a text prompt.",
     icon: Image01,
-    isDustProvided: true,
+    isUdayProvided: true,
   }, // prettier-ignore
   {
     id: "skill-code",
     name: "Code interpreter",
     description: "Run code to analyze data and files.",
     icon: Terminal,
-    isDustProvided: true,
+    isUdayProvided: true,
   }, // prettier-ignore
   {
     id: "skill-tables",
@@ -618,28 +618,28 @@ function decorateSkill(
   overrides: Partial<ManagedSkill> = {}
 ): ManagedSkill {
   const seed = skillSeed.id;
-  const isDustProvided = skillSeed.isDustProvided ?? false;
+  const isUdayProvided = skillSeed.isUdayProvided ?? false;
 
   return {
     id: skillSeed.id,
     name: skillSeed.name,
     description: skillSeed.description,
     icon: skillSeed.icon,
-    availability: isDustProvided
+    availability: isUdayProvided
       ? "users_and_agents"
       : SKILL_AVAILABILITIES[Math.floor(seededRandom(seed, 1) * 3)],
     status: "active",
-    usageCount: isDustProvided
+    usageCount: isUdayProvided
       ? null
       : Math.floor(seededRandom(seed, 2) * 1800),
     usedByAgentIds: seededPick(mockAgents, seed, 10, 0.25).map(
       (agent) => agent.id
     ),
-    editorIds: isDustProvided
+    editorIds: isUdayProvided
       ? []
       : seededUserIds(seed, Math.floor(seededRandom(seed, 3) * 3) + 1),
     updatedAt: seededDaysAgo(seed, 4, 90),
-    isDustProvided,
+    isUdayProvided,
     guidelines: SKILL_GUIDELINES,
     toolIds: seededPick(mockTools, seed, 30, 0.25).map((tool) => tool.id),
     spaceIds: seededPick(mockCompanySpaces, seed, 40, 0.25).map(
@@ -693,7 +693,7 @@ export const AGENT_SCOPE_INFO: Record<
   global: {
     label: "Default",
     color: "primary",
-    tooltip: "A default agent provided by Dust.",
+    tooltip: "A default agent provided by Uday.",
   },
 };
 
@@ -773,13 +773,13 @@ const AGENT_INSTRUCTIONS = [
 ].join("\n\n");
 
 /**
- * The default agents Dust ships. They sit in their own tab, cannot be edited,
+ * The default agents Uday ships. They sit in their own tab, cannot be edited,
  * and so are never selectable.
  */
 const GLOBAL_AGENT_SEEDS: Agent[] = [
   {
-    id: "agent-global-dust",
-    name: "dust",
+    id: "agent-global-uday",
+    name: "uday",
     emoji: "✨",
     backgroundColor: "bg-primary-100",
     description: "The generalist agent, with access to every workspace tool.",

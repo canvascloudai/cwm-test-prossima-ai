@@ -1,0 +1,11 @@
+[Unit]
+Description=Uday egress nftables rules for sandbox-controlled accounts
+After=network.target systemd-resolved.service uday-egress-resolver.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/etc/uday/egress-nftables.sh
+
+[Install]
+WantedBy=multi-user.target

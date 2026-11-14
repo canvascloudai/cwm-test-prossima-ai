@@ -1,14 +1,14 @@
 import type { ObservabilityTimeRangeType } from "@app/components/agent_builder/observability/constants";
 import { OBSERVABILITY_TIME_RANGE } from "@app/components/agent_builder/observability/constants";
+import { plural } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import {
   Button,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-} from "@dust-tt/sparkle";
-import { plural } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 
 interface WorkspaceAnalyticsTimeRangeSelectorProps {
   period: ObservabilityTimeRangeType;

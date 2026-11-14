@@ -9,18 +9,18 @@ import {
   getMCPEventsForServer,
 } from "@app/lib/api/assistant/mcp_events";
 import type { Authenticator } from "@app/lib/auth";
-import type { PostMCPRequestsRequestQueryType } from "@dust-tt/client";
-import { PostMCPRequestsRequestQuerySchema } from "@dust-tt/client";
 import { pollEvents } from "@front-api/lib/api/sse/poll_events";
 import { streamEvents } from "@front-api/lib/api/sse/stream_events";
 import { publicApiApp } from "@front-api/middlewares/ctx";
 import { streamingTag } from "@front-api/middlewares/streaming";
 import { apiError } from "@front-api/middlewares/utils";
 import { validate } from "@front-api/middlewares/validator";
+import type { PostMCPRequestsRequestQueryType } from "@uday-tt/client";
+import { PostMCPRequestsRequestQuerySchema } from "@uday-tt/client";
 import type { Context } from "hono";
 
 // Re-exported so the private mirror can reuse the query schema without importing
-// `@dust-tt/client` itself (that dependency stays confined to public-API files).
+// `@uday-tt/client` itself (that dependency stays confined to public-API files).
 export { PostMCPRequestsRequestQuerySchema };
 
 /**

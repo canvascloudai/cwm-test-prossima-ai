@@ -3,7 +3,7 @@
 # dfs-mount to .state/impls/henry/<tag>/. Prints the tag. Tag = last commit touching x/henry/dfs,
 # suffixed with -dirty-<diff hash> when the tree has local changes.
 source "$(dirname "$0")/../../bin/lib.sh"
-require_dust_dev
+require_uday_dev
 
 SRC="$(cd "$BENCH_DIR/../dfs" && pwd)"
 TAG="$(git -C "$SRC" log -1 --format=%h -- .)"

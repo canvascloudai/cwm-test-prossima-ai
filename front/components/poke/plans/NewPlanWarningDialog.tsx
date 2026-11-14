@@ -9,7 +9,7 @@ import {
   DialogTitle,
   DialogTrigger,
   Plus,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import { useState } from "react";
 
 interface NewPlanWarningDialogProps {

@@ -22,7 +22,7 @@ export const EmailLayout = ({
   return (
     <Html lang={i18n.locale}>
       <head>
-        <title>{t`An email from Dust about ${workspaceName}`}</title>
+        <title>{t`An email from Uday about ${workspaceName}`}</title>
       </head>
       <body
         style={{
@@ -43,11 +43,11 @@ export const EmailLayout = ({
         <div style={{ width: "100%", textAlign: "left", marginTop: "20px" }}>
           <a href={config.getStaticWebsiteUrl()} target="_new">
             <img
-              alt={t`Dust logo`}
+              alt={t`Uday logo`}
               style={{ margin: "0 auto", border: "0px" }}
               width={96}
               height={24}
-              src="https://dust.tt/static/landing/logos/dust/Dust_Logo.png"
+              src="https://uday.prossimatech.com/static/landing/logos/uday/Uday_Logo.png"
             />
           </a>
         </div>

@@ -16,6 +16,7 @@ import {
 } from "@app/lib/utils/router";
 import type { PodType } from "@app/types/space";
 import type { WorkspaceType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import {
   Avatar,
   DropdownMenu,
@@ -34,8 +35,7 @@ import {
   Star01,
   UserSquare,
   XClose,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import type React from "react";
 import type { ReactElement } from "react";
 import { useCallback, useState } from "react";
@@ -295,7 +295,7 @@ export function PodMenu({
                         isRounded
                       />
                     }
-                    // oxlint-disable-next-line dust/noCssImportant -- legacy [no-css-important]
+                    // oxlint-disable-next-line uday/noCssImportant -- legacy [no-css-important]
                     className="text-foreground!"
                   />
                 ))}

@@ -20,6 +20,7 @@ import type { PlanType } from "@app/types/plan";
 import { Err } from "@app/types/shared/result";
 import { isSlugified, truncate } from "@app/types/shared/utils/string_utils";
 import type { WorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   AlertCircle,
   FilePlus03,
@@ -33,8 +34,7 @@ import {
   SheetTitle,
   Spinner,
   TextArea,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import type React from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 

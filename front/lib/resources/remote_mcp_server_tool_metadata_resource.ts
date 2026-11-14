@@ -4,7 +4,7 @@ import {
   parseServerTypeAndIdFromSId,
 } from "@app/lib/actions/mcp_helper";
 import type { Authenticator } from "@app/lib/auth";
-import { DustError } from "@app/lib/error";
+import { UdayError } from "@app/lib/error";
 import { RemoteMCPServerToolMetadataModel } from "@app/lib/models/agent/actions/remote_mcp_server_tool_metadata";
 import { BaseResource } from "@app/lib/resources/base_resource";
 import { SpaceResource } from "@app/lib/resources/space_resource";
@@ -22,7 +22,8 @@ import { Op } from "sequelize";
 
 // Attributes are marked as read-only to reflect the stateless nature of our Resource.
 // This design will be moved up to BaseResource once we transition away from Sequelize.
-export interface RemoteMCPServerToolMetadataResource extends ReadonlyAttributesType<RemoteMCPServerToolMetadataModel> {}
+export interface RemoteMCPServerToolMetadataResource
+  extends ReadonlyAttributesType<RemoteMCPServerToolMetadataModel> {}
 export class RemoteMCPServerToolMetadataResource extends BaseResource<RemoteMCPServerToolMetadataModel> {
   static model: ModelStatic<RemoteMCPServerToolMetadataModel> =
     RemoteMCPServerToolMetadataModel;
@@ -45,7 +46,7 @@ export class RemoteMCPServerToolMetadataResource extends BaseResource<RemoteMCPS
       await SpaceResource.canAdministrateSystemSpace(auth);
 
     if (!canAdministrate) {
-      throw new DustError(
+      throw new UdayError(
         "unauthorized",
         "The user is not authorized to create a tool metadata"
       );
@@ -119,7 +120,7 @@ export class RemoteMCPServerToolMetadataResource extends BaseResource<RemoteMCPS
       await SpaceResource.canAdministrateSystemSpace(auth);
 
     if (!canAdministrate) {
-      throw new DustError(
+      throw new UdayError(
         "unauthorized",
         "The user is not authorized to update a tool metadata"
       );
@@ -162,7 +163,7 @@ export class RemoteMCPServerToolMetadataResource extends BaseResource<RemoteMCPS
         enabled: boolean;
       }>;
     }
-  ): Promise<Result<void, DustError<"invalid_id" | "unauthorized">>> {
+  ): Promise<Result<void, UdayError<"invalid_id" | "unauthorized">>> {
     if (tools.length === 0) {
       return new Ok(undefined);
     }
@@ -172,7 +173,7 @@ export class RemoteMCPServerToolMetadataResource extends BaseResource<RemoteMCPS
 
     if (!canAdministrate) {
       return new Err(
-        new DustError(
+        new UdayError(
           "unauthorized",
           "The user is not authorized to update tool metadata"
         )
@@ -227,7 +228,7 @@ export class RemoteMCPServerToolMetadataResource extends BaseResource<RemoteMCPS
       await SpaceResource.canAdministrateSystemSpace(auth);
 
     if (!canAdministrate) {
-      throw new DustError(
+      throw new UdayError(
         "unauthorized",
         "The user is not authorized to delete a tool metadata"
       );
@@ -253,7 +254,7 @@ export class RemoteMCPServerToolMetadataResource extends BaseResource<RemoteMCPS
       await SpaceResource.canAdministrateSystemSpace(auth);
 
     if (!canAdministrate) {
-      throw new DustError(
+      throw new UdayError(
         "unauthorized",
         "The user is not authorized to delete a tool metadata"
       );

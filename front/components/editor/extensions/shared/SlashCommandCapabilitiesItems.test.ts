@@ -2,7 +2,6 @@ import type { MCPServerViewType } from "@app/lib/api/mcp";
 import { i18n } from "@app/lib/i18n/i18n";
 import type { MessageDescriptor } from "@lingui/core";
 import { describe, expect, it } from "vitest";
-import { buildCapabilitySlashCommandItems } from "./slash_suggestion/buildSlashCommandItems";
 import type {
   SlashCommandSkillSuggestion,
   SlashCommandToolSuggestion,
@@ -14,6 +13,7 @@ import {
   matchesSlashCommandCapabilityQuery,
   searchCapabilityIndex,
 } from "./SlashCommandCapabilitiesItems";
+import { buildCapabilitySlashCommandItems } from "./slash_suggestion/buildSlashCommandItems";
 
 const t = (descriptor: MessageDescriptor) => i18n._(descriptor);
 

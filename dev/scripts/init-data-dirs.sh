@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Point Postgres/Redis/Elasticsearch/Temporal/Qdrant at ${DUST_DATA_ROOT} so a
+# Point Postgres/Redis/Elasticsearch/Temporal/Qdrant at ${UDAY_DATA_ROOT} so a
 # single Docker volume keeps their state across image rebuilds. First run on an
 # empty volume is a fresh cluster; infra.sh then recreates DBs, indices, and
 # the Qdrant collection. Everything else (ports, users, configs) stays in the
 # image.
 set -euo pipefail
 
-DUST_DEV_SCRIPT_NAME=init-data-dirs
+UDAY_DEV_SCRIPT_NAME=init-data-dirs
 # shellcheck source=dev/scripts/common.sh
 source "$(dirname "$0")/common.sh"
 # shellcheck source=dev/scripts/env.sh
@@ -28,13 +28,13 @@ ensure_postgres() {
   fi
 
   local conf="/etc/postgresql/${PG_VERSION}/main/postgresql.conf"
-  local target="${DUST_POSTGRES_DATA_ROOT}/${PG_VERSION}/main"
+  local target="${UDAY_POSTGRES_DATA_ROOT}/${PG_VERSION}/main"
   local current initdb
   current="$(awk -F"'" '/^data_directory/ {print $2}' "$conf")"
   initdb="/usr/lib/postgresql/${PG_VERSION}/bin/initdb"
 
-  mkdir -p "$DUST_POSTGRES_DATA_ROOT"
-  chown postgres:postgres "$DUST_POSTGRES_DATA_ROOT"
+  mkdir -p "$UDAY_POSTGRES_DATA_ROOT"
+  chown postgres:postgres "$UDAY_POSTGRES_DATA_ROOT"
 
   if [ "$current" != "$target" ]; then
     log "Pointing Postgres at ${target}"
@@ -50,26 +50,26 @@ ensure_postgres() {
     sudo -u postgres "$initdb" -D "$target"
   fi
 
-  chown -R postgres:postgres "$DUST_POSTGRES_DATA_ROOT"
+  chown -R postgres:postgres "$UDAY_POSTGRES_DATA_ROOT"
   chmod 0700 "$target"
 }
 
 ensure_redis() {
-  mkdir -p "$DUST_REDIS_DATA_DIR"
+  mkdir -p "$UDAY_REDIS_DATA_DIR"
   if id redis >/dev/null 2>&1; then
-    chown -R redis:redis "$DUST_REDIS_DATA_DIR"
+    chown -R redis:redis "$UDAY_REDIS_DATA_DIR"
   fi
 }
 
 ensure_elasticsearch() {
-  mkdir -p "$DUST_ELASTICSEARCH_DATA_DIR"
+  mkdir -p "$UDAY_ELASTICSEARCH_DATA_DIR"
   if id elasticsearch >/dev/null 2>&1; then
-    chown -R elasticsearch:elasticsearch "$(dirname "$DUST_ELASTICSEARCH_DATA_DIR")"
+    chown -R elasticsearch:elasticsearch "$(dirname "$UDAY_ELASTICSEARCH_DATA_DIR")"
   fi
 }
 
 ensure_temporal() {
-  mkdir -p "$(dirname "$DUST_TEMPORAL_DB_FILE")"
+  mkdir -p "$(dirname "$UDAY_TEMPORAL_DB_FILE")"
 }
 
 ensure_qdrant() {
@@ -77,13 +77,13 @@ ensure_qdrant() {
 }
 
 ensure_fdb() {
-  mkdir -p "$DUST_FDB_DATA_DIR" "$(dirname "$FDB_CLUSTER_FILE")" /etc/foundationdb
-  echo "dust:dust@127.0.0.1:${FDB_PORT}" >"$FDB_CLUSTER_FILE"
+  mkdir -p "$UDAY_FDB_DATA_DIR" "$(dirname "$FDB_CLUSTER_FILE")" /etc/foundationdb
+  echo "uday:uday@127.0.0.1:${FDB_PORT}" >"$FDB_CLUSTER_FILE"
   # FDB's default lookup path: clients work without FDB_CLUSTER_FILE (e.g. `docker exec`).
   ln -sf "$FDB_CLUSTER_FILE" /etc/foundationdb/fdb.cluster
 }
 
-mkdir -p "$DUST_DATA_ROOT"
+mkdir -p "$UDAY_DATA_ROOT"
 
 ensure_postgres
 ensure_redis
@@ -92,4 +92,4 @@ ensure_temporal
 ensure_qdrant
 ensure_fdb
 
-log "Data directories ready under ${DUST_DATA_ROOT}"
+log "Data directories ready under ${UDAY_DATA_ROOT}"

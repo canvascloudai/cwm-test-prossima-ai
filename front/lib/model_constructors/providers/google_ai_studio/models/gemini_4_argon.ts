@@ -19,7 +19,9 @@ export const configSchema = googleAiStudioConfigSchema.extend({
 });
 
 export function WithGoogleGeminiFourArgonConfig<
-  TBase extends abstract new (...args: any[]) => object,
+  TBase extends abstract new (
+    ...args: any[]
+  ) => object,
 >(Base: TBase) {
   abstract class GoogleGeminiFourArgon extends Base {
     static readonly model = GEMINI_4_ARGON;

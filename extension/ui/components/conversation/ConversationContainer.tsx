@@ -8,12 +8,12 @@ import { SidebarContext } from "@app/components/sparkle/SidebarContext";
 import type { ConversationWithoutContentType } from "@app/types/assistant/conversation";
 import type { SubscriptionType } from "@app/types/plan";
 import type { LightWorkspaceType, UserType } from "@app/types/user";
-import { Button, cn, Menu01 } from "@dust-tt/sparkle";
 import { usePlatform } from "@extension/shared/context/PlatformContext";
 import { sendGetSessionInfoMessage } from "@extension/shared/messages";
 import { useClientSideMCPServerIds } from "@extension/ui/components/conversation/ExtensionClientSideMCPServerProvider";
 import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import { Button, cn, Menu01 } from "@uday-tt/sparkle";
 import { useContext, useEffect, useState } from "react";
 
 interface ConversationContainerProps {
@@ -27,7 +27,7 @@ interface ConversationContainerProps {
 const SUGGESTIONS = {
   formHelper: {
     id: "form_helper",
-    title: msg`Fill forms with the Dust extension`,
+    title: msg`Fill forms with the Uday extension`,
     description: msg`No more copy-pasting. Fill out forms directly from your agents.`,
   },
   multiTab: {

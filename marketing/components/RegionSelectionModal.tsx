@@ -1,5 +1,5 @@
-import type { FlagCode } from "@dust-tt/sparkle";
-import { LegacyButton as Button, Check, cn, FlagIcon } from "@dust-tt/sparkle";
+import type { FlagCode } from "@uday-tt/sparkle";
+import { LegacyButton as Button, Check, cn, FlagIcon } from "@uday-tt/sparkle";
 import { useSignUpModal } from "@marketing/hooks/useSignUpModal";
 import { appendUTMParams } from "@marketing/lib/utils/utm";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
@@ -7,7 +7,8 @@ import { useState } from "react";
 
 type Region = "us" | "eu";
 
-const EU_SIGNUP_URL = "https://eu.dust.tt/api/workos/login?screenHint=sign-up";
+const EU_SIGNUP_URL =
+  "https://uday.prossimatech.com/api/workos/login?screenHint=sign-up";
 const US_SIGNUP_URL = "/api/workos/login?screenHint=sign-up";
 
 const REGIONS: Record<

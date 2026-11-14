@@ -1,12 +1,12 @@
 import { formatTimestampToFriendlyDate } from "@app/lib/client/friendly_date";
 import { useRecentBillingInvoices } from "@app/lib/swr/workspaces";
 import type { BillingInvoice } from "@app/types/api/billing/invoices";
-import { Button, DataTable, Spinner } from "@dust-tt/sparkle";
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { ColumnDef } from "@tanstack/react-table";
+import { Button, DataTable, Spinner } from "@uday-tt/sparkle";
 import { useMemo } from "react";
-import { formatAmount } from "./seatTypeUtils";
 import { useSubscriptionContext } from "./SubscriptionContext";
+import { formatAmount } from "./seatTypeUtils";
 
 interface InvoiceRow {
   label: string;

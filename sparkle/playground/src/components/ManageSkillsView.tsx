@@ -18,7 +18,7 @@ import {
   TabsTrigger,
   Tooltip,
   Trash01,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import type {
   CellContext,
   ColumnDef,
@@ -61,9 +61,9 @@ const TABS = [
 
 type TabId = (typeof TABS)[number]["id"];
 
-/** Dust maintains its own skills, so they are never anyone's to batch-edit. */
+/** Uday maintains its own skills, so they are never anyone's to batch-edit. */
 function isSkillSelectable(skill: ManagedSkill): boolean {
-  return !skill.isDustProvided && skill.status === "active";
+  return !skill.isUdayProvided && skill.status === "active";
 }
 
 type RowData = ManagedSkill & { onClick: () => void; menuItems: MenuItem[] };
@@ -139,7 +139,7 @@ function buildColumns(): ColumnDef<RowData>[] {
             label={usageCount === null ? "-" : usageCount.toLocaleString()}
             tooltip={
               usageCount === null
-                ? "Dust skills are always active, so message usage does not apply"
+                ? "Uday skills are always active, so message usage does not apply"
                 : `${usageCount.toLocaleString()} messages over the last 30 days`
             }
           />
@@ -161,10 +161,10 @@ function buildColumns(): ColumnDef<RowData>[] {
           return user ? [user] : [];
         });
 
-        // A skill with no editors is one Dust maintains, which the table says
-        // by naming Dust rather than leaving the cell blank.
+        // A skill with no editors is one Uday maintains, which the table says
+        // by naming Uday rather than leaving the cell blank.
         if (editors.length === 0) {
-          return <DataTable.BasicCellContent label="Dust" />;
+          return <DataTable.BasicCellContent label="Uday" />;
         }
 
         return (
@@ -294,7 +294,7 @@ export function ManageSkillsView({ currentUserId }: ManageSkillsViewProps) {
     withCurrentUserAsEditor(
       mockManagedSkills,
       currentUserId,
-      (skill) => !skill.isDustProvided
+      (skill) => !skill.isUdayProvided
     )
   );
   const [tab, setTab] = useState<TabId>("all");

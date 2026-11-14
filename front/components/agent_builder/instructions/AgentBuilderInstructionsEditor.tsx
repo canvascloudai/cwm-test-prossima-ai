@@ -31,7 +31,6 @@ import { createMentionSuggestion } from "@app/components/editor/input_bar/mentio
 import { preprocessMarkdownForEditor } from "@app/components/editor/lib/preprocessMarkdownForEditor";
 import { CharacterCountDisplay } from "@app/components/shared/CharacterCountDisplay";
 import type { LightAgentConfigurationType } from "@app/types/assistant/agent";
-import { ContainerWithTopBar, markdownStyles } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
 import type { Editor as CoreEditor, Extensions } from "@tiptap/core";
 import { CharacterCount, Placeholder } from "@tiptap/extensions";
@@ -39,6 +38,7 @@ import { Markdown } from "@tiptap/markdown";
 import type { Editor as ReactEditor } from "@tiptap/react";
 import { useEditor } from "@tiptap/react";
 import { StarterKit } from "@tiptap/starter-kit";
+import { ContainerWithTopBar, markdownStyles } from "@uday-tt/sparkle";
 import { cva } from "class-variance-authority";
 import debounce from "lodash/debounce";
 import type { ReactNode } from "react";

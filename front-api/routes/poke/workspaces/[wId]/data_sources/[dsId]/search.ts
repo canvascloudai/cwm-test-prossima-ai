@@ -1,13 +1,13 @@
 import { handleDataSourceSearch } from "@app/lib/api/data_sources";
 import { DataSourceResource } from "@app/lib/resources/data_source_resource";
 import { assertNever } from "@app/types/shared/utils/assert_never";
-// oxlint-disable-next-line dust/enforceClientTypesInPublicApi -- existing usage
-import type { DataSourceSearchResponseType } from "@dust-tt/client";
-// oxlint-disable-next-line dust/enforceClientTypesInPublicApi -- existing usage
-import { DataSourceSearchQuerySchema } from "@dust-tt/client";
 import { pokeApp } from "@front-api/middlewares/ctx";
 import { apiError, type HandlerResult } from "@front-api/middlewares/utils";
 import { validate } from "@front-api/middlewares/validator";
+// oxlint-disable-next-line uday/enforceClientTypesInPublicApi -- existing usage
+import type { DataSourceSearchResponseType } from "@uday-tt/client";
+// oxlint-disable-next-line uday/enforceClientTypesInPublicApi -- existing usage
+import { DataSourceSearchQuerySchema } from "@uday-tt/client";
 import { z } from "zod";
 import { fromError } from "zod-validation-error";
 

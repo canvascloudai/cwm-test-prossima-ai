@@ -63,14 +63,14 @@ describe("POST /api/w/:wId/assistant/conversations/:cId/messages/:mId/retry", ()
     expect(response.status).toBe(400);
   });
 
-  it.each(["null", JSON.stringify({ modelSelection: null })])(
-    "rejects null JSON values",
-    async (body) => {
-      const response = await retryRequest(body);
+  it.each([
+    "null",
+    JSON.stringify({ modelSelection: null }),
+  ])("rejects null JSON values", async (body) => {
+    const response = await retryRequest(body);
 
-      expect(response.status).toBe(400);
-    }
-  );
+    expect(response.status).toBe(400);
+  });
 
   it("rejects an invalid model selection", async () => {
     const response = await retryRequest(
@@ -130,7 +130,7 @@ describe("POST /api/w/:wId/assistant/conversations/:cId/messages/:mId/retry in a
       workspace.sId
     );
     const conversation = await ConversationFactory.create(podMemberAuth, {
-      agentConfigurationId: GLOBAL_AGENTS_SID.DUST,
+      agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
       requestedSpaceIds: [pod.id],
       spaceId: pod.id,
       messagesCreatedAt: [new Date()],
@@ -174,7 +174,7 @@ describe("POST /api/w/:wId/assistant/conversations/:cId/messages/:mId/retry?bloc
       method: "POST",
     });
     const conversation = await ConversationFactory.create(auth, {
-      agentConfigurationId: GLOBAL_AGENTS_SID.DUST,
+      agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
       messagesCreatedAt: [new Date()],
     });
     const agentMessage = conversation.content.flat().find(isAgentMessageType);

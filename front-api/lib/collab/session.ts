@@ -11,19 +11,19 @@ import { setTimeoutAsync } from "@app/lib/utils/async_utils";
 import logger from "@app/logger/logger";
 
 import type {
-  SaveState,
-  SaveStateMessage,
-  CollabAgent,
   AgentActivity,
-  AgentEditMessage,
   AgentActivityMessage,
+  AgentEditMessage,
+  CollabAgent,
   CommentServerMessage,
   InsertedIdRange,
+  SaveState,
+  SaveStateMessage,
 } from "@app/types/collab";
 import { BODY_FRAGMENT_NAME, toSessionName } from "@app/types/collab";
 import type {
-  CollabSourceWriteResult,
   CollabSourceReadResponse,
+  CollabSourceWriteResult,
 } from "@app/types/collab_internal";
 import { COLLAB_SOURCE_WRITE_WAIT_MS } from "@app/types/collab_internal";
 import type { Result } from "@app/types/shared/result";

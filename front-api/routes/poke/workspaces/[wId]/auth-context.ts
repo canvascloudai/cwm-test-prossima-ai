@@ -28,7 +28,7 @@ app.get(
     const { wId } = ctx.req.valid("param");
     const current = ctx.get("auth");
 
-    const auth = await Authenticator.fromDustSuperUser({
+    const auth = await Authenticator.fromUdaySuperUser({
       user: current.user(),
       wId,
       pokePrincipal: current.getPokePrincipal(),

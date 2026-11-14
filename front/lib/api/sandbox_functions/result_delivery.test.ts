@@ -101,7 +101,7 @@ describe("parseStdoutResultEnvelope", () => {
           delivery: "stdout",
           outcome: {
             ok: true,
-            resultFile: "/tmp/dust-fn-results/abc.json",
+            resultFile: "/tmp/uday-fn-results/abc.json",
             resultBytes: 300_000,
           },
           timingsMs: { total: 12, runner: 8, runnerKind: "cold" },
@@ -111,7 +111,7 @@ describe("parseStdoutResultEnvelope", () => {
       outcome: null,
       spill: {
         ok: true,
-        resultFile: "/tmp/dust-fn-results/abc.json",
+        resultFile: "/tmp/uday-fn-results/abc.json",
         resultBytes: 300_000,
       },
       timings: { total: 12, runner: 8, runnerKind: "cold" },
@@ -136,7 +136,7 @@ describe("resolveSpilledResult", () => {
   const spill = {
     ok: true as const,
     resultFile:
-      "/tmp/dust-fn-results/0f8e4d2a-1b3c-4d5e-8f90-a1b2c3d4e5f6.json",
+      "/tmp/uday-fn-results/0f8e4d2a-1b3c-4d5e-8f90-a1b2c3d4e5f6.json",
     resultBytes: 300_000,
   };
 
@@ -170,7 +170,7 @@ describe("resolveSpilledResult", () => {
       error: {
         code: "invocation_failed",
         message:
-          "Frame function result could not be read back from /tmp/dust-fn-results/0f8e4d2a-1b3c-4d5e-8f90-a1b2c3d4e5f6.json: gone",
+          "Frame function result could not be read back from /tmp/uday-fn-results/0f8e4d2a-1b3c-4d5e-8f90-a1b2c3d4e5f6.json: gone",
       },
     });
   });
@@ -193,9 +193,9 @@ describe("resolveSpilledResult", () => {
 
     for (const resultFile of [
       "/etc/shadow",
-      "/tmp/dust-fn-results/../../etc/shadow",
-      "/tmp/dust-fn-results/x.json",
-      "/tmp/dust-fn-results/sub/0f8e4d2a-1b3c-4d5e-8f90-a1b2c3d4e5f6.json",
+      "/tmp/uday-fn-results/../../etc/shadow",
+      "/tmp/uday-fn-results/x.json",
+      "/tmp/uday-fn-results/sub/0f8e4d2a-1b3c-4d5e-8f90-a1b2c3d4e5f6.json",
       `${spill.resultFile}\n`,
     ]) {
       await expect(

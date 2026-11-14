@@ -35,7 +35,7 @@ describe("GET /api/v1/w/:wId/assistant/conversations/:cId/consumption", () => {
   let agentConfiguration: LightAgentConfigurationType;
   let agentMessage: AgentMessageType;
   let runUsageModelId: ModelId;
-  let dustRunId: string;
+  let udayRunId: string;
 
   beforeEach(async () => {
     const request = await createPublicApiMockRequest({ method: "GET" });
@@ -65,12 +65,12 @@ describe("GET /api/v1/w/:wId/assistant/conversations/:cId/consumption", () => {
       reasoningTokens: 0,
     });
     runUsageModelId = usage.runUsageModelId;
-    dustRunId = usage.run.dustRunId;
+    udayRunId = usage.run.udayRunId;
     const createdMessage = await ConversationFactory.createAgentMessage(auth, {
       workspace,
       conversation,
       agentConfig: agentConfiguration,
-      runIds: [dustRunId],
+      runIds: [udayRunId],
     });
     agentMessage = createdMessage.agentMessage;
     await ConversationResource.updateAgentMessageCostCredits(auth, {
@@ -97,7 +97,7 @@ describe("GET /api/v1/w/:wId/assistant/conversations/:cId/consumption", () => {
       conversationModelId: conversation.id,
       agentMessageModelId: agentMessage.agentMessageId,
       status: "succeeded",
-      dustRunId,
+      udayRunId,
     });
     await AgentMessageConsumptionItemResource.recordItemsIdempotently(auth, {
       conversation,

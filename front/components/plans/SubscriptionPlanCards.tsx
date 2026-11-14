@@ -8,10 +8,10 @@ import {
 import { isWhitelistedBusinessPlan } from "@app/lib/plans/plan_codes";
 import type { BillingPeriod } from "@app/types/plan";
 import type { WorkspaceType } from "@app/types/user";
-import { Button, Check, Icon } from "@dust-tt/sparkle";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { Button, Check, Icon } from "@uday-tt/sparkle";
 
 const PRO_FEATURES: MessageDescriptor[] = [
   msg`From 1 user`,

@@ -2,8 +2,8 @@
 
 import { CONVERSATION_ERROR_TYPES } from "@app/types/assistant/conversation";
 import type { CoreAPIError } from "@app/types/core/core_api";
-// oxlint-disable-next-line dust/enforceClientTypesInPublicApi -- existing usage
-import type { ConnectorsAPIError } from "@dust-tt/client";
+// oxlint-disable-next-line uday/enforceClientTypesInPublicApi -- existing usage
+import type { ConnectorsAPIError } from "@uday-tt/client";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import type { CellInfo } from "./cell";
 
@@ -96,7 +96,7 @@ const API_ERROR_TYPES = [
   "project_space_required",
   // Use by agent creation / update
   "assistant_saving_error",
-  // Used in the DustAPI client:
+  // Used in the UdayAPI client:
   "unexpected_error_format",
   "unexpected_response_format",
   "unexpected_network_error",
@@ -112,8 +112,8 @@ const API_ERROR_TYPES = [
   "template_not_found",
   // Invitations:
   "invitation_already_sent_recently",
-  // DustAppSecrets:
-  "dust_app_secret_not_found",
+  // UdayAppSecrets:
+  "uday_app_secret_not_found",
   // Key:
   "key_not_found",
   "insufficient_key_scope",
@@ -393,7 +393,7 @@ const API_ERROR_TYPES = [
   "data_classification_source_not_supported",
   "non_regional_models_in_use",
   "redirect_uri_invalid",
-  "trigger_status_managed_by_dust",
+  "trigger_status_managed_by_uday",
   "bulk_automation_limit_exceeded",
   "invalid_trigger_filter",
   "webhook_source_already_exists",

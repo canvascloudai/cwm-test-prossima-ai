@@ -7,8 +7,8 @@ import { CLIENT_SIDE_WEBHOOK_PRESETS } from "@app/lib/triggers/webhooks_client_s
 import { normalizeWebhookIcon } from "@app/lib/webhook_source";
 import { assertNever } from "@app/types/shared/utils/assert_never";
 import type { WebhookSourceViewType } from "@app/types/triggers/webhooks";
-import { ActionCard, Clock } from "@dust-tt/sparkle";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { ActionCard, Clock } from "@uday-tt/sparkle";
 import { useMemo } from "react";
 
 function getTriggerIconComponent(trigger: AgentBuilderTriggerType) {

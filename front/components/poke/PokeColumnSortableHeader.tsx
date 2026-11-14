@@ -1,6 +1,6 @@
-import { Button } from "@dust-tt/sparkle";
 import { ArrowsUpDownIcon } from "@heroicons/react/20/solid";
 import type { Column } from "@tanstack/react-table";
+import { Button } from "@uday-tt/sparkle";
 
 interface PokeColumnSortableHeaderProps<TData> {
   column: Column<TData, unknown>;

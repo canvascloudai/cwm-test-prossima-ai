@@ -1,8 +1,8 @@
 import type { FileExplorerFilter } from "@app/components/file_explorer/types";
-import { Button } from "@dust-tt/sparkle";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import { Button } from "@uday-tt/sparkle";
 import { useMemo } from "react";
 
 const FILTER_CHIPS: {

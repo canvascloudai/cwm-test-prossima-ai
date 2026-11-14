@@ -207,8 +207,8 @@ msgid "Choose how to authenticate to the MCP server: Automatic discovery, Bearer
 msgstr "Choisissez comment vous authentifier auprès du serveur MCP : découverte automatique, jeton Bearer ou identifiants OAuth statiques."
 
 #: front/components/actions/mcp/create/RemoteMCPServerConfigurationSection.tsx
-msgid "Dust will automatically discover if OAuth authentication is required. If OAuth is not needed, the server will be accessed without authentication. Otherwise, Dust will try to use dynamic client registration to get the OAuth credentials."
-msgstr "Dust détecte automatiquement si une authentification OAuth est requise. Si OAuth n’est pas nécessaire, le serveur est accessible sans authentification. Sinon, Dust essaie d’utiliser l’enregistrement dynamique de client pour obtenir les identifiants OAuth."
+msgid "Uday will automatically discover if OAuth authentication is required. If OAuth is not needed, the server will be accessed without authentication. Otherwise, Uday will try to use dynamic client registration to get the OAuth credentials."
+msgstr "Uday détecte automatiquement si une authentification OAuth est requise. Si OAuth n’est pas nécessaire, le serveur est accessible sans authentification. Sinon, Uday essaie d’utiliser l’enregistrement dynamique de client pour obtenir les identifiants OAuth."
 
 #: front/components/actions/mcp/create/RemoteMCPServerConfigurationSection.tsx
 msgid "Could not load the redirect URI."

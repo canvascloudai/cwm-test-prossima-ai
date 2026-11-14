@@ -12,8 +12,8 @@ import {
 } from "@app/components/editor/document/usePresence";
 import type { DfmComment } from "@app/lib/markdown/dfm";
 import type { Result } from "@app/types/shared/result";
-import { cn } from "@dust-tt/sparkle";
 import type { Editor, Extensions } from "@tiptap/core";
+import { cn } from "@uday-tt/sparkle";
 import type { ReactNode, RefObject } from "react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 

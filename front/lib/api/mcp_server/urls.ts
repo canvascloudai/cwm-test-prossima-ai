@@ -15,7 +15,7 @@ const MCP_OAUTH_PROXY_ENABLED = true;
  * and some (e.g. Pendo) reject a `redirect_uri` whose origin matches neither
  * `client_id` nor `client_uri`.
  *
- * `front/public/.well-known/oauth-client.json` (served on app.dust.tt) is the
+ * `front/public/.well-known/oauth-client.json` (served on uday.prossimatech.com) is the
  * identity of connections created before this split: their stored `client_id`
  * points at it, so it must stay reachable and unchanged.
  */
@@ -26,13 +26,13 @@ export function getMcpClientIdMetadataDocumentUrl(): string {
 export function getMcpClientIdMetadataDocument() {
   return {
     client_id: getMcpClientIdMetadataDocumentUrl(),
-    client_name: "Dust",
+    client_name: "Uday",
     client_uri: config.getLegacyOAuthRedirectBaseUrl(),
-    logo_uri: "https://dust.tt/static/AppIcon.png",
-    tos_uri: "https://dust.tt/terms",
-    policy_uri: "https://dust.tt/privacy",
-    contacts: ["support@dust.com"],
-    software_id: "dust",
+    logo_uri: "https://uday.prossimatech.com/static/AppIcon.png",
+    tos_uri: "https://uday.prossimatech.com/terms",
+    policy_uri: "https://uday.prossimatech.com/privacy",
+    contacts: ["ashish@prossimatech.com"],
+    software_id: "uday",
     redirect_uris: [
       finalizeUriForProvider({ provider: "mcp", connection: null }),
     ],
@@ -44,7 +44,7 @@ export function getMcpClientIdMetadataDocument() {
 
 /**
  * Whether MCP OAuth metadata/token/registration should be proxied through the
- * Dust MCP host. Enabled in development only; never active in production.
+ * Uday MCP host. Enabled in development only; never active in production.
  * Toggle via `MCP_OAUTH_PROXY_ENABLED` in this file.
  */
 export function shouldUseProxy(): boolean {
@@ -54,8 +54,8 @@ export function shouldUseProxy(): boolean {
 /**
  * AuthKit Connect domain for MCP OAuth (e.g. `your-env.authkit.app`).
  *
- * This is NOT the same as `WORKOS_ISSUER_URL` / `auth-api.dust.tt`, which is
- * Dust's WorkOS API hostname used for SDK calls and SSO session JWT issuer.
+ * This is NOT the same as `WORKOS_ISSUER_URL` / `uday.prossimatech.com`, which is
+ * Uday's WorkOS API hostname used for SDK calls and SSO session JWT issuer.
  * Connect OAuth metadata and JWKS live on the AuthKit domain — find it in the
  * WorkOS dashboard under Connect → Configuration.
  */
@@ -80,11 +80,11 @@ export function getMcpResourceServerUrl(): string {
   // In dev, we do not have the magical ingress redirect so we need to use the API url.
   if (isDevelopment()) {
     return normalizeOAuthUrl(
-      EnvironmentConfig.getEnvVariable("DUST_FRONT_API").trim() + "/mcp"
+      EnvironmentConfig.getEnvVariable("UDAY_FRONT_API").trim() + "/mcp"
     );
   }
   return normalizeOAuthUrl(
-    EnvironmentConfig.getEnvVariable("DUST_CLIENT_FACING_URL").trim() + "/mcp"
+    EnvironmentConfig.getEnvVariable("UDAY_CLIENT_FACING_URL").trim() + "/mcp"
   );
 }
 

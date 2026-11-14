@@ -51,11 +51,11 @@ export function buildUserAwuCapReachedEmailCopy(
   return isBlocked
     ? {
         subject: i18n._(
-          msg`[Dust] You've reached your usage limit in ${workspaceName}`
+          msg`[Uday] You've reached your usage limit in ${workspaceName}`
         ),
         content: [
           i18n._(
-            msg`You have reached your ${cap} credits usage limit in the Dust workspace ${workspaceName} and can no longer run agents.`
+            msg`You have reached your ${cap} credits usage limit in the Uday workspace ${workspaceName} and can no longer run agents.`
           ),
           i18n._(
             msg`Please contact your workspace admin to increase your limit.`
@@ -64,11 +64,11 @@ export function buildUserAwuCapReachedEmailCopy(
       }
     : {
         subject: i18n._(
-          msg`[Dust] You've used 80% of your usage limit in ${workspaceName}`
+          msg`[Uday] You've used 80% of your usage limit in ${workspaceName}`
         ),
         content: [
           i18n._(
-            msg`You have used 80% of your ${cap} credits usage limit in the Dust workspace ${workspaceName}.`
+            msg`You have used 80% of your ${cap} credits usage limit in the Uday workspace ${workspaceName}.`
           ),
           i18n._(
             msg`Once you reach 100%, you won't be able to run agents until your limit is increased. Please contact your workspace admin.`

@@ -23,14 +23,16 @@ const configSchema = inputConfigSchema.extend({
 
 // Mixin carrying shared config; runtime base differs per surface.
 export function WithOpenAIGptSixAstraConfig<
-  TBase extends abstract new (...args: any[]) => object,
+  TBase extends abstract new (
+    ...args: any[]
+  ) => object,
 >(Base: TBase) {
   abstract class OpenAIGptSixAstra extends Base {
     static readonly model = GPT_6_ASTRA;
 
     static readonly configSchema: z.ZodType<InputConfig> = configSchema;
 
-    // Widen the literal so the Dust layer can cap the native context.
+    // Widen the literal so the Uday layer can cap the native context.
     static readonly contextSize: number = CONTEXT_SIZE;
     static readonly maxOutputTokens: number = MAX_OUTPUT_TOKENS;
   }

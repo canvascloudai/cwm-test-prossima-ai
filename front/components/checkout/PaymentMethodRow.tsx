@@ -1,5 +1,5 @@
-import { Button } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { Button } from "@uday-tt/sparkle";
 import type { SVGComponentProps } from "react-svg-credit-card-payment-icons";
 import {
   AmericanExpressFlatIcon,

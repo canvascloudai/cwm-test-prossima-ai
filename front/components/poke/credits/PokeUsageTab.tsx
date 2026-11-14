@@ -31,7 +31,7 @@ import {
   ProgressBar,
   Spinner,
   ValueCard,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 
 interface PokeUsageTabProps {
   owner: WorkspaceType;

@@ -3,13 +3,13 @@ import {
   useUpdateUsageNotifications,
   useUsageNotifications,
 } from "@app/lib/swr/usage_settings";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   InputWithSave,
   Page,
   SettingsList,
   SliderToggle,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useState } from "react";
 
 interface UsageNotificationsCardProps {

@@ -6,7 +6,7 @@ import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 
 interface OutputTabProps {
   output: LLMTraceOutput | undefined;

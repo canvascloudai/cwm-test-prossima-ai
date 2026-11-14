@@ -13,7 +13,7 @@ export const DEFAULT_LOCALE: SupportedLocale = "en-US";
 /**
  * @cc [owner:sfriquet,label:product] catalog-locale-has-style-guide
  * Every `CATALOG_LOCALES` entry MUST have a style guide at
- * `.claude/skills/dust-translate/references/{locale}.md`, listed in the `dust-translate` skill:
+ * `.claude/skills/uday-translate/references/{locale}.md`, listed in the `uday-translate` skill:
  * adding a locale without written translation rules is a violation.
  */
 export const CATALOG_LOCALES = [
@@ -38,7 +38,7 @@ export type CatalogLocale = (typeof CATALOG_LOCALES)[number];
 /**
  * @cc [owner:sfriquet,label:product] en-gb-catalog-holds-only-differences
  * An `en-GB` `msgstr` MUST be empty unless the British text differs from the `en-US` one per
- * `.claude/skills/dust-translate/references/en-GB.md`, and an `en-US` message using a spelling that
+ * `.claude/skills/uday-translate/references/en-GB.md`, and an `en-US` message using a spelling that
  * guide lists MUST have a non-empty `en-GB` `msgstr` (equal to the message to keep it unchanged,
  * such as a quoted third-party label).
  */

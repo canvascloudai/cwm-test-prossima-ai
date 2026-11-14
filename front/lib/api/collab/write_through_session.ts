@@ -2,7 +2,7 @@ import {
   readCollabSource,
   writeCollabSource,
 } from "@app/lib/api/collab/client";
-import type { DustFileSystem } from "@app/lib/api/file_system/dust_file_system";
+import type { UdayFileSystem } from "@app/lib/api/file_system/uday_file_system";
 import type { Authenticator } from "@app/lib/auth";
 import type { CollabAgent } from "@app/types/collab";
 import type { Result } from "@app/types/shared/result";
@@ -39,7 +39,7 @@ export type CollabSessionWrite<T> =
 /**
  * @cc [owner:PopDaph,label:product;concurrency;security] collab-session-write
  * Every write of a file through its live session MUST go through this function. While a session
- * holds `filePath`, `dustFs` MUST be able to write it, else `read_only`; `change` MUST receive the
+ * holds `filePath`, `udayFs` MUST be able to write it, else `read_only`; `change` MUST receive the
  * session's source and its result MUST be pushed conditional on that source, starting over from a
  * fresh read when the session changed or was busy, and failing with `conflict` after
  * `MAX_SESSION_WRITE_ATTEMPTS`, or at once with `unavailable` when the session cannot save
@@ -55,7 +55,7 @@ export type CollabSessionWrite<T> =
  */
 export async function writeThroughCollabSession<T, E extends Error>(
   auth: Authenticator,
-  dustFs: DustFileSystem,
+  udayFs: UdayFileSystem,
   {
     filePath,
     change,
@@ -78,7 +78,7 @@ export async function writeThroughCollabSession<T, E extends Error>(
     if (!live.value.open) {
       return new Ok({ kind: "no_session" });
     }
-    const writable = dustFs.checkWriteAccess(filePath);
+    const writable = udayFs.checkWriteAccess(filePath);
     if (writable.isErr()) {
       return new Err(
         new CollabSessionWriteError("read_only", writable.error.message)

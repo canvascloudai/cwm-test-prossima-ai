@@ -1,6 +1,6 @@
 import type { FilterSummary } from "@app/components/shared/filter_panel/filterState";
-import { Button, Chip, cn, Plus } from "@dust-tt/sparkle";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { Button, Chip, cn, Plus } from "@uday-tt/sparkle";
 import {
   AnimatePresence,
   domMax,

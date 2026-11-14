@@ -42,13 +42,13 @@ describe("buildWorkspaceDataDeletionEmailCopy", () => {
         remainingDays: 1,
         isLast: true,
       }).subject
-    ).toBe("Last reminder: your Dust data will be deleted in 1 day");
+    ).toBe("Last reminder: your Uday data will be deleted in 1 day");
     expect(
       buildWorkspaceDataDeletionEmailCopy(await getNotificationI18n("fr-FR"), {
         ...base,
         remainingDays: 15,
         isLast: false,
       }).subject
-    ).toBe("Vos données Dust seront supprimées dans 15 jours");
+    ).toBe("Vos données Uday seront supprimées dans 15 jours");
   });
 });

@@ -894,7 +894,7 @@ describe("useDocumentComments", () => {
       `at=${AT} sig=good}`
     ).replace(
       "Note.\n:::",
-      `Note.\n\n::message{author=agent:dust name="@dust" at=${AT}}\n\nUnsigned.\n:::`
+      `Note.\n\n::message{author=agent:uday name="@Uday" at=${AT}}\n\nUnsigned.\n:::`
     );
     const verify = vi.fn(
       async (_commentId: string, messages: DfmMessage[], index: number) =>
@@ -1444,24 +1444,21 @@ describe("useDocumentComments", () => {
       ["its last word", 12, 17],
       ["its first word", 4, 7],
       ["all of it", 4, 17],
-    ])(
-      "is refused over %s, which would shrink the comment",
-      async (_, from, to) => {
-        const { result } = await renderCommentedEditor(TAGGED);
-        const editor = result.current.document.editor;
-        if (!editor) {
-          throw new Error("Editor did not mount.");
-        }
-        const before = editor.state.doc;
-
-        act(() => {
-          editor.chain().setTextSelection({ from, to }).toggleCode().run();
-        });
-
-        expect(editor.state.doc.eq(before)).toBe(true);
-        expect(result.current.comments.quotes.get("c1")).toBe("run all tests");
+    ])("is refused over %s, which would shrink the comment", async (_, from, to) => {
+      const { result } = await renderCommentedEditor(TAGGED);
+      const editor = result.current.document.editor;
+      if (!editor) {
+        throw new Error("Editor did not mount.");
       }
-    );
+      const before = editor.state.doc;
+
+      act(() => {
+        editor.chain().setTextSelection({ from, to }).toggleCode().run();
+      });
+
+      expect(editor.state.doc.eq(before)).toBe(true);
+      expect(result.current.comments.quotes.get("c1")).toBe("run all tests");
+    });
 
     it("is refused as a code block over a comment", async () => {
       const { result } = await renderCommentedEditor(TAGGED);
@@ -1729,29 +1726,26 @@ describe("useDocumentComments", () => {
         `:comment-start{id=c2}:comment-start{id=c1}beta:comment-end{id=c1}:comment-end{id=c2}`,
         "",
       ],
-    ])(
-      "refuses to remove text %s holds, leaving the document unchanged",
-      async (_, text, suggestion) => {
-        const { result, isUnchanged } = await renderCommentedEditor(
-          `${text}\n\n${threads("c1", "c2")}`
+    ])("refuses to remove text %s holds, leaving the document unchanged", async (_, text, suggestion) => {
+      const { result, isUnchanged } = await renderCommentedEditor(
+        `${text}\n\n${threads("c1", "c2")}`
+      );
+      const quote = result.current.comments.quotes.get("c2");
+
+      let applied: Result<void, string> | undefined;
+      await act(async () => {
+        applied = await result.current.comments.applySuggestion(
+          "c1",
+          suggestion,
+          null
         );
-        const quote = result.current.comments.quotes.get("c2");
+      });
 
-        let applied: Result<void, string> | undefined;
-        await act(async () => {
-          applied = await result.current.comments.applySuggestion(
-            "c1",
-            suggestion,
-            null
-          );
-        });
-
-        expect(applied?.isErr()).toBe(true);
-        expect(result.current.comments.quotes.get("c2")).toBe(quote);
-        expect(result.current.comments.comments[0].status).toBe("open");
-        expect(isUnchanged()).toBe(true);
-      }
-    );
+      expect(applied?.isErr()).toBe(true);
+      expect(result.current.comments.quotes.get("c2")).toBe(quote);
+      expect(result.current.comments.comments[0].status).toBe("open");
+      expect(isUnchanged()).toBe(true);
+    });
 
     it("leaves the thread open when the text change is not applied", async () => {
       const { result } = await renderCommentedEditor(SOURCE);

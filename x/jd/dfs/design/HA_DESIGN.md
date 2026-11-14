@@ -654,4 +654,4 @@ The [Jepsen framework](https://github.com/jepsen-io/jepsen) separates clients, w
 2. **One shard end to end:** asynchronous export, atomic replay, readable follower with freshness barrier, retained-WAL replacement, planned switchover, and etcd failure promotion with fencing. Test every handoff crash boundary and mixed-version replication before claiming rolling-deployment support.
 3. **Multiple shards:** registry, independent volumes/caches, shared worker budgets, mixed roles, and correlated node failure. Run a full rolling deployment across pods with mixed leader/follower roles, then an all-pods restart. Implement partition-aware split/export and test routing changes afterward.
 
-All builds, correctness tests, and benchmarks run on GCP project `dust-dev`, as required by [DEPLOYMENT.md](../DEPLOYMENT.md). This document records source investigation and proposed experiments; none of these HA gates has been run yet.
+All builds, correctness tests, and benchmarks run on GCP project `uday-dev`, as required by [DEPLOYMENT.md](../DEPLOYMENT.md). This document records source investigation and proposed experiments; none of these HA gates has been run yet.

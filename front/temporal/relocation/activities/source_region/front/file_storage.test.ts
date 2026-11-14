@@ -15,13 +15,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const params = {
   dataSourceCoreIds: {
     id: 1,
-    dustAPIProjectId: "source-project",
-    dustAPIDataSourceId: "source-data-source",
+    udayAPIProjectId: "source-project",
+    udayAPIDataSourceId: "source-data-source",
   },
   destBucket: "destination-tables",
   destIds: {
-    dustAPIProjectId: "destination-project",
-    dustAPIDataSourceId: "destination-data-source",
+    udayAPIProjectId: "destination-project",
+    udayAPIDataSourceId: "destination-data-source",
   },
   destCell: "cell-00001",
   sourceCell: "cell-00000",
@@ -32,7 +32,7 @@ const sourcePath = "project-source-project/source-data-source/";
 
 describe("core table file transfers", () => {
   beforeEach(() => {
-    vi.spyOn(fileStorageConfig, "getDustTablesBucket").mockReturnValue(
+    vi.spyOn(fileStorageConfig, "getUdayTablesBucket").mockReturnValue(
       "source-tables"
     );
     vi.spyOn(config, "getGcsTransferProjectId").mockReturnValue(
@@ -60,19 +60,19 @@ describe("core table file transfers", () => {
   it.each([
     { environment: "production", useServiceAccount: false },
     { environment: "development", useServiceAccount: true },
-  ])(
-    "selects the expected storage credentials in $environment",
-    async ({ environment, useServiceAccount }) => {
-      vi.stubEnv("NODE_ENV", environment);
-      vi.stubEnv("IS_DEVELOPMENT", "false");
+  ])("selects the expected storage credentials in $environment", async ({
+    environment,
+    useServiceAccount,
+  }) => {
+    vi.stubEnv("NODE_ENV", environment);
+    vi.stubEnv("IS_DEVELOPMENT", "false");
 
-      await startTransferCoreTableFiles(params);
+    await startTransferCoreTableFiles(params);
 
-      expect(getBucketInstance).toHaveBeenLastCalledWith("source-tables", {
-        useServiceAccount,
-      });
-    }
-  );
+    expect(getBucketInstance).toHaveBeenLastCalledWith("source-tables", {
+      useServiceAccount,
+    });
+  });
 
   it("completes empty prefixes without creating or polling an STS job", async () => {
     const bucket = getBucketInstance("source-tables");

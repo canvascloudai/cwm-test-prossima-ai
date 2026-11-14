@@ -39,6 +39,9 @@ import {
 } from "@app/types/assistant/mentions";
 import type { WorkspaceType } from "@app/types/user";
 import { isAdmin } from "@app/types/user";
+import { plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
+import type { Editor } from "@tiptap/react";
 import {
   Avatar,
   Button,
@@ -61,10 +64,7 @@ import {
   Tooltip,
   Trash01,
   Zap,
-} from "@dust-tt/sparkle";
-import { plural } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
-import type { Editor } from "@tiptap/react";
+} from "@uday-tt/sparkle";
 import { useVirtuosoMethods } from "@virtuoso.dev/message-list";
 import { cva } from "class-variance-authority";
 import type React from "react";

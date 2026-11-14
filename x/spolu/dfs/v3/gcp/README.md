@@ -1,4 +1,4 @@
-# v3 on the existing dust-dev fixture
+# v3 on the existing uday-dev fixture
 
 Reuse the manually provisioned [v2 nodes](../../v2/gcp/README.md). No cloud resource creation,
 FDB reconfiguration, or Elasticsearch integration. FUSE and dfs-server run together on the
@@ -14,7 +14,7 @@ The workload VM exposes v3 at `/mnt/dfs-v3`, owned by SSH user `spolu`. It uses 
 10k-file tenant from the `D = 1000 ms` benchmark, with `owner` and `bench` session grants.
 
 ```sh
-gcloud compute ssh spolu@dfs-v2-spolu-workload --project=dust-dev \
+gcloud compute ssh spolu@dfs-v2-spolu-workload --project=uday-dev \
   --zone=us-central1-a --tunnel-through-iap
 cd /mnt/dfs-v3/play
 printf 'hello\n' > test.txt
@@ -51,7 +51,7 @@ Pinned binaries are under `/opt/dfs-v3-play/bin`. Server/tenant credentials rema
 
 ## Benchmark setup
 
-Use the existing allowlisted SSH helper, which specifies `--project=dust-dev` and IAP.
+Use the existing allowlisted SSH helper, which specifies `--project=uday-dev` and IAP.
 Before changing the workload host, source `/opt/dfs/v2/gcp/verify-host.sh` as root to verify its
 GCE metadata identity. Copy the v3 sources without local build output; preserve the v2 tree.
 

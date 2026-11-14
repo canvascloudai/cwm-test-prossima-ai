@@ -74,7 +74,7 @@ pub const GET_SESSION_MAX_TRIES: usize = 3;
 
 // Connectors encode dots inside database/schema/table names with this marker, since "." is the
 // separator of the opaque table ID.
-const DUST_DOT_MARKER: &str = "__DUST_DOT__";
+const UDAY_DOT_MARKER: &str = "__UDAY_DOT__";
 
 /// Always double-quotes (escaping `"`) so Snowflake resolves the identifier with its exact case.
 /// Connectors build opaque table IDs from `SHOW` output, which returns the stored case, so an
@@ -103,7 +103,7 @@ fn forbidden_operations(plan: Vec<SnowflakeQueryPlanEntry>) -> Vec<String> {
 /**
  * @cc [owner:davidebbo,label:security] describe-table-quoted-identifiers
  * `opaque_id` MUST be exactly `database.schema.table` (with dots inside a part encoded as
- * `__DUST_DOT__`), otherwise an error is returned and no SQL is produced. Each part MUST be
+ * `__UDAY_DOT__`), otherwise an error is returned and no SQL is produced. Each part MUST be
  * emitted as a single double-quoted Snowflake identifier with `"` escaped as `""`, preserving its
  * exact case. No other characters of `opaque_id` may reach the statement.
  */
@@ -114,7 +114,7 @@ fn describe_table_query(opaque_id: &str) -> Result<String> {
     }
     let quoted = parts
         .iter()
-        .map(|p| quote_snowflake_identifier(&p.replace(DUST_DOT_MARKER, ".")))
+        .map(|p| quote_snowflake_identifier(&p.replace(UDAY_DOT_MARKER, ".")))
         .collect::<Vec<_>>()
         .join(".");
 
@@ -620,7 +620,7 @@ mod tests {
     #[test]
     fn test_describe_table_query_quotes_special_identifiers() -> Result<()> {
         assert_eq!(
-            describe_table_query("my db.PUBLIC.my__DUST_DOT__table")?,
+            describe_table_query("my db.PUBLIC.my__UDAY_DOT__table")?,
             "DESCRIBE TABLE \"my db\".\"PUBLIC\".\"my.table\""
         );
         assert_eq!(

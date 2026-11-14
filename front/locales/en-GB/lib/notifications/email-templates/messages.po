@@ -14,11 +14,11 @@ msgstr ""
 "Plural-Forms: \n"
 
 #: front/lib/notifications/email-templates/_layout.tsx
-msgid "An email from Dust about {workspaceName}"
+msgid "An email from Uday about {workspaceName}"
 msgstr ""
 
 #: front/lib/notifications/email-templates/_layout.tsx
-msgid "Dust logo"
+msgid "Uday logo"
 msgstr ""
 
 #: front/lib/notifications/email-templates/_layout.tsx

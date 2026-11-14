@@ -72,19 +72,19 @@ export const buildConversationUnreadEmailSubject = (
       const projectName = uniqueProjectNames[0];
       const count = conversations.length;
       return i18n._(
-        msg`[Dust] ${plural(count, {
+        msg`[Uday] ${plural(count, {
           one: `New conversation in "${projectName}"`,
           other: `New conversations in "${projectName}"`,
         })}`
       );
     }
-    return i18n._(msg`[Dust] New conversations in your Pods`);
+    return i18n._(msg`[Uday] New conversations in your Pods`);
   }
   if (conversations.length === 1) {
-    return `[Dust] ${conversations[0]?.title ?? i18n._(msg`New unread message(s) in conversation`)}`;
+    return `[Uday] ${conversations[0]?.title ?? i18n._(msg`New unread message(s) in conversation`)}`;
   }
   const count = conversations.length;
-  return i18n._(msg`[Dust] New unread messages in ${count} conversations`);
+  return i18n._(msg`[Uday] New unread messages in ${count} conversations`);
 };
 
 export function buildConversationUnreadInAppCopy(

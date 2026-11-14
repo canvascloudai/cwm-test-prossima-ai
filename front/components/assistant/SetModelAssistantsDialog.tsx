@@ -20,6 +20,7 @@ import type {
   ReasoningEffort,
 } from "@app/types/assistant/models/types";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Dialog,
@@ -32,8 +33,7 @@ import {
   DropdownMenuContent,
   DropdownMenuTrigger,
   Spinner,
-} from "@dust-tt/sparkle";
-import { Plural, Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useState } from "react";
 
 interface SetModelAssistantsDialogProps {

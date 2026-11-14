@@ -14,8 +14,8 @@ import { Err, Ok } from "@app/types/shared/result";
 function getMetabaseUrl(connectorId: string | null) {
   const isEU = regionsConfig.getCurrentRegion() === "europe-west1";
   return isEU
-    ? `https://eu.metabase.dust.tt/question/46-whitelisted-bots-given-connector?connectorId=${connectorId}`
-    : `https://metabase.dust.tt/question/637-whitelisted-bots-given-connector?connectorId=${connectorId}`;
+    ? `https://eu.uday.prossimatech.com/question/46-whitelisted-bots-given-connector?connectorId=${connectorId}`
+    : `https://uday.prossimatech.com/question/637-whitelisted-bots-given-connector?connectorId=${connectorId}`;
 }
 
 export const slackIndexBotMessagesPlugin = createPlugin({
@@ -23,7 +23,7 @@ export const slackIndexBotMessagesPlugin = createPlugin({
     id: "slack-index-bot-messages",
     name: "Whitelist Slack bot message indexing",
     description:
-      "Whitelist a Slack bot or workflow so its messages are indexed and searchable in Dust",
+      "Whitelist a Slack bot or workflow so its messages are indexed and searchable in Uday",
     resourceTypes: ["data_sources"],
     args: {
       botName: {
@@ -89,7 +89,7 @@ export const slackWhitelistBotPlugin = createPlugin({
     id: "slack-whitelist-bot-summoning",
     name: "Whitelist Slack bot agent summoning",
     description:
-      "Whitelist a Slack bot or workflow so it can summon dust agents",
+      "Whitelist a Slack bot or workflow so it can summon uday agents",
     resourceTypes: ["data_sources"],
     args: {
       botName: {

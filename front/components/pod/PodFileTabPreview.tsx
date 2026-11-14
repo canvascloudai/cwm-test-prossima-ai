@@ -23,8 +23,8 @@ import {
 import { contentTypeFromFileName } from "@app/types/files";
 import { parseCanonicalScopedPath } from "@app/types/mount_path";
 import type { LightWorkspaceType } from "@app/types/user";
-import { Button, cn, Spinner } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { Button, cn, Spinner } from "@uday-tt/sparkle";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSWRConfig } from "swr";
 

@@ -88,7 +88,7 @@ mounted before `/w/:wId` so it does not inherit `workspaceAuth`, and the
 not shadow the literal-prefixed routes above it.
 
 @cc [owner:PopDaph,label:api] collab-path-reserved
-Routes MUST NOT be mounted under `/api/collab`: the ingress and dust-hive's proxy send that prefix
+Routes MUST NOT be mounted under `/api/collab`: the ingress and uday-hive's proxy send that prefix
 to the collab server (`collab_server.ts`), so such a route would never reach front-api.
 
 @cc [owner:tdraier,label:api] collab-server-internal-routes
@@ -264,5 +264,5 @@ Exceptions:
 A route that relays a browser request to a third-party service (such as the `/subtle1` PostHog
 proxy) MUST build the upstream request headers from an explicit allowlist rather than copying
 the incoming headers, and that allowlist MUST NOT include `cookie` or `authorization`. Routes
-served from the `dust.tt` origin receive the HttpOnly `workos_session` cookie on same-origin
+served from the `uday.prossimatech.com` origin receive the HttpOnly `workos_session` cookie on same-origin
 requests, and nothing downstream of the proxy is entitled to it.

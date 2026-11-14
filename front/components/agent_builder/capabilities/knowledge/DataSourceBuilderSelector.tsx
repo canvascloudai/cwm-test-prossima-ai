@@ -34,7 +34,9 @@ import {
 } from "@app/lib/swr/spaces";
 import type { ContentNodesViewType } from "@app/types/connectors/content_nodes";
 import { MIN_SEARCH_QUERY_SIZE } from "@app/types/core/utils";
-import type { BreadcrumbsItem } from "@dust-tt/sparkle";
+import type { MessageDescriptor } from "@lingui/core";
+import { Trans, useLingui } from "@lingui/react/macro";
+import type { BreadcrumbsItem } from "@uday-tt/sparkle";
 import {
   Breadcrumbs,
   Button,
@@ -42,9 +44,7 @@ import {
   cn,
   SearchInput,
   Separator,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useEffect, useMemo, useState } from "react";
 
 type DataSourceBuilderSelectorProps = {

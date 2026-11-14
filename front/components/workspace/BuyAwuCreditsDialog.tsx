@@ -30,6 +30,8 @@ import {
   assertNever,
   assertNeverAndIgnore,
 } from "@app/types/shared/utils/assert_never";
+import { plural } from "@lingui/core/macro";
+import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Checkbox,
@@ -50,9 +52,7 @@ import {
   TabsList,
   TabsTrigger,
   XCircle,
-} from "@dust-tt/sparkle";
-import { plural } from "@lingui/core/macro";
-import { Plural, Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 type PurchaseState = "idle" | "processing" | "success" | "error";
@@ -765,7 +765,7 @@ export function BuyAwuCreditsDialog({
                     <Trans>
                       I agree to the{" "}
                       <Hoverable
-                        href="https://dust.tt/terms"
+                        href="https://uday.prossimatech.com/terms"
                         variant="highlight"
                         target="_blank"
                       >
@@ -773,7 +773,7 @@ export function BuyAwuCreditsDialog({
                       </Hoverable>{" "}
                       and{" "}
                       <Hoverable
-                        href="https://dust.tt/privacy"
+                        href="https://uday.prossimatech.com/privacy"
                         variant="highlight"
                         target="_blank"
                       >

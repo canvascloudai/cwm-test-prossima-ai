@@ -2,6 +2,7 @@ import { compareStrings } from "@app/lib/i18n/format";
 import { classNames } from "@app/lib/utils";
 import type { SpecificationType } from "@app/types/app";
 import type { BlockType } from "@app/types/run";
+import { useLingui } from "@lingui/react/macro";
 import {
   Button,
   cn,
@@ -10,8 +11,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
   Plus,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 
 export default function NewBlock({
   spec,
@@ -110,8 +110,8 @@ export default function NewBlock({
     blocks.splice(0, 0, {
       type: "input",
       typeNames: ["input"],
-      name: t({ message: "Input", context: "Dust app block name" }),
-      description: t`Select a dataset of inputs used for the design your Dust app. Each element in the dataset kicks off a separate parallel execution of the Dust app.`,
+      name: t({ message: "Input", context: "Uday app block name" }),
+      description: t`Select a dataset of inputs used for the design your Uday app. Each element in the dataset kicks off a separate parallel execution of the Uday app.`,
     });
   }
 

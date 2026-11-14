@@ -70,7 +70,7 @@ msgid "Verify"
 msgstr ""
 
 #: front/components/pages/share/SharedFramePage.tsx
-msgid "{humanFriendlyTitle} - Powered by Dust"
+msgid "{humanFriendlyTitle} - Powered by Uday"
 msgstr ""
 
 #: front/components/pages/share/SharedFramePage.tsx

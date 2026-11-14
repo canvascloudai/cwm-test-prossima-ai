@@ -10,6 +10,9 @@ import {
   isNotificationCondition,
 } from "@app/types/notification_preferences";
 import type { WorkspaceType } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import {
   Bell01,
   DropdownMenuPortal,
@@ -18,10 +21,7 @@ import {
   DropdownMenuSub,
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useEffect, useState } from "react";
 
 const NOTIFICATION_CONDITION_LABELS: Record<

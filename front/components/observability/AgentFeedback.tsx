@@ -4,6 +4,7 @@ import { TabContentChildSectionLayout } from "@app/components/agent_builder/obse
 import { isNavigationLocked } from "@app/lib/navigation-lock";
 import { useAgentAnalytics } from "@app/lib/swr/assistants";
 import type { LightWorkspaceType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import {
   LoadingBlock,
   SafeSuspense,
@@ -11,16 +12,15 @@ import {
   ThumbsDown,
   ThumbsUp,
   ValueCard,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 
 const FeedbackDistributionChart = safeLazy(
   () =>
-    import("@app/components/agent_builder/observability/charts/FeedbackDistributionChart").then(
-      (mod) => ({
-        default: mod.FeedbackDistributionChart,
-      })
-    ),
+    import(
+      "@app/components/agent_builder/observability/charts/FeedbackDistributionChart"
+    ).then((mod) => ({
+      default: mod.FeedbackDistributionChart,
+    })),
   { canReload: () => !isNavigationLocked() }
 );
 

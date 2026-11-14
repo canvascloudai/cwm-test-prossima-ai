@@ -6,6 +6,7 @@ import type { ConsumptionExportListItem } from "@app/lib/api/analytics/consumpti
 import type { ConsumptionExportBody } from "@app/lib/api/analytics/consumption/schema";
 import { getBaseUrl } from "@app/lib/api/config";
 import { formatDateTime, formatFileSize } from "@app/lib/i18n/format";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Download01,
@@ -14,8 +15,7 @@ import {
   PopoverRoot,
   PopoverTrigger,
   Spinner,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useEffect, useState } from "react";
 
 interface ConsumptionExportPanelProps {

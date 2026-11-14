@@ -19,7 +19,7 @@ describe("oauth finalize binding helpers", () => {
   it("derives stable per-connection cookie names without echoing the id", () => {
     const connectionId = "con_abc123-secretportion";
     const name = oauthFinalizeNonceCookieName(connectionId);
-    expect(name.startsWith("dust_oauth_finalize_")).toBe(true);
+    expect(name.startsWith("uday_oauth_finalize_")).toBe(true);
     expect(name).not.toContain(connectionId);
     expect(oauthFinalizeNonceCookieName(connectionId)).toBe(name);
     expect(oauthFinalizeNonceCookieName("con_other-secret")).not.toBe(name);

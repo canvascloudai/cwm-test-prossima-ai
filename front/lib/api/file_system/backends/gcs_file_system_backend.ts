@@ -18,11 +18,11 @@ import {
 } from "@app/types/api/frame_storage";
 import type { FileSystemMount, SandboxOnlyMount } from "@app/types/file_system";
 import {
-  DustFileSystemError,
   SCOPED_PREFIX_CONVERSATION,
   SCOPED_PREFIX_CONVERSATION_METADATA,
   SCOPED_PREFIX_POD,
   SCOPED_PREFIX_USER,
+  UdayFileSystemError,
 } from "@app/types/file_system";
 import { stripMimeParameters } from "@app/types/files";
 import { TOOL_OUTPUTS_FOLDER_NAME } from "@app/types/mount_path";
@@ -185,7 +185,7 @@ export class GCSFileSystemBackend implements FileSystemBackend {
       maxFiles,
       includeProcessed = false,
     }: { maxFiles?: number; includeProcessed?: boolean } = {}
-  ): Promise<Result<FileSystemEntry[], DustFileSystemError>> {
+  ): Promise<Result<FileSystemEntry[], UdayFileSystemError>> {
     const normalised = scopedPath.endsWith("/") ? scopedPath : `${scopedPath}/`;
     const gcsPrefix = this.toGCSPath(normalised);
 
@@ -229,7 +229,7 @@ export class GCSFileSystemBackend implements FileSystemBackend {
       }
     } catch (err) {
       return new Err(
-        new DustFileSystemError("internal", normalizeError(err).message)
+        new UdayFileSystemError("internal", normalizeError(err).message)
       );
     }
 
@@ -309,7 +309,7 @@ export class GCSFileSystemBackend implements FileSystemBackend {
           : 0,
         fileId: null,
         // Thumbnail URLs are application-layer concerns (they point to our API).
-        // DustFileSystem.list() populates this after receiving entries from the backend.
+        // UdayFileSystem.list() populates this after receiving entries from the backend.
         thumbnailUrl: null,
       };
     });
@@ -319,11 +319,11 @@ export class GCSFileSystemBackend implements FileSystemBackend {
 
   async read(
     scopedPath: string
-  ): Promise<Result<Readable | null, DustFileSystemError>> {
+  ): Promise<Result<Readable | null, UdayFileSystemError>> {
     const gcsPath = this.toGCSPath(scopedPath);
     if (!gcsPath) {
       return new Err(
-        new DustFileSystemError(
+        new UdayFileSystemError(
           "invalid_path",
           `GCSFileSystemBackend.read: unrecognised scoped path: ${scopedPath}`
         )
@@ -340,7 +340,7 @@ export class GCSFileSystemBackend implements FileSystemBackend {
       return new Ok(bucket.file(gcsPath).createReadStream());
     } catch (err) {
       return new Err(
-        new DustFileSystemError("internal", normalizeError(err).message)
+        new UdayFileSystemError("internal", normalizeError(err).message)
       );
     }
   }
@@ -350,13 +350,13 @@ export class GCSFileSystemBackend implements FileSystemBackend {
   ): Promise<
     Result<
       { contentType: string; sizeBytes: number } | null,
-      DustFileSystemError
+      UdayFileSystemError
     >
   > {
     const gcsPath = this.toGCSPath(scopedPath);
     if (!gcsPath) {
       return new Err(
-        new DustFileSystemError(
+        new UdayFileSystemError(
           "invalid_path",
           `GCSFileSystemBackend.stat: unrecognised scoped path: ${scopedPath}`
         )
@@ -381,18 +381,18 @@ export class GCSFileSystemBackend implements FileSystemBackend {
       });
     } catch (err) {
       return new Err(
-        new DustFileSystemError("internal", normalizeError(err).message)
+        new UdayFileSystemError("internal", normalizeError(err).message)
       );
     }
   }
 
   async exists(
     scopedPath: string
-  ): Promise<Result<boolean, DustFileSystemError>> {
+  ): Promise<Result<boolean, UdayFileSystemError>> {
     const gcsPath = this.toGCSPath(scopedPath);
     if (!gcsPath) {
       return new Err(
-        new DustFileSystemError(
+        new UdayFileSystemError(
           "invalid_path",
           `GCSFileSystemBackend.exists: unrecognised scoped path: ${scopedPath}`
         )
@@ -404,7 +404,7 @@ export class GCSFileSystemBackend implements FileSystemBackend {
       return new Ok(exists);
     } catch (err) {
       return new Err(
-        new DustFileSystemError("internal", normalizeError(err).message)
+        new UdayFileSystemError("internal", normalizeError(err).message)
       );
     }
   }
@@ -413,11 +413,11 @@ export class GCSFileSystemBackend implements FileSystemBackend {
     scopedPath: string,
     content: Buffer | string | Readable,
     contentType: string
-  ): Promise<Result<void, DustFileSystemError>> {
+  ): Promise<Result<void, UdayFileSystemError>> {
     const gcsPath = this.toGCSPath(scopedPath);
     if (!gcsPath) {
       return new Err(
-        new DustFileSystemError(
+        new UdayFileSystemError(
           "invalid_path",
           `GCSFileSystemBackend.write: unrecognised scoped path: ${scopedPath}`
         )
@@ -440,18 +440,18 @@ export class GCSFileSystemBackend implements FileSystemBackend {
       return new Ok(undefined);
     } catch (err) {
       return new Err(
-        new DustFileSystemError("internal", normalizeError(err).message)
+        new UdayFileSystemError("internal", normalizeError(err).message)
       );
     }
   }
 
   async mkdir(
     scopedPath: string
-  ): Promise<Result<{ entry: FileSystemDirectoryEntry }, DustFileSystemError>> {
+  ): Promise<Result<{ entry: FileSystemDirectoryEntry }, UdayFileSystemError>> {
     const gcsPath = this.toGCSPath(scopedPath);
     if (!gcsPath) {
       return new Err(
-        new DustFileSystemError(
+        new UdayFileSystemError(
           "invalid_path",
           `GCSFileSystemBackend.mkdir: unrecognised scoped path: ${scopedPath}`
         )
@@ -464,7 +464,7 @@ export class GCSFileSystemBackend implements FileSystemBackend {
       const [exists] = await bucket.file(dirGcsPath).exists();
       if (exists) {
         return new Err(
-          new DustFileSystemError(
+          new UdayFileSystemError(
             "already_exists",
             "A directory already exists at this path."
           )
@@ -487,7 +487,7 @@ export class GCSFileSystemBackend implements FileSystemBackend {
       });
     } catch (err) {
       return new Err(
-        new DustFileSystemError("internal", normalizeError(err).message)
+        new UdayFileSystemError("internal", normalizeError(err).message)
       );
     }
   }
@@ -495,11 +495,11 @@ export class GCSFileSystemBackend implements FileSystemBackend {
   async delete(
     scopedPath: string,
     { ignoreNotFound = false }: { ignoreNotFound?: boolean } = {}
-  ): Promise<Result<void, DustFileSystemError>> {
+  ): Promise<Result<void, UdayFileSystemError>> {
     const gcsPath = this.toGCSPath(scopedPath);
     if (!gcsPath) {
       return new Err(
-        new DustFileSystemError(
+        new UdayFileSystemError(
           "invalid_path",
           `GCSFileSystemBackend.delete: unrecognised scoped path: ${scopedPath}`
         )
@@ -529,14 +529,14 @@ export class GCSFileSystemBackend implements FileSystemBackend {
 
       if (!ignoreNotFound) {
         return new Err(
-          new DustFileSystemError("not_found", `Path not found: ${scopedPath}`)
+          new UdayFileSystemError("not_found", `Path not found: ${scopedPath}`)
         );
       }
 
       return new Ok(undefined);
     } catch (err) {
       return new Err(
-        new DustFileSystemError("internal", normalizeError(err).message)
+        new UdayFileSystemError("internal", normalizeError(err).message)
       );
     }
   }
@@ -551,13 +551,13 @@ export class GCSFileSystemBackend implements FileSystemBackend {
   }: {
     destPrefix: string;
     srcPrefix: string;
-  }): Promise<Result<void, DustFileSystemError>> {
+  }): Promise<Result<void, UdayFileSystemError>> {
     const bucket = getPrivateUploadBucket();
     const { files } = await bucket.getAllFilesByPrefix({ prefix: srcPrefix });
 
     if (files.length === 0) {
       return new Err(
-        new DustFileSystemError(
+        new UdayFileSystemError(
           "not_found",
           `Directory not found or empty: ${srcPrefix}`
         )
@@ -578,12 +578,12 @@ export class GCSFileSystemBackend implements FileSystemBackend {
   }: {
     src: string;
     dest: string;
-  }): Promise<Result<void, DustFileSystemError>> {
+  }): Promise<Result<void, UdayFileSystemError>> {
     const srcGCS = this.toGCSPath(src);
     const destGCS = this.toGCSPath(dest);
     if (!srcGCS) {
       return new Err(
-        new DustFileSystemError(
+        new UdayFileSystemError(
           "invalid_path",
           `GCSFileSystemBackend.copy: unrecognised source path: ${src}`
         )
@@ -592,7 +592,7 @@ export class GCSFileSystemBackend implements FileSystemBackend {
 
     if (!destGCS) {
       return new Err(
-        new DustFileSystemError(
+        new UdayFileSystemError(
           "invalid_path",
           `GCSFileSystemBackend.copy: unrecognised destination path: ${dest}`
         )
@@ -616,7 +616,7 @@ export class GCSFileSystemBackend implements FileSystemBackend {
       });
     } catch (err) {
       return new Err(
-        new DustFileSystemError("internal", normalizeError(err).message)
+        new UdayFileSystemError("internal", normalizeError(err).message)
       );
     }
   }
@@ -627,14 +627,14 @@ export class GCSFileSystemBackend implements FileSystemBackend {
   }: {
     src: string;
     dest: string;
-  }): Promise<Result<{ sourceDeletionFailed: boolean }, DustFileSystemError>> {
+  }): Promise<Result<{ sourceDeletionFailed: boolean }, UdayFileSystemError>> {
     const destExists = await this.exists(dest);
     if (destExists.isErr()) {
       return destExists;
     }
     if (destExists.value) {
       return new Err(
-        new DustFileSystemError(
+        new UdayFileSystemError(
           "already_exists",
           "File name already exists in the destination directory."
         )
@@ -661,11 +661,11 @@ export class GCSFileSystemBackend implements FileSystemBackend {
   async getDownloadUrl(
     scopedPath: string,
     opts?: { expiresInMs?: number; fileName?: string }
-  ): Promise<Result<string, DustFileSystemError>> {
+  ): Promise<Result<string, UdayFileSystemError>> {
     const gcsPath = this.toGCSPath(scopedPath);
     if (!gcsPath) {
       return new Err(
-        new DustFileSystemError(
+        new UdayFileSystemError(
           "invalid_path",
           `GCSFileSystemBackend.getDownloadUrl: unrecognised scoped path: ${scopedPath}`
         )
@@ -676,7 +676,7 @@ export class GCSFileSystemBackend implements FileSystemBackend {
       const [exists] = await getPrivateUploadBucket().file(gcsPath).exists();
       if (!exists) {
         return new Err(
-          new DustFileSystemError("not_found", `Path not found: ${scopedPath}`)
+          new UdayFileSystemError("not_found", `Path not found: ${scopedPath}`)
         );
       }
 
@@ -687,7 +687,7 @@ export class GCSFileSystemBackend implements FileSystemBackend {
       return new Ok(url);
     } catch (err) {
       return new Err(
-        new DustFileSystemError("internal", normalizeError(err).message)
+        new UdayFileSystemError("internal", normalizeError(err).message)
       );
     }
   }
@@ -703,20 +703,24 @@ export class GCSFileSystemBackend implements FileSystemBackend {
           (mount): mount is FileSystemMount & { sandboxMountPoint: string } =>
             mount.sandboxMountPoint !== null
         )
-        .map((mount): GCSMountTarget => ({
-          gcsPrefix: this.mountRootGCSPrefix(mount),
+        .map(
+          (mount): GCSMountTarget => ({
+            gcsPrefix: this.mountRootGCSPrefix(mount),
+            sandboxMountPoint: mount.sandboxMountPoint,
+            legacySandboxMountPoint: mount.legacySandboxMountPoint,
+            readOnly: false,
+            mountProfile: "workload",
+          })
+        ),
+      ...sandboxOnlyMounts.map(
+        (mount): GCSMountTarget => ({
+          gcsPrefix: this.sandboxOnlyMountGCSPrefix(mount),
           sandboxMountPoint: mount.sandboxMountPoint,
-          legacySandboxMountPoint: mount.legacySandboxMountPoint,
-          readOnly: false,
-          mountProfile: "workload",
-        })),
-      ...sandboxOnlyMounts.map((mount): GCSMountTarget => ({
-        gcsPrefix: this.sandboxOnlyMountGCSPrefix(mount),
-        sandboxMountPoint: mount.sandboxMountPoint,
-        legacySandboxMountPoint: null,
-        readOnly: mount.readOnly,
-        mountProfile: this.sandboxOnlyMountProfile(mount),
-      })),
+          legacySandboxMountPoint: null,
+          readOnly: mount.readOnly,
+          mountProfile: this.sandboxOnlyMountProfile(mount),
+        })
+      ),
     ];
 
     return new GCSSandboxMountAdapter(bucket, targets);
@@ -753,7 +757,7 @@ export class GCSFileSystemBackend implements FileSystemBackend {
         return "sandbox_state_replica";
 
       // Read and written directly by the workload, so it takes the same `allow_other` access
-      // model as the agent-facing file mounts rather than the dust-state-only model the
+      // model as the agent-facing file mounts rather than the uday-state-only model the
       // Litestream replica needs.
       case "frame_persistent_files":
         return "workload";

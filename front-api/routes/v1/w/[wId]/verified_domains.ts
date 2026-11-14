@@ -1,8 +1,8 @@
 import { WorkspaceResource } from "@app/lib/resources/workspace_resource";
-import type { GetWorkspaceVerifiedDomainsResponseType } from "@dust-tt/client";
 import { publicApiApp } from "@front-api/middlewares/ctx";
 import { ensureIsSystemKey } from "@front-api/middlewares/ensure_role";
 import { apiError } from "@front-api/middlewares/utils";
+import type { GetWorkspaceVerifiedDomainsResponseType } from "@uday-tt/client";
 
 // Mounted at /api/v1/w/:wId/verified_domains.
 const app = publicApiApp();

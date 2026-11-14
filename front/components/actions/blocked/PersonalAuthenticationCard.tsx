@@ -13,8 +13,8 @@ import {
 import type { OAuthProvider } from "@app/types/oauth/lib";
 import { getOverridablePersonalAuthInputs } from "@app/types/oauth/lib";
 import type { LightWorkspaceType, UserType } from "@app/types/user";
-import { Avatar, Button, Card, Check, Key01, XClose } from "@dust-tt/sparkle";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { Avatar, Button, Card, Check, Key01, XClose } from "@uday-tt/sparkle";
 import { useMemo, useRef, useState } from "react";
 
 export type PersonalAuthResolutionOutcome = "completed" | "denied";
@@ -143,8 +143,8 @@ export function PersonalAuthenticationCard({
 
       <div className="text-base text-muted-foreground">
         {serverDisplayName
-          ? t`Dust needs access to ${serverDisplayName} to complete this action.`
-          : t`Dust needs access to this service to complete this action.`}
+          ? t`Uday needs access to ${serverDisplayName} to complete this action.`
+          : t`Uday needs access to this service to complete this action.`}
       </div>
       <div className="text-base text-muted-foreground">
         {serverDisplayName

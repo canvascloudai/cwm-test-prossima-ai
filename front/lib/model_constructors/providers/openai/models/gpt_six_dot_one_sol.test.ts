@@ -1,11 +1,11 @@
-import { DustOpenAIGptSixDotOneSolEuropeOpenAIResponsesStream } from "@app/lib/llms/stream/endpoints/openai_gpt_six_dot_one_sol_eu_openai_responses";
-import { DustOpenAIGptSixDotOneSolGlobalOpenAIResponsesStream } from "@app/lib/llms/stream/endpoints/openai_gpt_six_dot_one_sol_global_openai_responses";
+import { UdayOpenAIGptSixDotOneSolEuropeOpenAIResponsesStream } from "@app/lib/llms/stream/endpoints/openai_gpt_six_dot_one_sol_eu_openai_responses";
+import { UdayOpenAIGptSixDotOneSolGlobalOpenAIResponsesStream } from "@app/lib/llms/stream/endpoints/openai_gpt_six_dot_one_sol_global_openai_responses";
 import type { InputConfig } from "@app/lib/model_constructors/types/input/configuration";
 import { GPT_6_SOL_MODEL_CONFIG } from "@app/types/assistant/models/openai";
 import { describe, expect, it } from "vitest";
 
-function parseThroughDustConfigParsers(
-  endpoint: typeof DustOpenAIGptSixDotOneSolGlobalOpenAIResponsesStream,
+function parseThroughUdayConfigParsers(
+  endpoint: typeof UdayOpenAIGptSixDotOneSolGlobalOpenAIResponsesStream,
   config: InputConfig
 ) {
   return endpoint.configSchema.safeParse(
@@ -17,10 +17,10 @@ function parseThroughDustConfigParsers(
 }
 
 describe("GPT 6.1 Sol", () => {
-  it("exposes GPT-6 Sol's context and input budget on both Dust endpoints", () => {
+  it("exposes GPT-6 Sol's context and input budget on both Uday endpoints", () => {
     for (const endpoint of [
-      DustOpenAIGptSixDotOneSolGlobalOpenAIResponsesStream,
-      DustOpenAIGptSixDotOneSolEuropeOpenAIResponsesStream,
+      UdayOpenAIGptSixDotOneSolGlobalOpenAIResponsesStream,
+      UdayOpenAIGptSixDotOneSolEuropeOpenAIResponsesStream,
     ]) {
       expect(endpoint.contextSize).toBe(GPT_6_SOL_MODEL_CONFIG.contextSize);
       expect(endpoint.maxOutputTokens).toBe(
@@ -30,9 +30,9 @@ describe("GPT 6.1 Sol", () => {
   });
 
   it("pins temperature to 1 and serializes the supported reasoning effort", () => {
-    const endpoint = DustOpenAIGptSixDotOneSolGlobalOpenAIResponsesStream;
+    const endpoint = UdayOpenAIGptSixDotOneSolGlobalOpenAIResponsesStream;
     const instance = new endpoint({ OPENAI_API_KEY: "test" });
-    const parsed = parseThroughDustConfigParsers(endpoint, {
+    const parsed = parseThroughUdayConfigParsers(endpoint, {
       temperature: 0.7,
       reasoning: { effort: "maximal" },
       conciseReasoningSummary: true,
@@ -49,8 +49,8 @@ describe("GPT 6.1 Sol", () => {
   });
 
   it("rejects the none effort", () => {
-    const parsed = parseThroughDustConfigParsers(
-      DustOpenAIGptSixDotOneSolGlobalOpenAIResponsesStream,
+    const parsed = parseThroughUdayConfigParsers(
+      UdayOpenAIGptSixDotOneSolGlobalOpenAIResponsesStream,
       { reasoning: { effort: "none" } }
     );
 

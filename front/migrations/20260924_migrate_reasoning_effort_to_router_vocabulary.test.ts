@@ -53,12 +53,9 @@ describe("getMigratedReasoningEffort", () => {
     ["mistral-small-latest", "low", "none"],
     ["gpt-5.4", "maximal", "xhigh"],
     ["gemini-3.1-pro-preview", "minimal", "low"],
-  ] as const)(
-    "moves %s at an unsupported %s to %s",
-    (modelId, storedEffort, expected) => {
-      expect(getMigratedReasoningEffort(modelId, storedEffort)).toBe(expected);
-    }
-  );
+  ] as const)("moves %s at an unsupported %s to %s", (modelId, storedEffort, expected) => {
+    expect(getMigratedReasoningEffort(modelId, storedEffort)).toBe(expected);
+  });
 
   it("leaves the efforts of auto meta-models alone", () => {
     expect(getMigratedReasoningEffort("auto", "medium")).toBeUndefined();

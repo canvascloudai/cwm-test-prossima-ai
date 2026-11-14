@@ -1,18 +1,9 @@
-import { useIsSelfImprovementAvailable } from "@app/lib/client/self_improvement";
-import { formatNumber } from "@app/lib/i18n/format";
-import {
-  useProgrammaticUsageLimit,
-  useUpdateProgrammaticUsageLimit,
-} from "@app/lib/swr/usage_settings";
-import type { LightWorkspaceType } from "@app/types/user";
-import { InputWithSave, SettingsList } from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
-import { useState } from "react";
-
 import {
   normalizeCapInput,
   useCapUnitLabel,
 } from "@app/components/workspace/settings/selfImprovingSkillsCapUtils";
+import { useIsSelfImprovementAvailable } from "@app/lib/client/self_improvement";
+import { formatNumber } from "@app/lib/i18n/format";
 import {
   DEFAULT_REINFORCEMENT_CAP_AWU_CREDITS,
   DEFAULT_REINFORCEMENT_CAP_MICRO_USD,
@@ -20,9 +11,17 @@ import {
   DEFAULT_SELF_IMPROVEMENT_CAP_PER_SKILL_MICRO_USD,
 } from "@app/lib/reinforcement/constants";
 import {
+  useProgrammaticUsageLimit,
+  useUpdateProgrammaticUsageLimit,
+} from "@app/lib/swr/usage_settings";
+import {
   useSelfImprovementCapPerSkillSetting,
   useSelfImprovingCapSetting,
 } from "@app/lib/swr/useSelfImprovingSkillsSettings";
+import type { LightWorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
+import { InputWithSave, SettingsList } from "@uday-tt/sparkle";
+import { useState } from "react";
 
 interface SelfImprovingSkillsCapsSectionProps {
   owner: LightWorkspaceType;

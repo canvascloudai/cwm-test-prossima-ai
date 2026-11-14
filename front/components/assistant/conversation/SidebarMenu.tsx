@@ -1,3 +1,4 @@
+import { CreateAgentDropdownContent } from "@app/components/assistant/CreateAgentDropdown";
 import { useIsAgentLoopStreaming } from "@app/components/assistant/conversation/AgentLoopStreamContext";
 import {
   ConversationMenu,
@@ -16,7 +17,6 @@ import {
   getGroupConversationsByUnreadAndActionRequired,
   groupUnreadConversations,
 } from "@app/components/assistant/conversation/utils";
-import { CreateAgentDropdownContent } from "@app/components/assistant/CreateAgentDropdown";
 import { InfiniteScroll } from "@app/components/InfiniteScroll";
 import { ImportSkillsDialog } from "@app/components/skills/import/ImportSkillsDialog";
 import { SidebarContext } from "@app/components/sparkle/SidebarContext";
@@ -61,6 +61,9 @@ import { getConversationDisplayTitle } from "@app/types/assistant/conversation";
 import { assertNever } from "@app/types/shared/utils/assert_never";
 import type { PodListItemType, PodType, SpaceType } from "@app/types/space";
 import type { WorkspaceType } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg, plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   ArrowRight,
   Button,
@@ -94,10 +97,7 @@ import {
   XClose,
   Zap,
   ZapOff,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg, plural } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   memo,
@@ -1170,7 +1170,7 @@ const ConversationListItem = memo(
         e.dataTransfer.setData("text/plain", conversation.sId);
         // Add a custom data type to identify conversation drags
         e.dataTransfer.setData(
-          "application/x-dust-conversation",
+          "application/x-uday-conversation",
           conversation.sId
         );
         // Store the full conversation object as JSON for the drop handler

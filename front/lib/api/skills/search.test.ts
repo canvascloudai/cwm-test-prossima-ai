@@ -31,8 +31,8 @@ import {
 } from "@app/lib/skill_search/query";
 import { FeatureFlagFactory } from "@app/tests/utils/FeatureFlagFactory";
 import { createResourceTest } from "@app/tests/utils/generic_resource_tests";
-import { matchesSkillSearchFilters } from "@app/tests/utils/skill_search";
 import { SkillFactory } from "@app/tests/utils/SkillFactory";
+import { matchesSkillSearchFilters } from "@app/tests/utils/skill_search";
 import type { SkillSearchFilters } from "@app/types/api/skills";
 import type { estypes } from "@elastic/elasticsearch";
 import assert from "assert";
@@ -60,187 +60,188 @@ describe("searchSkills pagination", () => {
     { searchTerm: "", selectionMode: "favorites_only", hasFavorites: true },
     { searchTerm: "", selectionMode: "favorites_only", hasFavorites: false },
     { searchTerm: "Zulu", selectionMode: "favorites_only", hasFavorites: true },
-  ] as const)(
-    "applies favorites selection and reports the selected mode: %j",
-    async ({ searchTerm, selectionMode, hasFavorites }) => {
-      const { authenticator: auth } = await createResourceTest({
-        role: "user",
-      });
-      const zulu = await SkillFactory.create(auth, { name: "Zulu" });
-      const beta = await SkillFactory.create(auth, { name: "Beta" });
-      const alpha = await SkillFactory.create(auth, { name: "Alpha" });
-      if (hasFavorites) {
-        const zuluResult = await zulu.setFavorite(auth, true);
-        const betaResult = await beta.setFavorite(auth, true);
-        expect(zuluResult.isOk() && betaResult.isOk()).toBe(true);
-      }
-      const documents = await SkillFactory.createSearchDocuments(auth, [
-        zulu,
-        beta,
-        alpha,
-      ]);
-      mockSearch.mockImplementation(async (request: estypes.SearchRequest) => {
-        const matching = documents
-          .filter((document) =>
-            matchesSkillSearchFilters(document, request.query!)
-          )
-          .toSorted((a, b) => a.name.localeCompare(b.name));
-        const offset = request.from ?? 0;
-        return {
-          hits: {
-            hits: matching
-              .slice(offset, offset + (request.size ?? matching.length))
-              .map((_source) => ({ _source })),
-            total: { value: matching.length, relation: "eq" },
-          },
-        };
-      });
+  ] as const)("applies favorites selection and reports the selected mode: %j", async ({
+    searchTerm,
+    selectionMode,
+    hasFavorites,
+  }) => {
+    const { authenticator: auth } = await createResourceTest({
+      role: "user",
+    });
+    const zulu = await SkillFactory.create(auth, { name: "Zulu" });
+    const beta = await SkillFactory.create(auth, { name: "Beta" });
+    const alpha = await SkillFactory.create(auth, { name: "Alpha" });
+    if (hasFavorites) {
+      const zuluResult = await zulu.setFavorite(auth, true);
+      const betaResult = await beta.setFavorite(auth, true);
+      expect(zuluResult.isOk() && betaResult.isOk()).toBe(true);
+    }
+    const documents = await SkillFactory.createSearchDocuments(auth, [
+      zulu,
+      beta,
+      alpha,
+    ]);
+    mockSearch.mockImplementation(async (request: estypes.SearchRequest) => {
+      const matching = documents
+        .filter((document) =>
+          matchesSkillSearchFilters(document, request.query!)
+        )
+        .toSorted((a, b) => a.name.localeCompare(b.name));
+      const offset = request.from ?? 0;
+      return {
+        hits: {
+          hits: matching
+            .slice(offset, offset + (request.size ?? matching.length))
+            .map((_source) => ({ _source })),
+          total: { value: matching.length, relation: "eq" },
+        },
+      };
+    });
 
-      const result = await searchSkills(auth, {
+    const result = await searchSkills(auth, {
+      searchTerm,
+      selectionMode,
+      limit: 1,
+    });
+    assert(result.isOk());
+    const restrictToFavorites =
+      selectionMode === "favorites_only" ||
+      (selectionMode === "favorites_or_all" &&
+        !searchTerm.trim() &&
+        hasFavorites);
+    const expectedSkills = restrictToFavorites
+      ? hasFavorites
+        ? [beta.sId]
+        : []
+      : [alpha.sId];
+    expect(result.value.skills.map((skill) => skill.sId)).toEqual(
+      expectedSkills
+    );
+    expect(result.value.total).toBe(
+      restrictToFavorites ? (hasFavorites ? 2 : 0) : 3
+    );
+    expect(result.value.hasMore).toBe(expectedSkills.length > 0);
+    expect(result.value.isFavoritesOnly).toBe(restrictToFavorites);
+    expect(result.value.skills.every((skill) => !("isFavorite" in skill))).toBe(
+      true
+    );
+    expect(mockSearch.mock.lastCall![0].sort[0]).toEqual(
+      selectionMode === "favorites_or_all" && restrictToFavorites
+        ? { "name.keyword": { order: "asc", missing: "_last" } }
+        : { _score: { order: "desc" } }
+    );
+    if (restrictToFavorites) {
+      const codeDefinedSkillIds =
+        await SkillResource.listAvailableCodeDefinedIds(auth);
+      expect(mockSearch.mock.lastCall![0].query.bool.must).toEqual([
+        buildSkillSearchQuery(auth, { searchTerm, codeDefinedSkillIds }),
+      ]);
+      const next = await searchSkills(auth, {
         searchTerm,
         selectionMode,
         limit: 1,
+        offset: 1,
       });
-      assert(result.isOk());
-      const restrictToFavorites =
-        selectionMode === "favorites_only" ||
-        (selectionMode === "favorites_or_all" &&
-          !searchTerm.trim() &&
-          hasFavorites);
-      const expectedSkills = restrictToFavorites
-        ? hasFavorites
-          ? [beta.sId]
-          : []
-        : [alpha.sId];
-      expect(result.value.skills.map((skill) => skill.sId)).toEqual(
-        expectedSkills
+      assert(next.isOk());
+      expect(next.value.skills.map((skill) => skill.sId)).toEqual(
+        hasFavorites ? [zulu.sId] : []
       );
-      expect(result.value.total).toBe(
-        restrictToFavorites ? (hasFavorites ? 2 : 0) : 3
-      );
-      expect(result.value.hasMore).toBe(expectedSkills.length > 0);
-      expect(result.value.isFavoritesOnly).toBe(restrictToFavorites);
-      expect(
-        result.value.skills.every((skill) => !("isFavorite" in skill))
-      ).toBe(true);
-      expect(mockSearch.mock.lastCall![0].sort[0]).toEqual(
-        selectionMode === "favorites_or_all" && restrictToFavorites
-          ? { "name.keyword": { order: "asc", missing: "_last" } }
-          : { _score: { order: "desc" } }
-      );
-      if (restrictToFavorites) {
-        const codeDefinedSkillIds =
-          await SkillResource.listAvailableCodeDefinedIds(auth);
-        expect(mockSearch.mock.lastCall![0].query.bool.must).toEqual([
-          buildSkillSearchQuery(auth, { searchTerm, codeDefinedSkillIds }),
-        ]);
-        const next = await searchSkills(auth, {
-          searchTerm,
-          selectionMode,
-          limit: 1,
-          offset: 1,
-        });
-        assert(next.isOk());
-        expect(next.value.skills.map((skill) => skill.sId)).toEqual(
-          hasFavorites ? [zulu.sId] : []
-        );
-        expect(next.value.hasMore).toBe(false);
-        expect(next.value.isFavoritesOnly).toBe(true);
+      expect(next.value.hasMore).toBe(false);
+      expect(next.value.isFavoritesOnly).toBe(true);
 
-        const exhausted = await searchSkills(auth, {
-          searchTerm,
-          selectionMode,
-          limit: 1,
-          offset: 2,
-        });
-        assert(exhausted.isOk());
-        expect(exhausted.value.skills).toEqual([]);
-        expect(exhausted.value.isFavoritesOnly).toBe(true);
-        expect(mockSearch).toHaveBeenCalledTimes(3);
-      } else {
-        const codeDefinedSkillIds =
-          await SkillResource.listAvailableCodeDefinedIds(auth);
-        expect(mockSearch.mock.lastCall![0].query).toEqual(
-          buildSkillSearchQuery(auth, { searchTerm, codeDefinedSkillIds })
-        );
-      }
-    }
-  );
-
-  it.each(["", "Favorite"])(
-    "honors an explicit sort for favorites with query %j",
-    async (searchTerm) => {
-      const { authenticator: auth } = await createResourceTest({
-        role: "user",
-      });
-      mockSearch.mockResolvedValue({
-        hits: { hits: [], total: { value: 0, relation: "eq" } },
-      });
-
-      const result = await searchSkills(auth, {
+      const exhausted = await searchSkills(auth, {
         searchTerm,
-        selectionMode: "favorites_only",
-        sortBy: "usage",
-        sortOrder: "asc",
-      });
-
-      assert(result.isOk());
-      expect(mockSearch.mock.lastCall![0].sort[0]).toEqual({
-        active_users_count: { order: "asc", missing: "_last" },
-      });
-    }
-  );
-
-  it.each(["favorites_only", "favorites_or_all"] as const)(
-    "handles no matching favorites in %s mode",
-    async (selectionMode) => {
-      const { authenticator: auth } = await createResourceTest({
-        role: "user",
-      });
-      const skill = await SkillFactory.create(auth, {
-        name: "Favorite",
-        availability: "workspace_users",
-      });
-      const otherSkill = await SkillFactory.create(auth, {
-        name: "Other skill",
-        availability: "editors",
-      });
-      const favoriteResult = await skill.setFavorite(auth, true);
-      expect(favoriteResult.isOk()).toBe(true);
-      const documents = await SkillFactory.createSearchDocuments(auth, [
-        skill,
-        otherSkill,
-      ]);
-      mockSearch.mockImplementation(async (request: estypes.SearchRequest) => {
-        const matching = documents.filter((document) =>
-          matchesSkillSearchFilters(document, request.query!)
-        );
-        return {
-          hits: {
-            hits: matching.map((_source) => ({ _source })),
-            total: { value: matching.length, relation: "eq" },
-          },
-        };
-      });
-
-      const result = await searchSkills(auth, {
-        searchTerm: "",
         selectionMode,
-        filters: { availability: ["editors"] },
+        limit: 1,
+        offset: 2,
       });
-
-      assert(result.isOk());
-      expect(result.value.skills.map((item) => item.sId)).toEqual(
-        selectionMode === "favorites_only" ? [] : [otherSkill.sId]
-      );
-      expect(result.value.isFavoritesOnly).toBe(
-        selectionMode === "favorites_only"
-      );
-      expect(mockSearch).toHaveBeenCalledTimes(
-        selectionMode === "favorites_only" ? 1 : 2
+      assert(exhausted.isOk());
+      expect(exhausted.value.skills).toEqual([]);
+      expect(exhausted.value.isFavoritesOnly).toBe(true);
+      expect(mockSearch).toHaveBeenCalledTimes(3);
+    } else {
+      const codeDefinedSkillIds =
+        await SkillResource.listAvailableCodeDefinedIds(auth);
+      expect(mockSearch.mock.lastCall![0].query).toEqual(
+        buildSkillSearchQuery(auth, { searchTerm, codeDefinedSkillIds })
       );
     }
-  );
+  });
+
+  it.each([
+    "",
+    "Favorite",
+  ])("honors an explicit sort for favorites with query %j", async (searchTerm) => {
+    const { authenticator: auth } = await createResourceTest({
+      role: "user",
+    });
+    mockSearch.mockResolvedValue({
+      hits: { hits: [], total: { value: 0, relation: "eq" } },
+    });
+
+    const result = await searchSkills(auth, {
+      searchTerm,
+      selectionMode: "favorites_only",
+      sortBy: "usage",
+      sortOrder: "asc",
+    });
+
+    assert(result.isOk());
+    expect(mockSearch.mock.lastCall![0].sort[0]).toEqual({
+      active_users_count: { order: "asc", missing: "_last" },
+    });
+  });
+
+  it.each([
+    "favorites_only",
+    "favorites_or_all",
+  ] as const)("handles no matching favorites in %s mode", async (selectionMode) => {
+    const { authenticator: auth } = await createResourceTest({
+      role: "user",
+    });
+    const skill = await SkillFactory.create(auth, {
+      name: "Favorite",
+      availability: "workspace_users",
+    });
+    const otherSkill = await SkillFactory.create(auth, {
+      name: "Other skill",
+      availability: "editors",
+    });
+    const favoriteResult = await skill.setFavorite(auth, true);
+    expect(favoriteResult.isOk()).toBe(true);
+    const documents = await SkillFactory.createSearchDocuments(auth, [
+      skill,
+      otherSkill,
+    ]);
+    mockSearch.mockImplementation(async (request: estypes.SearchRequest) => {
+      const matching = documents.filter((document) =>
+        matchesSkillSearchFilters(document, request.query!)
+      );
+      return {
+        hits: {
+          hits: matching.map((_source) => ({ _source })),
+          total: { value: matching.length, relation: "eq" },
+        },
+      };
+    });
+
+    const result = await searchSkills(auth, {
+      searchTerm: "",
+      selectionMode,
+      filters: { availability: ["editors"] },
+    });
+
+    assert(result.isOk());
+    expect(result.value.skills.map((item) => item.sId)).toEqual(
+      selectionMode === "favorites_only" ? [] : [otherSkill.sId]
+    );
+    expect(result.value.isFavoritesOnly).toBe(
+      selectionMode === "favorites_only"
+    );
+    expect(mockSearch).toHaveBeenCalledTimes(
+      selectionMode === "favorites_only" ? 1 : 2
+    );
+  });
 
   it("falls back to ordinary search when the only favorite is the excluded skill", async () => {
     const { authenticator: auth } = await createResourceTest({ role: "user" });
@@ -367,23 +368,20 @@ describe("searchSkills pagination", () => {
     { offset: MAX_SKILL_SEARCH_WINDOW, limit: 1 },
     { offset: MAX_SKILL_SEARCH_WINDOW - 1, limit: 2 },
     { offset: MAX_SKILL_SEARCH_WINDOW - MAX_SKILL_SEARCH_RESULTS + 1 },
-  ])(
-    "rejects out-of-range pagination %j before querying Elasticsearch",
-    async (pagination) => {
-      const { authenticator: auth } = await createResourceTest({
-        role: "user",
-      });
+  ])("rejects out-of-range pagination %j before querying Elasticsearch", async (pagination) => {
+    const { authenticator: auth } = await createResourceTest({
+      role: "user",
+    });
 
-      const result = await searchSkills(auth, {
-        searchTerm: "",
-        ...pagination,
-      });
+    const result = await searchSkills(auth, {
+      searchTerm: "",
+      ...pagination,
+    });
 
-      assert(result.isErr());
-      expect(result.error).toBe("offset_out_of_range");
-      expect(mockSearch).not.toHaveBeenCalled();
-    }
-  );
+    assert(result.isErr());
+    expect(result.error).toBe("offset_out_of_range");
+    expect(mockSearch).not.toHaveBeenCalled();
+  });
 
   it("accepts a page ending exactly at the result window", async () => {
     const { authenticator: auth } = await createResourceTest({ role: "user" });
@@ -410,53 +408,53 @@ describe("searchSkills filters and facets", () => {
     mockSearch.mockReset();
   });
 
-  it.each([true, false, undefined])(
-    "selects the requested skill sources with codeDefinedOnly=%s",
-    async (codeDefinedOnly) => {
-      const { authenticator: auth } = await createResourceTest({
-        role: "user",
-      });
-      const skill = await SkillFactory.create(auth, {
-        name: "Workspace skill",
-      });
-      const workspaceDocuments = await SkillFactory.createSearchDocuments(
-        auth,
-        [skill]
+  it.each([
+    true,
+    false,
+    undefined,
+  ])("selects the requested skill sources with codeDefinedOnly=%s", async (codeDefinedOnly) => {
+    const { authenticator: auth } = await createResourceTest({
+      role: "user",
+    });
+    const skill = await SkillFactory.create(auth, {
+      name: "Workspace skill",
+    });
+    const workspaceDocuments = await SkillFactory.createSearchDocuments(auth, [
+      skill,
+    ]);
+    const documents = [
+      ...workspaceDocuments,
+      ...SkillFactory.createCodeDefinedSearchDocuments(),
+    ];
+    mockSearch.mockImplementation(async (request: estypes.SearchRequest) => {
+      const matching = documents.filter((document) =>
+        matchesSkillSearchFilters(document, request.query!)
       );
-      const documents = [
-        ...workspaceDocuments,
-        ...SkillFactory.createCodeDefinedSearchDocuments(),
-      ];
-      mockSearch.mockImplementation(async (request: estypes.SearchRequest) => {
-        const matching = documents.filter((document) =>
-          matchesSkillSearchFilters(document, request.query!)
-        );
-        return {
-          hits: {
-            hits: matching.map((_source) => ({ _source })),
-            total: { value: matching.length, relation: "eq" },
-          },
-        };
-      });
+      return {
+        hits: {
+          hits: matching.map((_source) => ({ _source })),
+          total: { value: matching.length, relation: "eq" },
+        },
+      };
+    });
 
-      const result = await searchSkills(auth, {
-        searchTerm: "",
-        filters: { codeDefinedOnly },
-      });
+    const result = await searchSkills(auth, {
+      searchTerm: "",
+      filters: { codeDefinedOnly },
+    });
 
-      assert(result.isOk());
-      const availableGlobalIds =
-        await SkillResource.listAvailableCodeDefinedIds(auth);
-      const expectedIds = [
-        ...(codeDefinedOnly !== true ? [skill.sId] : []),
-        ...(codeDefinedOnly !== false ? availableGlobalIds : []),
-      ];
-      expect(result.value.skills.map((item) => item.sId).sort()).toEqual(
-        expectedIds.sort()
-      );
-      expect(result.value.total).toBe(expectedIds.length);
-    }
-  );
+    assert(result.isOk());
+    const availableGlobalIds =
+      await SkillResource.listAvailableCodeDefinedIds(auth);
+    const expectedIds = [
+      ...(codeDefinedOnly !== true ? [skill.sId] : []),
+      ...(codeDefinedOnly !== false ? availableGlobalIds : []),
+    ];
+    expect(result.value.skills.map((item) => item.sId).sort()).toEqual(
+      expectedIds.sort()
+    );
+    expect(result.value.total).toBe(expectedIds.length);
+  });
 
   it("sends the editor, child skill, space and usage filters", async () => {
     const { authenticator: auth } = await createResourceTest({ role: "user" });
@@ -658,69 +656,69 @@ describe("code-defined skill search", () => {
     expect(denied.value.skills).toEqual([]);
   });
 
-  it.each(["autocomplete", "name"] as const)(
-    "uses %s matching and offset pagination for a mixed ES page",
-    async (searchType) => {
-      const { authenticator: auth } = await createResourceTest({
-        role: "user",
-      });
-      const skill = await SkillFactory.create(auth, {
-        name: "WeeklyDeepReport",
-      });
-      const [custom] = await SkillFactory.createSearchDocuments(auth, [skill]);
-      const documents = SkillFactory.createCodeDefinedSearchDocuments();
-      const global = documents.find(
-        (document) => document.skill_id === "go-deep"
-      );
-      assert(global);
-      const hits = [
-        { _source: custom },
-        { _source: global },
-        { _source: { ...custom, skill_id: "last", name: "Deep" } },
-      ];
-      mockSearch.mockImplementation(async (request: estypes.SearchRequest) => ({
-        hits: {
-          hits: hits.slice(
-            request.from ?? 0,
-            (request.from ?? 0) + (request.size ?? hits.length)
-          ),
-          total: { value: hits.length, relation: "eq" },
-        },
-      }));
+  it.each([
+    "autocomplete",
+    "name",
+  ] as const)("uses %s matching and offset pagination for a mixed ES page", async (searchType) => {
+    const { authenticator: auth } = await createResourceTest({
+      role: "user",
+    });
+    const skill = await SkillFactory.create(auth, {
+      name: "WeeklyDeepReport",
+    });
+    const [custom] = await SkillFactory.createSearchDocuments(auth, [skill]);
+    const documents = SkillFactory.createCodeDefinedSearchDocuments();
+    const global = documents.find(
+      (document) => document.skill_id === "go-deep"
+    );
+    assert(global);
+    const hits = [
+      { _source: custom },
+      { _source: global },
+      { _source: { ...custom, skill_id: "last", name: "Deep" } },
+    ];
+    mockSearch.mockImplementation(async (request: estypes.SearchRequest) => ({
+      hits: {
+        hits: hits.slice(
+          request.from ?? 0,
+          (request.from ?? 0) + (request.size ?? hits.length)
+        ),
+        total: { value: hits.length, relation: "eq" },
+      },
+    }));
 
-      const page = await searchSkills(auth, {
-        searchTerm: "deep",
-        searchType,
-        limit: 2,
-      });
-      assert(page.isOk());
-      expect(page.value.skills.map((item) => item.sId)).toEqual([
-        skill.sId,
-        global.skill_id,
-      ]);
-      expect(page.value.total).toBe(3);
-      expect(page.value.hasMore).toBe(true);
-      expect(page.value.skills[1]).not.toHaveProperty("score");
-      expect(mockSearch.mock.calls[0][0].query.bool.must).toEqual([
-        searchType === "name"
-          ? buildNameSearchQuery("deep")
-          : buildNameAutocompleteQuery("deep"),
-      ]);
+    const page = await searchSkills(auth, {
+      searchTerm: "deep",
+      searchType,
+      limit: 2,
+    });
+    assert(page.isOk());
+    expect(page.value.skills.map((item) => item.sId)).toEqual([
+      skill.sId,
+      global.skill_id,
+    ]);
+    expect(page.value.total).toBe(3);
+    expect(page.value.hasMore).toBe(true);
+    expect(page.value.skills[1]).not.toHaveProperty("score");
+    expect(mockSearch.mock.calls[0][0].query.bool.must).toEqual([
+      searchType === "name"
+        ? buildNameSearchQuery("deep")
+        : buildNameAutocompleteQuery("deep"),
+    ]);
 
-      const next = await searchSkills(auth, {
-        searchTerm: "deep",
-        searchType,
-        limit: 2,
-        offset: 2,
-      });
-      assert(next.isOk());
-      expect(next.value.skills.map((item) => item.sId)).toEqual(["last"]);
-      expect(next.value.total).toBe(3);
-      expect(next.value.hasMore).toBe(false);
-      expect(mockSearch.mock.calls[1][0]).toMatchObject({ from: 2, size: 2 });
-      expect(mockSearch.mock.calls[1][0].query).toEqual(
-        mockSearch.mock.calls[0][0].query
-      );
-    }
-  );
+    const next = await searchSkills(auth, {
+      searchTerm: "deep",
+      searchType,
+      limit: 2,
+      offset: 2,
+    });
+    assert(next.isOk());
+    expect(next.value.skills.map((item) => item.sId)).toEqual(["last"]);
+    expect(next.value.total).toBe(3);
+    expect(next.value.hasMore).toBe(false);
+    expect(mockSearch.mock.calls[1][0]).toMatchObject({ from: 2, size: 2 });
+    expect(mockSearch.mock.calls[1][0].query).toEqual(
+      mockSearch.mock.calls[0][0].query
+    );
+  });
 });

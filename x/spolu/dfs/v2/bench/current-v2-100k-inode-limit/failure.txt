@@ -118,13 +118,13 @@ Traceback (most recent call last):
     raise RuntimeError('benchmark validation failed')
 RuntimeError: benchmark validation failed
 Traceback (most recent call last):
-  File "/Users/spolu/code/dust/.hives/wk0/x/spolu/dfs/v2/local/run", line 36, in <module>
+  File "/Users/spolu/code/uday/.hives/wk0/x/spolu/dfs/v2/local/run", line 36, in <module>
     main()
-  File "/Users/spolu/code/dust/.hives/wk0/x/spolu/dfs/v2/local/run", line 30, in main
+  File "/Users/spolu/code/uday/.hives/wk0/x/spolu/dfs/v2/local/run", line 30, in main
     run('exec', '-T', 'dev', *command[1:])
-  File "/Users/spolu/code/dust/.hives/wk0/x/spolu/dfs/v2/local/run", line 11, in run
+  File "/Users/spolu/code/uday/.hives/wk0/x/spolu/dfs/v2/local/run", line 11, in run
     return subprocess.run([*COMPOSE, *args], check=True, **kwargs)
            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   File "/Library/Frameworks/Python.framework/Versions/3.12/lib/python3.12/subprocess.py", line 571, in run
     raise CalledProcessError(retcode, process.args,
-subprocess.CalledProcessError: Command '['docker', 'compose', '-f', '/Users/spolu/code/dust/.hives/wk0/x/spolu/dfs/v2/local/compose.yaml', 'exec', '-T', 'dev', 'python3', '/dfs/v2/bench/vfs.py', '--files', '100000', '--work', '/tmp/dfs-v2-current-100k']' returned non-zero exit status 1.
+subprocess.CalledProcessError: Command '['docker', 'compose', '-f', '/Users/spolu/code/uday/.hives/wk0/x/spolu/dfs/v2/local/compose.yaml', 'exec', '-T', 'dev', 'python3', '/dfs/v2/bench/vfs.py', '--files', '100000', '--work', '/tmp/dfs-v2-current-100k']' returned non-zero exit status 1.

@@ -55,7 +55,7 @@ describe("POST /api/w/:wId/files/:fileId/save-in-project", () => {
     });
 
     const conversation = await ConversationFactory.create(auth, {
-      agentConfigurationId: GLOBAL_AGENTS_SID.DUST,
+      agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
       messagesCreatedAt: [new Date()],
     });
 
@@ -119,7 +119,7 @@ describe("POST /api/w/:wId/files/:fileId/save-in-project", () => {
     });
 
     const conversation = await ConversationFactory.create(auth, {
-      agentConfigurationId: GLOBAL_AGENTS_SID.DUST,
+      agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
       messagesCreatedAt: [new Date()],
     });
 
@@ -147,7 +147,7 @@ describe("POST /api/w/:wId/files/:fileId/save-in-project", () => {
     });
 
     const conversation = await ConversationFactory.create(auth, {
-      agentConfigurationId: GLOBAL_AGENTS_SID.DUST,
+      agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
       messagesCreatedAt: [new Date()],
     });
 
@@ -181,7 +181,7 @@ describe("POST /api/w/:wId/files/:fileId/save-in-project", () => {
 
     const regularSpace = await SpaceFactory.regular(workspace);
     const conversation = await ConversationFactory.create(auth, {
-      agentConfigurationId: GLOBAL_AGENTS_SID.DUST,
+      agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
       messagesCreatedAt: [new Date()],
     });
 
@@ -216,7 +216,7 @@ describe("POST /api/w/:wId/files/:fileId/save-in-project", () => {
     const project = await SpaceFactory.project(workspace);
 
     const conversation = await ConversationFactory.create(auth, {
-      agentConfigurationId: GLOBAL_AGENTS_SID.DUST,
+      agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
       messagesCreatedAt: [new Date()],
     });
 
@@ -251,7 +251,7 @@ describe("POST /api/w/:wId/files/:fileId/save-in-project", () => {
     const project = await SpaceFactory.project(workspace, user.id);
 
     const conversation = await ConversationFactory.create(auth, {
-      agentConfigurationId: GLOBAL_AGENTS_SID.DUST,
+      agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
       messagesCreatedAt: [new Date()],
     });
 
@@ -296,7 +296,7 @@ describe("POST /api/w/:wId/files/:fileId/save-in-project", () => {
       workspace.sId
     );
     const conversation = await ConversationFactory.create(auth, {
-      agentConfigurationId: GLOBAL_AGENTS_SID.DUST,
+      agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
       messagesCreatedAt: [new Date()],
       spaceId: project.id,
     });
@@ -381,7 +381,7 @@ describe("POST /api/w/:wId/files/:fileId/save-in-project", () => {
     const project = await SpaceFactory.project(workspace, user.id);
 
     const conversation = await ConversationFactory.create(auth, {
-      agentConfigurationId: GLOBAL_AGENTS_SID.DUST,
+      agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
       messagesCreatedAt: [new Date()],
     });
 

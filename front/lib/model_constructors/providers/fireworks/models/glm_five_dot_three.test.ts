@@ -1,6 +1,6 @@
 // @vitest-environment node
 
-import { DustZAiGlmFiveDotThreeGlobalFireworksStream } from "@app/lib/llms/stream/endpoints/z_ai_glm_five_dot_three_global_fireworks";
+import { UdayZAiGlmFiveDotThreeGlobalFireworksStream } from "@app/lib/llms/stream/endpoints/z_ai_glm_five_dot_three_global_fireworks";
 import { ZAiGlmFiveDotThreeGlobalFireworksStream } from "@app/lib/model_constructors/stream/endpoints/z_ai_glm_five_dot_three_global_fireworks";
 import { itKeepsLimitsAndPricingConsistent } from "@app/lib/model_constructors/test/model_limits";
 import { FIREWORKS_GLM_5P3_MODEL_CONFIG } from "@app/types/assistant/models/fireworks";
@@ -9,10 +9,10 @@ import { describe, expect, it } from "vitest";
 describe("GLM-5.3 model configuration", () => {
   itKeepsLimitsAndPricingConsistent({
     streamEndpoint: ZAiGlmFiveDotThreeGlobalFireworksStream,
-    dustStreamEndpoint: DustZAiGlmFiveDotThreeGlobalFireworksStream,
+    udayStreamEndpoint: UdayZAiGlmFiveDotThreeGlobalFireworksStream,
     modelConfig: FIREWORKS_GLM_5P3_MODEL_CONFIG,
     native: { contextSize: 1_048_576, maxOutputTokens: 131_072 },
-    dust: { contextSize: 1_000_000, maxOutputTokens: 128_000 },
+    uday: { contextSize: 1_000_000, maxOutputTokens: 128_000 },
   });
 
   it("defaults to the documented `max` reasoning effort", () => {

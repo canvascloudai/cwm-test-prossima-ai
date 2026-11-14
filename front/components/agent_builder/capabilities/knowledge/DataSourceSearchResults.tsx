@@ -21,10 +21,10 @@ import { getDisplayTitleForDataSourceViewContentNode } from "@app/lib/providers/
 import { isDataSourceViewCategoryWithoutApps } from "@app/types/api/public/spaces";
 import type { DataSourceContentNode } from "@app/types/api/search";
 import type { DataSourceViewContentNode } from "@app/types/data_source_view";
-// oxlint-disable-next-line dust/enforceClientTypesInPublicApi -- existing usage
-import { DATA_SOURCE_MIME_TYPE } from "@dust-tt/client";
-import { cn } from "@dust-tt/sparkle";
 import { Trans, useLingui } from "@lingui/react/macro";
+// oxlint-disable-next-line uday/enforceClientTypesInPublicApi -- existing usage
+import { DATA_SOURCE_MIME_TYPE } from "@uday-tt/client";
+import { cn } from "@uday-tt/sparkle";
 import { useCallback, useMemo } from "react";
 
 interface DataSourceSearchResultsProps {

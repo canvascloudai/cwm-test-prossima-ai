@@ -81,8 +81,9 @@ export function useMultipleDataSourceViewsContentNodes({
   const fetcherWithBodyRef = useRef(fetcherWithBody);
   fetcherWithBodyRef.current = fetcherWithBody;
 
-  const [dataSourceViewsAndNodes, setDataSourceViewsAndNodes] =
-    useState<DataSourceViewsAndNodes[]>(emptyArray());
+  const [dataSourceViewsAndNodes, setDataSourceViewsAndNodes] = useState<
+    DataSourceViewsAndNodes[]
+  >(emptyArray());
   const [isNodesLoading, setIsNodesLoading] = useState(false);
   const [isNodesError, setIsNodesError] = useState(false);
   const [fetchGeneration, setFetchGeneration] = useState(0);

@@ -10,6 +10,7 @@ import { formatRelativeTime } from "@app/lib/client/relative_time";
 import { getFileTypeIcon } from "@app/lib/file_icon_utils";
 import type { FileSystemFileEntry } from "@app/types/api/file_system/types";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Card,
   CardGrid,
@@ -18,8 +19,7 @@ import {
   SearchInput,
   Spinner,
   Tooltip,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useMemo } from "react";
 
 interface SandboxImageCardProps {
@@ -28,7 +28,7 @@ interface SandboxImageCardProps {
 }
 
 function SandboxImageCard({ entry, onClick }: SandboxImageCardProps) {
-  // thumbnailUrl is populated by DustFileSystem for image entries.
+  // thumbnailUrl is populated by UdayFileSystem for image entries.
   // Fall back to the processed-file URL when the entry has a fileId (legacy
   // records uploaded before the unified path endpoint existed).
   const src = entry.thumbnailUrl ?? null;

@@ -4,7 +4,7 @@ import {
 } from "@app/components/poke/credits/columns";
 import { PokeDataTableConditionalFetch } from "@app/components/poke/PokeConditionalDataTables";
 import type { PokeStripeSubscriptionWire } from "@app/lib/api/poke/workspace_info";
-import { LoadingBlock, safeLazy, Tooltip } from "@dust-tt/sparkle";
+import { LoadingBlock, safeLazy, Tooltip } from "@uday-tt/sparkle";
 import { Suspense } from "react";
 
 const PokeProgrammaticCostChart = safeLazy(() =>
@@ -61,7 +61,7 @@ export function CreditsDataTable({
   stripeSubscription,
   loadOnInit,
 }: CreditsDataTableProps) {
-  // Get the billing cycle start day from Stripe subscription, fallback to Dust subscription
+  // Get the billing cycle start day from Stripe subscription, fallback to Uday subscription
   const getBillingCycleStartDay = (): number | null => {
     if (stripeSubscription?.current_period_start) {
       return new Date(stripeSubscription.current_period_start * 1000).getDate();

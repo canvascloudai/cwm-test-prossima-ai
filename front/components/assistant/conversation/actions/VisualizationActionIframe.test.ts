@@ -7,9 +7,9 @@ import {
 import { VisualizationFactory } from "@app/tests/utils/VisualizationFactory";
 import type { ScopedWorkspaceUserIdentity } from "@app/types/assistant/visualization";
 import {
-  DUST_FILE_CAN_WRITE_HEADER,
-  DUST_FILE_REVISION_HEADER,
-  DUST_IF_REVISION_MATCH_HEADER,
+  UDAY_FILE_CAN_WRITE_HEADER,
+  UDAY_FILE_REVISION_HEADER,
+  UDAY_IF_REVISION_MATCH_HEADER,
 } from "@app/types/files";
 import { cleanup, render, waitFor } from "@testing-library/react";
 import { createElement } from "react";
@@ -180,7 +180,7 @@ describe("getSandboxFunctionInvocationAccessError", () => {
 });
 
 describe("VisualizationActionIframe", () => {
-  it("omits Dust's theme and keeps the iframe stable when it changes", () => {
+  it("omits Uday's theme and keeps the iframe stable when it changes", () => {
     mocks.isDark = true;
     const props = {
       agentConfigurationId: null,
@@ -194,7 +194,7 @@ describe("VisualizationActionIframe", () => {
         complete: true,
         identifier: "viz-fil_frame",
       },
-      vizUrl: "https://viz.dust.tt",
+      vizUrl: "https://viz.uday.prossimatech.com",
       workspaceId: "w_current",
     };
     const { container, rerender } = render(
@@ -223,7 +223,7 @@ describe("VisualizationActionIframe", () => {
       conversationId: null,
       viewer: null,
       visualization: VisualizationFactory.buildPublic(),
-      vizUrl: "https://viz.dust.tt",
+      vizUrl: "https://viz.uday.prossimatech.com",
       workspaceId: "w_current",
     };
     const getLocaleParam = (container: HTMLElement) => {
@@ -259,7 +259,7 @@ describe("VisualizationActionIframe", () => {
           complete: true,
           identifier: "viz-fil_frame",
         },
-        vizUrl: "https://viz.dust.tt",
+        vizUrl: "https://viz.uday.prossimatech.com",
         workspaceId: "w_current",
       })
     );
@@ -328,7 +328,7 @@ describe("VisualizationActionIframe", () => {
           complete: true,
           identifier: "viz-fil_frame",
         },
-        vizUrl: "https://viz.dust.tt",
+        vizUrl: "https://viz.uday.prossimatech.com",
         workspaceId: "w_current",
       })
     );
@@ -387,7 +387,7 @@ describe("VisualizationActionIframe", () => {
           complete: true,
           identifier: "viz-fil_frame",
         },
-        vizUrl: "https://viz.dust.tt",
+        vizUrl: "https://viz.uday.prossimatech.com",
         workspaceId: "w_current",
       })
     );
@@ -445,7 +445,7 @@ describe("VisualizationActionIframe", () => {
           complete: true,
           identifier: "viz-fil_frame",
         },
-        vizUrl: "https://viz.dust.tt",
+        vizUrl: "https://viz.uday.prossimatech.com",
         workspaceId: "w_current",
       })
     );
@@ -494,7 +494,7 @@ const renderFileFrame = (
         complete: true,
         identifier: "viz-fil_frame",
       },
-      vizUrl: "https://viz.dust.tt",
+      vizUrl: "https://viz.uday.prossimatech.com",
       workspaceId: "w_current",
     })
   );
@@ -527,101 +527,101 @@ const sharedVisualization = {
 };
 
 describe("Frame file RPC", () => {
-  it.each([false, true])(
-    "adds revision metadata to getFile, shared: %s",
-    async (shared) => {
-      const { iframe, postMessage } = renderFileFrame(
-        shared ? sharedVisualization : undefined
-      );
-      const headers = {
-        [DUST_FILE_REVISION_HEADER]: "123",
-        [DUST_FILE_CAN_WRITE_HEADER]: "true",
-        ETag: 'W/"123"',
-      };
-      mocks.clientFetch.mockResolvedValueOnce(new Response("{}", { headers }));
-      window.dispatchEvent(
-        new MessageEvent("message", {
-          source: iframe.contentWindow,
-          data: {
-            command: "getFile",
-            identifier: "viz-fil_frame",
-            messageUniqueId: "file-read",
-            params: { fileId: "./notes.json" },
-          },
-        })
-      );
-      await waitFor(() =>
-        expect(postMessage).toHaveBeenCalledWith(
-          {
-            command: "answer",
-            identifier: "viz-fil_frame",
-            messageUniqueId: "file-read",
-            result: {
-              fileBlob: expect.any(Blob),
-              revision: "123",
-              canWrite: true,
-            },
-          },
-          { targetOrigin: "*" }
-        )
-      );
-      expect(mocks.clientFetch).toHaveBeenCalledExactlyOnceWith(
-        "/api/w/w_current/files/path/conversation-c_test/report/notes.json"
-      );
-    }
-  );
-
-  it.each([false, true])(
-    "accepts writes only from the mounted Frame, shared: %s",
-    async (shared) => {
-      const { iframe, postMessage } = renderFileFrame(
-        shared ? sharedVisualization : undefined
-      );
-      mocks.clientFetch.mockResolvedValue(
-        new Response(null, { headers: { [DUST_FILE_REVISION_HEADER]: "124" } })
-      );
-      window.dispatchEvent(
-        new MessageEvent("message", {
-          source: window,
-          data: fileWriteMessage,
-        })
-      );
-      window.dispatchEvent(
-        new MessageEvent("message", {
-          source: iframe.contentWindow,
-          data: { ...fileWriteMessage, identifier: "another-frame" },
-        })
-      );
-      expect(mocks.clientFetch).not.toHaveBeenCalled();
-      expect(postMessage).not.toHaveBeenCalled();
-
-      window.dispatchEvent(
-        new MessageEvent("message", {
-          source: iframe.contentWindow,
-          data: fileWriteMessage,
-        })
-      );
-      await waitFor(() =>
-        expect(postMessage).toHaveBeenCalledWith(
-          expect.objectContaining({
-            result: { success: true, revision: "124" },
-          }),
-          { targetOrigin: "*" }
-        )
-      );
-      expect(mocks.clientFetch).toHaveBeenCalledExactlyOnceWith(
-        "/api/w/w_current/files/path/conversation-c_test/report/notes.json",
+  it.each([
+    false,
+    true,
+  ])("adds revision metadata to getFile, shared: %s", async (shared) => {
+    const { iframe, postMessage } = renderFileFrame(
+      shared ? sharedVisualization : undefined
+    );
+    const headers = {
+      [UDAY_FILE_REVISION_HEADER]: "123",
+      [UDAY_FILE_CAN_WRITE_HEADER]: "true",
+      ETag: 'W/"123"',
+    };
+    mocks.clientFetch.mockResolvedValueOnce(new Response("{}", { headers }));
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        source: iframe.contentWindow,
+        data: {
+          command: "getFile",
+          identifier: "viz-fil_frame",
+          messageUniqueId: "file-read",
+          params: { fileId: "./notes.json" },
+        },
+      })
+    );
+    await waitFor(() =>
+      expect(postMessage).toHaveBeenCalledWith(
         {
-          method: "PUT",
-          headers: {
-            "Content-Type": "application/json",
-            [DUST_IF_REVISION_MATCH_HEADER]: "123",
+          command: "answer",
+          identifier: "viz-fil_frame",
+          messageUniqueId: "file-read",
+          result: {
+            fileBlob: expect.any(Blob),
+            revision: "123",
+            canWrite: true,
           },
-          body: "{}",
-        }
-      );
-    }
-  );
+        },
+        { targetOrigin: "*" }
+      )
+    );
+    expect(mocks.clientFetch).toHaveBeenCalledExactlyOnceWith(
+      "/api/w/w_current/files/path/conversation-c_test/report/notes.json"
+    );
+  });
+
+  it.each([
+    false,
+    true,
+  ])("accepts writes only from the mounted Frame, shared: %s", async (shared) => {
+    const { iframe, postMessage } = renderFileFrame(
+      shared ? sharedVisualization : undefined
+    );
+    mocks.clientFetch.mockResolvedValue(
+      new Response(null, { headers: { [UDAY_FILE_REVISION_HEADER]: "124" } })
+    );
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        source: window,
+        data: fileWriteMessage,
+      })
+    );
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        source: iframe.contentWindow,
+        data: { ...fileWriteMessage, identifier: "another-frame" },
+      })
+    );
+    expect(mocks.clientFetch).not.toHaveBeenCalled();
+    expect(postMessage).not.toHaveBeenCalled();
+
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        source: iframe.contentWindow,
+        data: fileWriteMessage,
+      })
+    );
+    await waitFor(() =>
+      expect(postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          result: { success: true, revision: "124" },
+        }),
+        { targetOrigin: "*" }
+      )
+    );
+    expect(mocks.clientFetch).toHaveBeenCalledExactlyOnceWith(
+      "/api/w/w_current/files/path/conversation-c_test/report/notes.json",
+      {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          [UDAY_IF_REVISION_MATCH_HEADER]: "123",
+        },
+        body: "{}",
+      }
+    );
+  });
 
   it.each([
     null,
@@ -661,33 +661,33 @@ describe("Frame file RPC", () => {
     expect(mocks.clientFetch).not.toHaveBeenCalled();
   });
 
-  it.each([null, { ...scopedUserIdentity, workspaceId: "w_other" }])(
-    "rejects shared writes without membership in the Frame workspace: %j",
-    async (identity) => {
-      const { iframe, postMessage } = renderFileFrame(
-        sharedVisualization,
-        identity
-      );
-      window.dispatchEvent(
-        new MessageEvent("message", {
-          source: iframe.contentWindow,
-          data: fileWriteMessage,
-        })
-      );
-      await waitFor(() =>
-        expect(postMessage).toHaveBeenCalledWith(
-          expect.objectContaining({
-            result: {
-              success: false,
-              error: { code: "read_only", message: "This Frame is read-only." },
-            },
-          }),
-          { targetOrigin: "*" }
-        )
-      );
-      expect(mocks.clientFetch).not.toHaveBeenCalled();
-    }
-  );
+  it.each([
+    null,
+    { ...scopedUserIdentity, workspaceId: "w_other" },
+  ])("rejects shared writes without membership in the Frame workspace: %j", async (identity) => {
+    const { iframe, postMessage } = renderFileFrame(
+      sharedVisualization,
+      identity
+    );
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        source: iframe.contentWindow,
+        data: fileWriteMessage,
+      })
+    );
+    await waitFor(() =>
+      expect(postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          result: {
+            success: false,
+            error: { code: "read_only", message: "This Frame is read-only." },
+          },
+        }),
+        { targetOrigin: "*" }
+      )
+    );
+    expect(mocks.clientFetch).not.toHaveBeenCalled();
+  });
 
   it("enforces current file permissions when a shared-view write is denied", async () => {
     const { iframe, postMessage } = renderFileFrame(sharedVisualization);

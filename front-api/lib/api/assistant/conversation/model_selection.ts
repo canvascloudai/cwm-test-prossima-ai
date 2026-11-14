@@ -2,8 +2,8 @@ import type { ModelSelectionError } from "@app/lib/api/assistant/conversation/mo
 import { assertNever } from "@app/types/shared/utils/assert_never";
 import { apiError } from "@front-api/middlewares/utils";
 
-export { validatePublicModelSelection } from "@app/lib/api/assistant/conversation/model_selection";
 export type { ModelSelectionError } from "@app/lib/api/assistant/conversation/model_selection";
+export { validatePublicModelSelection } from "@app/lib/api/assistant/conversation/model_selection";
 
 export function apiErrorForModelSelection(
   ctx: Parameters<typeof apiError>[0],

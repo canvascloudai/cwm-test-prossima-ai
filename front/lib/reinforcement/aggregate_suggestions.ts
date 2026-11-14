@@ -287,15 +287,15 @@ function buildReinforcedSkillInitialMessage(
   const builderUrl = getSkillBuilderRoute(owner.sId, skillId);
   const variants: Array<{ intro: string; outro: string }> = [
     {
-      intro: `Dust has analyzed conversations in your workspace that use the ${skillName} skill and found suggestions to improve it:`,
-      outro: `You can accept or reject these suggestions right here, ask Dust to improve them, or review them in the [skill builder](${builderUrl}) directly.`,
+      intro: `Uday has analyzed conversations in your workspace that use the ${skillName} skill and found suggestions to improve it:`,
+      outro: `You can accept or reject these suggestions right here, ask Uday to improve them, or review them in the [skill builder](${builderUrl}) directly.`,
     },
     {
-      intro: `Based on recent conversations, Dust has identified ways to enhance the ${skillName} skill:`,
-      outro: `Review and apply these improvements right here, ask Dust to refine them, or head over to the [skill builder](${builderUrl}) directly.`,
+      intro: `Based on recent conversations, Uday has identified ways to enhance the ${skillName} skill:`,
+      outro: `Review and apply these improvements right here, ask Uday to refine them, or head over to the [skill builder](${builderUrl}) directly.`,
     },
     {
-      intro: `Dust has reviewed how the ${skillName} skill is being used and has new improvement suggestions:`,
+      intro: `Uday has reviewed how the ${skillName} skill is being used and has new improvement suggestions:`,
       outro: `Apply the ones you like right here, iterate on it from the conversation below, or check them out in the [skill builder](${builderUrl}) directly.`,
     },
   ];
@@ -433,7 +433,7 @@ export async function createSkillSuggestionsConversation(
   const messageRes = await postUserMessage(auth, {
     conversationResource,
     content,
-    mentions: [{ configurationId: GLOBAL_AGENTS_SID.DUST }],
+    mentions: [{ configurationId: GLOBAL_AGENTS_SID.UDAY }],
     context: {
       timezone: Intl.DateTimeFormat().resolvedOptions().timeZone ?? "UTC",
       username: author.username,
@@ -539,7 +539,7 @@ export async function postSkillSuggestionStatusUpdate(
     const postRes = await postUserMessage(auth, {
       conversationResource,
       content,
-      mentions: [{ configurationId: GLOBAL_AGENTS_SID.DUST }],
+      mentions: [{ configurationId: GLOBAL_AGENTS_SID.UDAY }],
       context: messageContext,
       skipToolsValidation: true,
     });
@@ -555,7 +555,7 @@ export async function postSkillSuggestionStatusUpdate(
       continue;
     }
 
-    // postUserMessage marks the conversation read at T1, but the Dust static
+    // postUserMessage marks the conversation read at T1, but the Uday static
     // reply will bump `updatedAt` to T2 and make the conversation re-appear
     // as unread for the acting editor. Push `lastReadAt` a minute into the
     // future so the ack holds through the imminent agent completion — the

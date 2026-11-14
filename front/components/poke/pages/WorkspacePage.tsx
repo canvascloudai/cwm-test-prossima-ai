@@ -53,7 +53,7 @@ import {
   TabsContent,
   TabsList,
   TabsTrigger,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 
 export function WorkspacePage() {
   const owner = useWorkspace();

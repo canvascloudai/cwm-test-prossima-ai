@@ -3,9 +3,9 @@ set -euo pipefail
 
 BENCH_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 STATE_DIR="$BENCH_DIR/.state"
-PROJECT="dust-dev"
+PROJECT="uday-dev"
 REGION="us-central1"
-BUCKET="dust-dev-dfs-bench"
+BUCKET="uday-dev-dfs-bench"
 REGISTRY="$REGION-docker.pkg.dev/$PROJECT/dfs-bench"
 FDB_OPERATOR_VERSION="v2.37.0"
 # Must match the FDB cluster version in k8s/fdb-cluster.yaml.
@@ -18,9 +18,9 @@ SANDBOX_MAX_AGE_HOURS=3
 
 mkdir -p "$STATE_DIR"
 
-# gcloud, Terraform and kubectl run as the dust-dev service account from an isolated gcloud
+# gcloud, Terraform and kubectl run as the uday-dev service account from an isolated gcloud
 # config, whatever the user's active login is (often prod).
-SA_KEY="${DFS_BENCH_SA_KEY:-$HOME/.config/dust-dev/sa-key.json}"
+SA_KEY="${DFS_BENCH_SA_KEY:-$HOME/.config/uday-dev/sa-key.json}"
 export CLOUDSDK_CONFIG="$STATE_DIR/gcloud"
 export CLOUDSDK_CORE_PROJECT="$PROJECT"
 export GOOGLE_APPLICATION_CREDENTIALS="$SA_KEY"
@@ -30,8 +30,8 @@ die() { log "ERROR: $*"; exit 1; }
 
 cluster_name() { echo "dfsb-$1"; }
 
-# Activates the dust-dev service account in the isolated config; refuses any other identity.
-require_dust_dev() {
+# Activates the uday-dev service account in the isolated config; refuses any other identity.
+require_uday_dev() {
   [[ -f "$SA_KEY" ]] || die "missing service account key $SA_KEY"
   local account
   account="$(jq -r .client_email "$SA_KEY")"
@@ -64,7 +64,7 @@ fetch_credentials() {
     --region "$REGION" --project "$PROJECT" >/dev/null
 }
 
-# Docker with its own config dir, authenticated to the registry as the dust-dev service account.
+# Docker with its own config dir, authenticated to the registry as the uday-dev service account.
 # Credentials are written to that config directly: `docker login` would put them in the macOS
 # keychain, shared with the user's Docker. Plugins and contexts are shared.
 use_docker() {
@@ -92,8 +92,8 @@ tf_init() {
 # --- E2B (e2b.dev, us-central1). Needs E2B_API_KEY and E2B_DOMAIN. ---
 
 load_e2b_env() {
-  if [[ -z "${E2B_API_KEY:-}" || -z "${E2B_DOMAIN:-}" ]] && [[ -f "$HOME/.dust-hive/config.env" ]]; then
-    eval "$(grep -E '^(export )?E2B_(API_KEY|DOMAIN)=' "$HOME/.dust-hive/config.env")"
+  if [[ -z "${E2B_API_KEY:-}" || -z "${E2B_DOMAIN:-}" ]] && [[ -f "$HOME/.uday-hive/config.env" ]]; then
+    eval "$(grep -E '^(export )?E2B_(API_KEY|DOMAIN)=' "$HOME/.uday-hive/config.env")"
   fi
   [[ -n "${E2B_API_KEY:-}" && -n "${E2B_DOMAIN:-}" ]] || die "E2B_API_KEY and E2B_DOMAIN must be set"
   export E2B_API_KEY E2B_DOMAIN

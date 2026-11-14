@@ -22,8 +22,8 @@ msgid "Start with a template"
 msgstr "Partir d’un modèle"
 
 #: front/components/pages/builder/agents/CreateAgentPage.tsx
-msgid "Explore different ways to use Dust. Find a setup that works for you and make it your own."
-msgstr "Découvrez différentes façons d’utiliser Dust. Trouvez une configuration qui vous convient et adaptez-la."
+msgid "Explore different ways to use Uday. Find a setup that works for you and make it your own."
+msgstr "Découvrez différentes façons d’utiliser Uday. Trouvez une configuration qui vous convient et adaptez-la."
 
 #: front/components/pages/builder/agents/CreateAgentPage.tsx
 msgid "Search templates"
@@ -46,8 +46,8 @@ msgid "No agents to show."
 msgstr "Aucun agent à afficher."
 
 #: front/components/pages/builder/agents/ManageAgentsPage.tsx
-msgid "Dust - Manage agents"
-msgstr "Dust - Gérer les agents"
+msgid "Uday - Manage agents"
+msgstr "Uday - Gérer les agents"
 
 #: front/components/pages/builder/agents/ManageAgentsPage.tsx
 msgid "Search agents"

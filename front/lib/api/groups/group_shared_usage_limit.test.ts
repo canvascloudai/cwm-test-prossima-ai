@@ -38,8 +38,8 @@ import logger from "@app/logger/logger";
 import { AgentConfigurationFactory } from "@app/tests/utils/AgentConfigurationFactory";
 import { ConversationFactory } from "@app/tests/utils/ConversationFactory";
 import { FeatureFlagFactory } from "@app/tests/utils/FeatureFlagFactory";
-import { createResourceTest } from "@app/tests/utils/generic_resource_tests";
 import { GroupFactory } from "@app/tests/utils/GroupFactory";
+import { createResourceTest } from "@app/tests/utils/generic_resource_tests";
 import { MembershipFactory } from "@app/tests/utils/MembershipFactory";
 import {
   mockActiveContract,
@@ -48,8 +48,8 @@ import {
 } from "@app/tests/utils/metronome_contracts";
 import { UserFactory } from "@app/tests/utils/UserFactory";
 import { WorkspaceFactory } from "@app/tests/utils/WorkspaceFactory";
-import { MAX_SHARED_USAGE_LIMIT_AWU_CREDITS } from "@app/types/api/groups/shared_usage_limit";
 import type { SharedUsageLimit } from "@app/types/api/groups/shared_usage_limit";
+import { MAX_SHARED_USAGE_LIMIT_AWU_CREDITS } from "@app/types/api/groups/shared_usage_limit";
 import type { WithAccessControl } from "@app/types/resource_permissions";
 import { Err, Ok } from "@app/types/shared/result";
 import type { LightWorkspaceType } from "@app/types/user";

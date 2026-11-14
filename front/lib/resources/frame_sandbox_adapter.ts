@@ -1,4 +1,4 @@
-import { DustFileSystem } from "@app/lib/api/file_system/dust_file_system";
+import { UdayFileSystem } from "@app/lib/api/file_system/uday_file_system";
 import { ensureSandboxStateHealthOnSleep } from "@app/lib/api/sandbox/db";
 import { frameSandboxOnlyMounts } from "@app/lib/api/sandbox/frame_mounts";
 import { getSandboxImage } from "@app/lib/api/sandbox/image";
@@ -217,7 +217,7 @@ export class FrameSandboxAdapter {
           if (imageResult.isErr()) {
             return imageResult;
           }
-          const fsResult = await DustFileSystem.forFrameSandboxProvisioning(
+          const fsResult = await UdayFileSystem.forFrameSandboxProvisioning(
             auth,
             frame,
             { sandboxOnlyMounts: frameSandboxOnlyMounts(frame) }

@@ -4,6 +4,9 @@ import type { PodTasksCreateTasksInput } from "@app/lib/api/actions/servers/pod_
 import { useMemberDetails } from "@app/lib/swr/assistants";
 import type { PodTaskSourceType } from "@app/types/project_task";
 import type { LightWorkspaceType, UserType } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import {
   BookOpen01,
   Checkbox,
@@ -17,10 +20,7 @@ import {
   MicrosoftLogo,
   NotionLogo,
   SlackLogo,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
-import { Plural, Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import type { ComponentType } from "react";
 import { useMemo } from "react";
 
@@ -83,7 +83,7 @@ export function PodTasksCreateValidationDetails({
   const { t } = useLingui();
   const { podLabel, isPodLabelLoading } = usePodLabel({
     owner,
-    dustPodUri: input.dustPod?.uri,
+    udayPodUri: input.udayPod?.uri,
     conversationId,
   });
 

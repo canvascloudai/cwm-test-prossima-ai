@@ -5,13 +5,13 @@ import { validateConfiguredJsonSchema } from "@app/lib/actions/mcp_internal_acti
 import type { ProjectConfiguration } from "@app/lib/api/assistant/configuration/types";
 import type { MCPServerViewType } from "@app/lib/api/mcp";
 import type { AdditionalConfigurationType } from "@app/lib/models/agent/actions/mcp";
-import type { DustAppRunConfigurationType } from "@app/types/app";
+import type { UdayAppRunConfigurationType } from "@app/types/app";
 import type { DataSourceViewSelectionConfigurations } from "@app/types/data_source_view";
 import type { WhitelistableFeature } from "@app/types/shared/feature_flags";
 import type { TimeFrame } from "@app/types/shared/utils/time_frame";
-import type { Icon } from "@dust-tt/sparkle";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
+import type { Icon } from "@uday-tt/sparkle";
 import type { JSONSchema7 as JSONSchema } from "json-schema";
 import type { ComponentProps } from "react";
 import { z } from "zod";
@@ -117,7 +117,7 @@ export const getCapabilityFormSchema = (
           return ctx.addIssue({
             code: z.ZodIssueCode.custom,
             path: ["configuration.jsonSchema"],
-            // oxlint-disable-next-line dust/noRawErrorMessageInUi -- client-side validation message, not an API error.
+            // oxlint-disable-next-line uday/noRawErrorMessageInUi -- client-side validation message, not an API error.
             message: parsedSchema.error.message,
           });
         }
@@ -142,8 +142,8 @@ type AgentBuilderMCPServerConfiguration = {
   childAgentId: string | null;
   timeFrame: TimeFrame | null;
   additionalConfiguration: AdditionalConfigurationType;
-  dustAppConfiguration: DustAppRunConfigurationType | null;
-  dustProject: ProjectConfiguration | null;
+  udayAppConfiguration: UdayAppRunConfigurationType | null;
+  udayProject: ProjectConfiguration | null;
   jsonSchema: JSONSchema | null;
   _jsonSchemaString: string | null;
   secretName: string | null;

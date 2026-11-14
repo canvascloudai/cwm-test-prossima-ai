@@ -77,7 +77,7 @@ export const DisplayOnly: StoryObj = {
         Agent can decide to trigger a reasoning model for complex tasks such as
         multi-step analysis, planning, or math. Learn more in{" "}
         <Hoverable
-          href="https://docs.dust.tt"
+          href="https://uday.prossimatech.com/docs"
           target="_blank"
           rel="noopener noreferrer"
           variant="primary"

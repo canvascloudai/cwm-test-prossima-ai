@@ -152,7 +152,7 @@ describe("analyticsConsumptionHref", () => {
       dimension: "model",
       filter: { agent: { "8oGtWFRlPa": "Support" } },
     });
-    const url = new URL(href, "https://dust.tt");
+    const url = new URL(href, "https://uday.prossimatech.com");
 
     expect(url.pathname).toBe(`/w/${WORKSPACE_ID}/analytics/consumption`);
     expect(url.search).toBe("");

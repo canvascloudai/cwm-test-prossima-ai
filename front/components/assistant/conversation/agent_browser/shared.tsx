@@ -1,15 +1,18 @@
 import { AgentDetailsDropdownMenu } from "@app/components/assistant/details/AgentDetailsButtonBar";
-import { getAgentDisplayDescription } from "@app/lib/dust_provided_descriptions";
 import type { TrackingAction, TrackingExtra } from "@app/lib/tracking";
 import {
   TRACKING_ACTIONS,
   TRACKING_AREAS,
   trackEvent,
 } from "@app/lib/tracking";
+import { getAgentDisplayDescription } from "@app/lib/uday_provided_descriptions";
 import type { LightAgentConfigurationType } from "@app/types/assistant/agent";
 import { isGlobalAgentId } from "@app/types/assistant/assistant";
 import type { TagType } from "@app/types/tag";
 import type { WorkspaceType } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   AssistantCard,
   AssistantCardMore,
@@ -22,10 +25,7 @@ import {
   DropdownMenuLabel,
   SearchDropdownMenu,
   Spinner,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useInView } from "react-intersection-observer";
 

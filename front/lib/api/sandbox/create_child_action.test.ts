@@ -168,9 +168,9 @@ describe("createSandboxChildAction", () => {
       jsonSchema: null,
       additionalConfiguration: {},
       mcpServerViewId: "sandbox-server-view",
-      dustAppConfiguration: null,
+      udayAppConfiguration: null,
       secretName: null,
-      dustProject: null,
+      udayProject: null,
       internalMCPServerId: null,
       availability: "manual",
       permission: "never_ask",
@@ -302,7 +302,7 @@ describe("createSandboxChildAction", () => {
     const { run } = await RunFactory.createWithUsage(auth);
     await Promise.all([
       AgentMessageModel.update(
-        { runIds: [run.dustRunId] },
+        { runIds: [run.udayRunId] },
         {
           where: {
             id: agentMessage.agentMessageId,
@@ -311,7 +311,7 @@ describe("createSandboxChildAction", () => {
         }
       ),
       AgentStepContentModel.update(
-        { dustRunId: run.dustRunId },
+        { udayRunId: run.udayRunId },
         {
           where: {
             id: parentAction.stepContent.id,
@@ -605,7 +605,7 @@ describe("createSandboxChildAction", () => {
     });
 
     const result = await callChildTool(
-      { query: "dust" },
+      { query: "uday" },
       { serverViewId: websearchView.sId, toolName: "websearch" }
     );
     if (result.isErr()) {

@@ -15,7 +15,7 @@ describe("buildAccessRequestEmailCopy", () => {
       }
     );
 
-    expect(copy.subject).toBe("[Dust] Ada requests access to the Jira tools");
+    expect(copy.subject).toBe("[Uday] Ada requests access to the Jira tools");
     expect(copy.content).toContain("I need it for triage.");
     expect(copy.action?.url).toBe("mailto:ada@example.com");
   });

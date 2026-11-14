@@ -1,4 +1,4 @@
-# Benchmark results — dfs v2 on dust-dev
+# Benchmark results — dfs v2 on uday-dev
 
 2026-10-04. Live GCP nodes; unchanged v1 API. Initial server build `34ef74fc263a`; subsequent
 server/client revisions are recorded with each run. The xattrs runs change the shared FUSE client.
@@ -167,7 +167,7 @@ These are single runs, not statistical estimates.
 
 Writeback values exclude work already completed during untar/the workload; do not add it twice.
 
-### dfs v2 [dust-dev, 10,000 files — initially empty]
+### dfs v2 [uday-dev, 10,000 files — initially empty]
 
 Validated report: `/var/log/dfs-bench/vfs-10k-1`.
 
@@ -207,7 +207,7 @@ interruption described above. The corpus was not re-imported.
 
 Corpus manifest SHA256: `67fdf87da1a1b94bc1f6482f00b912c1010d512a907846e5747ba9c893d8a3c1`.
 
-### dfs v2 [dust-dev, 10,000 files — existing 10k retained]
+### dfs v2 [uday-dev, 10,000 files — existing 10k retained]
 
 Validated report: `/var/log/dfs-bench/vfs-10k-2`.
 
@@ -354,7 +354,7 @@ tuning comparison would need repeated runs controlling proxy placement and resta
 RPC counters include directory/manifest/setup work and can overlap; they are not exclusive FDB
 phase timings. The only population RPC errors were the same 10,102 expected missing-name lookups.
 
-### dfs v2 [dust-dev, 10,000 files — FDB latency defaults]
+### dfs v2 [uday-dev, 10,000 files — FDB latency defaults]
 
 Validated report: `/var/log/dfs-bench/vfs-10k-defaults-1`.
 
@@ -416,7 +416,7 @@ comparison**: that earlier run had its GRV proxy in `a`, different retained data
 interactive server. The figures do not establish a causal gain or regression from read overlap.
 Normal FDB durability is already included; there is no additional persistence drain.
 
-### dfs v2 [dust-dev, 10,000 files — read overlap, original topology]
+### dfs v2 [uday-dev, 10,000 files — read overlap, original topology]
 
 Validated report: `/var/log/dfs-bench/vfs-10k-step2`. All raw JSON/logs remain outside Git.
 Server SHA256: `f3fe173f1d3b1a1a84342a040f784291ca711ea9ed49b06d3bad9ca4bf30bd06`.
@@ -515,7 +515,7 @@ Untar was **29.79% faster** in this comparison: **416.984 s**, or **41.6984 ms/f
 writeback was **0.000305 s** after untar and **0.000125 s** after the suite; shutdown took **0.032 s**.
 FDB durability is included in foreground writes; there is no additional persistence drain.
 
-### dfs v2 [dust-dev, 10,000 files — preferred transaction node]
+### dfs v2 [uday-dev, 10,000 files — preferred transaction node]
 
 Validated report: `/var/log/dfs-bench/vfs-10k-step2-transaction-node`. Raw JSON/logs remain outside Git.
 
@@ -629,7 +629,7 @@ Reproducibility: 10,000 files, 100 directories, 177,499,149 bytes; manifest SHA-
 Client kernel caching/writeback settings are unchanged; supported xattrs share the inode TTL.
 Raw JSON/logs remain outside Git.
 
-### dfs v2 [dust-dev, 10,000 files — xattr filtering]
+### dfs v2 [uday-dev, 10,000 files — xattr filtering]
 
 Validated report: `/var/log/dfs-bench/vfs-10k-xattrs-filter`.
 
@@ -664,7 +664,7 @@ Validated report: `/var/log/dfs-bench/vfs-10k-xattrs-filter`.
 +--------------+------------------------------------------------+-------+-----------+--------+
 ```
 
-### dfs v2 [dust-dev, 10,000 files — xattr filtering + cache]
+### dfs v2 [uday-dev, 10,000 files — xattr filtering + cache]
 
 Validated report: `/var/log/dfs-bench/vfs-10k-xattrs-cache`.
 
@@ -783,7 +783,7 @@ Corpus: 10,000 files, 100 directories, 177,499,149 bytes; manifest SHA-256
 Reports: `/var/log/dfs-bench/vfs-10k-writeback` and
 `/var/log/dfs-bench/deep-10k-writeback`. Raw JSON/logs/credentials remain outside Git.
 
-### dfs v2 [dust-dev, 10,000 files — server writeback]
+### dfs v2 [uday-dev, 10,000 files — server writeback]
 
 ```text
 +--------------+------------------------------------------------+-------+-----------+--------+
@@ -905,7 +905,7 @@ Corpus: 10,000 files, 100 directories, 177,499,149 bytes; manifest SHA-256
 Reports: `/var/log/dfs-bench/vfs-10k-object-locks-2` and
 `/var/log/dfs-bench/deep-10k-object-locks-2`. Raw JSON/logs/credentials remain outside Git.
 
-### dfs v2 [dust-dev, 10,000 files — per-object locks]
+### dfs v2 [uday-dev, 10,000 files — per-object locks]
 
 ```text
 +--------------+------------------------------------------------+-------+------------+--------+

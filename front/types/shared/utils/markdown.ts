@@ -119,7 +119,7 @@ function replaceInstructionBlocks(text: string): string {
   );
 }
 
-function replaceDustDirectives(text: string): string {
+function replaceUdayDirectives(text: string): string {
   let out = text;
   out = replaceVisualizationBlocks(out);
   out = replaceInstructionBlocks(out);
@@ -160,9 +160,9 @@ export function decodeHtmlEntities(text: string): string {
 
 /**
  * Turns message content (user or agent) into plain text for previews and
- * notifications. Resolves Dust-specific directives, then strips standard
+ * notifications. Resolves Uday-specific directives, then strips standard
  * markdown. Citations (`:cite[…]`) are left intact.
  */
 export function stripMarkdown(text: string): string {
-  return decodeHtmlEntities(removeMarkdown(replaceDustDirectives(text)));
+  return decodeHtmlEntities(removeMarkdown(replaceUdayDirectives(text)));
 }

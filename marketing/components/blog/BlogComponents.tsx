@@ -1,4 +1,4 @@
-import { LegacyButton as Button, Chip, LinkWrapper } from "@dust-tt/sparkle";
+import { LegacyButton as Button, Chip, LinkWrapper } from "@uday-tt/sparkle";
 import { Grid, H1, P } from "@marketing/components/home/ContentComponents";
 import { contentfulImageLoader } from "@marketing/lib/contentful/imageLoader";
 import type { BlogPostSummary } from "@marketing/lib/contentful/types";
@@ -15,8 +15,8 @@ export function BlogHeader() {
   return (
     <div className="col-span-12 flex flex-col items-center gap-0 pt-1 text-center">
       <Image
-        src="/static/landing/about/Dust_Fade.png"
-        alt="Dust"
+        src="/static/landing/about/Uday_Fade.png"
+        alt="Uday"
         width={112}
         height={112}
         className="h-28 w-28"
@@ -24,7 +24,7 @@ export function BlogHeader() {
       />
       <H1 className="text-5xl">Blog</H1>
       <P className="max-w-2xl text-center text-muted-foreground">
-        Learn more about Dust, get product updates, AI agents best practices and
+        Learn more about Uday, get product updates, AI agents best practices and
         more.
       </P>
     </div>

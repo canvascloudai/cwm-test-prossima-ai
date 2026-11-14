@@ -81,7 +81,7 @@ function pendingConnection({
           hashOAuthFinalizeNonce(finalizeNonce),
         ...extraMetadata,
       },
-      redirect_uri: "https://dust.tt/oauth/github/finalize",
+      redirect_uri: "https://uday.prossimatech.com/oauth/github/finalize",
     },
   };
 }
@@ -360,7 +360,7 @@ describe("createConnectionAndGetSetupUrl", () => {
       "isExtraConfigValid"
     ).mockReturnValue(true);
     vi.spyOn(GithubOAuthProvider.prototype, "setupUri").mockReturnValue(
-      "https://github.com/apps/dust/installations/new?state=con_created-secret"
+      "https://github.com/apps/uday/installations/new?state=con_created-secret"
     );
 
     mocks.createConnection.mockImplementation(
@@ -372,7 +372,7 @@ describe("createConnectionAndGetSetupUrl", () => {
             provider: "github",
             status: "pending",
             metadata,
-            redirect_uri: "https://dust.tt/oauth/github/finalize",
+            redirect_uri: "https://uday.prossimatech.com/oauth/github/finalize",
           },
         })
     );
@@ -419,7 +419,7 @@ function shopifyConnection(): OAuthConnectionType {
     provider: "shopify",
     status: "pending",
     related_credential_id: "cred_shopify",
-    redirect_uri: "https://dust.tt/oauth/shopify/finalize",
+    redirect_uri: "https://uday.prossimatech.com/oauth/shopify/finalize",
     metadata: {
       client_id: "shopify-client",
       shopify_store_domain: "my-store.myshopify.com",
@@ -567,49 +567,45 @@ describe("Shopify OAuth setup", () => {
     });
   });
 
-  it.each(["credential lookup failure", "legacy shared app"])(
-    "does not fall back to caller credentials for %s when reconnecting",
-    async (failure) => {
-      const { workspace, authenticator } = await createResourceTest({
-        role: "admin",
-      });
-      const server = await RemoteMCPServerFactory.create(workspace);
-      await MCPServerConnectionFactory.remote(
-        authenticator,
-        server,
-        "workspace"
-      );
-      mocks.getConnectionMetadata.mockResolvedValue(
-        failure === "credential lookup failure"
-          ? new Err({
-              code: "internal_server_error",
-              message: "OAuth unavailable",
-            })
-          : new Ok({
-              connection: {
-                ...shopifyConnection(),
-                related_credential_id: null,
-              },
-            })
-      );
-      const createConnection = mocks.createConnection;
+  it.each([
+    "credential lookup failure",
+    "legacy shared app",
+  ])("does not fall back to caller credentials for %s when reconnecting", async (failure) => {
+    const { workspace, authenticator } = await createResourceTest({
+      role: "admin",
+    });
+    const server = await RemoteMCPServerFactory.create(workspace);
+    await MCPServerConnectionFactory.remote(authenticator, server, "workspace");
+    mocks.getConnectionMetadata.mockResolvedValue(
+      failure === "credential lookup failure"
+        ? new Err({
+            code: "internal_server_error",
+            message: "OAuth unavailable",
+          })
+        : new Ok({
+            connection: {
+              ...shopifyConnection(),
+              related_credential_id: null,
+            },
+          })
+    );
+    const createConnection = mocks.createConnection;
 
-      const res = await createConnectionAndGetSetupUrl(
-        authenticator,
-        "shopify",
-        "platform_actions",
-        {
-          mcp_server_id: server.sId,
-          client_id: "other-client",
-          client_secret: "other-secret",
-          shopify_store_domain: "other-store.myshopify.com",
-        }
-      );
+    const res = await createConnectionAndGetSetupUrl(
+      authenticator,
+      "shopify",
+      "platform_actions",
+      {
+        mcp_server_id: server.sId,
+        client_id: "other-client",
+        client_secret: "other-secret",
+        shopify_store_domain: "other-store.myshopify.com",
+      }
+    );
 
-      expect(res.isErr()).toBe(true);
-      expect(createConnection).not.toHaveBeenCalled();
-    }
-  );
+    expect(res.isErr()).toBe(true);
+    expect(createConnection).not.toHaveBeenCalled();
+  });
 });
 
 describe("Shopify OAuth finalization", () => {

@@ -2,13 +2,13 @@ import { VALIDATION_MESSAGES } from "@app/components/agent_builder/capabilities/
 import {
   childAgentIdSchema,
   dataSourceConfigurationSchema,
-  dustAppConfigurationSchema,
-  dustProjectSchema,
   jsonSchemaFieldSchema,
   jsonSchemaStringSchema,
   mcpServerViewIdSchema,
   mcpTimeFrameSchema,
   secretNameSchema,
+  udayAppConfigurationSchema,
+  udayProjectSchema,
 } from "@app/components/shared/tools_picker/types";
 import type { MCPServerRequirements } from "@app/lib/actions/mcp_internal_actions/input_configuration";
 import type { MessageDescriptor } from "@lingui/core";
@@ -62,16 +62,16 @@ function createDynamicConfigurationFields(
           message: t(VALIDATION_MESSAGES.childAgent.required),
         })
       : z.null(),
-    dustAppConfiguration: requirements.requiresDustAppConfiguration
-      ? dustAppConfigurationSchema.refine((val) => val !== null, {
-          message: t(VALIDATION_MESSAGES.dustApp.required),
+    udayAppConfiguration: requirements.requiresUdayAppConfiguration
+      ? udayAppConfigurationSchema.refine((val) => val !== null, {
+          message: t(VALIDATION_MESSAGES.udayApp.required),
         })
       : z.null(),
-    dustProject: requirements.requiresDustProjectConfiguration
-      ? dustProjectSchema.refine((val) => val !== null, {
-          message: t(VALIDATION_MESSAGES.dustProject.required),
+    udayProject: requirements.requiresUdayProjectConfiguration
+      ? udayProjectSchema.refine((val) => val !== null, {
+          message: t(VALIDATION_MESSAGES.udayProject.required),
         })
-      : dustProjectSchema,
+      : udayProjectSchema,
     secretName: requirements.developerSecretSelection
       ? requirements.developerSecretSelection === "required"
         ? secretNameSchema.refine((val) => val !== null, {
@@ -180,8 +180,8 @@ function createDefaultConfigurationSchema() {
   return z.object({
     ...createBaseConfigurationFields(),
     childAgentId: childAgentIdSchema,
-    dustAppConfiguration: dustAppConfigurationSchema,
-    dustProject: dustProjectSchema,
+    udayAppConfiguration: udayAppConfigurationSchema,
+    udayProject: udayProjectSchema,
     additionalConfiguration: z.object({}),
   });
 }

@@ -34,7 +34,7 @@ jobs:
         with:
           create_credentials_file: true
           workload_identity_provider: "projects/357744735673/locations/global/workloadIdentityPools/github-pool-apps/providers/github-provider-apps"
-          service_account: "github-build-invoker@dust-infra.iam.gserviceaccount.com"
+          service_account: "github-build-invoker@uday-infra.iam.gserviceaccount.com"
 
       - name: "Set up Cloud SDK"
         uses: "google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db" # v3.0.1
@@ -47,7 +47,7 @@ jobs:
             front-edge) IMAGE="front-api-edge" ;;
             *) IMAGE="${{ inputs.component }}" ;;
           esac
-          IMAGE_REPO="us-central1-docker.pkg.dev/dust-infra/dust-images/${IMAGE}"
+          IMAGE_REPO="us-central1-docker.pkg.dev/uday-infra/uday-images/${IMAGE}"
 
           echo "Latest tags in ${IMAGE_REPO}:"
           echo "-------------------------------------------"

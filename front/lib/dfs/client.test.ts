@@ -82,89 +82,89 @@ describe("DfsClient", () => {
     expect(transport.calls).toHaveLength(0);
   });
 
-  it.each([undefined, ""])(
-    "stats virtual and real objects with per-item errors, exact versions, and MIME type %j",
-    async (mimeType) => {
-      const { client, transport } = setup({
-        Stat: new Ok({
-          results: [
-            {
-              object: wireAttr(ROOT_ID, {
-                id: { root: true },
-                name: "",
-                kind: "DIRECTORY",
-                size: "0",
-                metadata: {
-                  created: "0",
-                  mimeType: "inode/directory",
-                  xattrs: {},
-                },
-              }),
-            },
-            {
-              object: wireAttr(FILE_ID, {
-                attrVersion: MAX_UINT64.toString(),
-                grantsVersion: MAX_UINT64.toString(),
-                storeVersion: "9223372036854775807",
-                metadata: {
-                  created: "1600000000000",
-                  mimeType,
-                  xattrs: { "user.tag": Buffer.from("v") },
-                },
-              }),
-            },
-            { error: { code: "NOT_FOUND" } },
-          ],
-        }),
-      });
+  it.each([
+    undefined,
+    "",
+  ])("stats virtual and real objects with per-item errors, exact versions, and MIME type %j", async (mimeType) => {
+    const { client, transport } = setup({
+      Stat: new Ok({
+        results: [
+          {
+            object: wireAttr(ROOT_ID, {
+              id: { root: true },
+              name: "",
+              kind: "DIRECTORY",
+              size: "0",
+              metadata: {
+                created: "0",
+                mimeType: "inode/directory",
+                xattrs: {},
+              },
+            }),
+          },
+          {
+            object: wireAttr(FILE_ID, {
+              attrVersion: MAX_UINT64.toString(),
+              grantsVersion: MAX_UINT64.toString(),
+              storeVersion: "9223372036854775807",
+              metadata: {
+                created: "1600000000000",
+                mimeType,
+                xattrs: { "user.tag": Buffer.from("v") },
+              },
+            }),
+          },
+          { error: { code: "NOT_FOUND" } },
+        ],
+      }),
+    });
 
-      const res = await client.stat({
-        objectIds: ["root", FILE_ID, "shared"],
-        includeMetadata: true,
-      });
+    const res = await client.stat({
+      objectIds: ["root", FILE_ID, "shared"],
+      includeMetadata: true,
+    });
 
-      expect(transport.calls[0].request).toEqual({
-        objectIds: [{ root: true }, wireRef(FILE_ID), { shared: true }],
-        includeMetadata: true,
-      });
-      expect(res.isOk()).toBe(true);
-      if (!res.isOk()) {
-        return;
-      }
-      const [root, file, shared] = res.value.results;
-      expect(root).toMatchObject({
-        status: "ok",
-        object: {
-          id: "root",
-          name: "",
-          kind: "directory",
-          metadata: { createdMs: 0, xattrs: {} },
-        },
-      });
-      expect(file).toMatchObject({
-        status: "ok",
-        object: {
-          id: FILE_ID,
-          name: "notes.txt",
-          size: 5,
-          mode: 0o600,
-          mtimeMs: 1700000000000,
-          attrVersion: MAX_UINT64,
-          contentVersion: BigInt("2"),
-          grantsVersion: MAX_UINT64,
-          storeVersion: BigInt("9223372036854775807"),
-          metadata: { createdMs: 1600000000000, mimeType },
-        },
-      });
-      if (file.status === "ok") {
-        expect(file.object.atimeMs).toBeUndefined();
-        expect(
-          Buffer.from(file.object.metadata?.xattrs["user.tag"] ?? []).toString()
-        ).toBe("v");
-      }
-      expect(shared).toEqual({ status: "error", errorCode: "not_found" });
+    expect(transport.calls[0].request).toEqual({
+      objectIds: [{ root: true }, wireRef(FILE_ID), { shared: true }],
+      includeMetadata: true,
+    });
+    expect(res.isOk()).toBe(true);
+    if (!res.isOk()) {
+      return;
     }
-  );
+    const [root, file, shared] = res.value.results;
+    expect(root).toMatchObject({
+      status: "ok",
+      object: {
+        id: "root",
+        name: "",
+        kind: "directory",
+        metadata: { createdMs: 0, xattrs: {} },
+      },
+    });
+    expect(file).toMatchObject({
+      status: "ok",
+      object: {
+        id: FILE_ID,
+        name: "notes.txt",
+        size: 5,
+        mode: 0o600,
+        mtimeMs: 1700000000000,
+        attrVersion: MAX_UINT64,
+        contentVersion: BigInt("2"),
+        grantsVersion: MAX_UINT64,
+        storeVersion: BigInt("9223372036854775807"),
+        metadata: { createdMs: 1600000000000, mimeType },
+      },
+    });
+    if (file.status === "ok") {
+      expect(file.object.atimeMs).toBeUndefined();
+      expect(
+        Buffer.from(file.object.metadata?.xattrs["user.tag"] ?? []).toString()
+      ).toBe("v");
+    }
+    expect(shared).toEqual({ status: "error", errorCode: "not_found" });
+  });
 
   it("returns invalid_input for a malformed object id without calling the server", async () => {
     const { client, transport } = setup({});
@@ -357,44 +357,44 @@ describe("DfsClient", () => {
     }
   });
 
-  it.each([undefined, "0190c3a0b1c47aaa9bbbccccddddeeee"])(
-    "encodes a move with destination %s",
-    async (targetId) => {
-      const { client, transport } = setup({
-        Apply: new Ok({
-          results: [{ mutation: { object: wireAttr(FILE_ID), related: [] } }],
-        }),
-      });
+  it.each([
+    undefined,
+    "0190c3a0b1c47aaa9bbbccccddddeeee",
+  ])("encodes a move with destination %s", async (targetId) => {
+    const { client, transport } = setup({
+      Apply: new Ok({
+        results: [{ mutation: { object: wireAttr(FILE_ID), related: [] } }],
+      }),
+    });
 
-      const res = await client.apply({
-        operations: [
-          {
-            type: "move",
-            objectId: FILE_ID,
-            parentId: ROOT_ID,
-            targetId,
+    const res = await client.apply({
+      operations: [
+        {
+          type: "move",
+          objectId: FILE_ID,
+          parentId: ROOT_ID,
+          targetId,
+          name: "renamed.txt",
+          replace: false,
+        },
+      ],
+    });
+
+    expect(res.isOk()).toBe(true);
+    expect(transport.calls[0].request).toEqual({
+      operations: [
+        {
+          move: {
+            objectId: wireId(FILE_ID),
+            parentId: wireId(ROOT_ID),
+            targetId: targetId === undefined ? undefined : wireId(targetId),
             name: "renamed.txt",
             replace: false,
           },
-        ],
-      });
-
-      expect(res.isOk()).toBe(true);
-      expect(transport.calls[0].request).toEqual({
-        operations: [
-          {
-            move: {
-              objectId: wireId(FILE_ID),
-              parentId: wireId(ROOT_ID),
-              targetId: targetId === undefined ? undefined : wireId(targetId),
-              name: "renamed.txt",
-              replace: false,
-            },
-          },
-        ],
-      });
-    }
-  );
+        },
+      ],
+    });
+  });
 
   it("encodes update patches, removing xattrs whose value is omitted", async () => {
     const { client, transport } = setup({

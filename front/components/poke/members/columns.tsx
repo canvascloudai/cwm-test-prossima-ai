@@ -7,8 +7,8 @@ import type {
 import { MEMBERSHIP_SEAT_TYPES } from "@app/types/memberships";
 import type { ActiveRoleType, RoleType } from "@app/types/user";
 import { ASSIGNABLE_ROLES } from "@app/types/user";
-import { Button, Trash01 } from "@dust-tt/sparkle";
 import type { ColumnDef } from "@tanstack/react-table";
+import { Button, Trash01 } from "@uday-tt/sparkle";
 
 export type MemberDisplayType = {
   createdAt: number;

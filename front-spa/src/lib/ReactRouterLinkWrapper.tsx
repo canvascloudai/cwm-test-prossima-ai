@@ -1,5 +1,5 @@
-import { isSafeHref } from "@dust-tt/front/lib/utils/source_urls";
-import type { SparkleLinkProps } from "@dust-tt/sparkle";
+import { isSafeHref } from "@uday-tt/front/lib/utils/source_urls";
+import type { SparkleLinkProps } from "@uday-tt/sparkle";
 import { forwardRef } from "react";
 import { Link } from "react-router-dom";
 import url from "url";

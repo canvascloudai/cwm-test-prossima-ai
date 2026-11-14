@@ -14,7 +14,7 @@ msgstr ""
 "Plural-Forms: \n"
 
 #: front/components/file_explorer/CoEditionBadge.tsx
-msgid "This editor for Markdown files is an unstable alpha from the Co-edition initiative. It is only enabled on the Dust workspace while we build it."
+msgid "This editor for Markdown files is an unstable alpha from the Co-edition initiative. It is only enabled on the Uday workspace while we build it."
 msgstr ""
 
 #: front/components/file_explorer/CoEditionBadge.tsx

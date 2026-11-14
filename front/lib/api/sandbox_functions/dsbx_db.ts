@@ -17,14 +17,14 @@ import { Err, Ok } from "@app/types/shared/result";
 import { normalizeError } from "@app/types/shared/utils/error_utils";
 import { z } from "zod";
 
-import type { DbErrorKind } from "../../../../cli/dust-sandbox/functions-runner/types/db";
+import type { DbErrorKind } from "../../../../cli/uday-sandbox/functions-runner/types/db";
 
 const DSBX_BIN_PATH = "/opt/bin/dsbx";
 const DB_EXEC_TIMEOUT_MS = 60 * 1000;
 
 // The two error envelopes a dsbx db command can print: the runner's typed `{ok:false}`
-// (DbCommandError in cli/dust-sandbox/functions-runner/db/common.ts) and dsbx's own bare
-// `{error}` (emit_error in cli/dust-sandbox/src/commands/function/mod.rs).
+// (DbCommandError in cli/uday-sandbox/functions-runner/db/common.ts) and dsbx's own bare
+// `{error}` (emit_error in cli/uday-sandbox/src/commands/function/mod.rs).
 const dbErrorEnvelopeSchema = z.union([
   z.object({
     ok: z.literal(false),
@@ -138,7 +138,7 @@ async function execDbCommandOnReadySandbox<S extends z.ZodTypeAny>(
   });
 }
 
-// Success mirrors the reconcile result in cli/dust-sandbox/functions-runner/db/reconcile.ts.
+// Success mirrors the reconcile result in cli/uday-sandbox/functions-runner/db/reconcile.ts.
 const reconcileEnvelopeSchema = z.union([
   z.object({
     ok: z.literal(true),
@@ -200,7 +200,7 @@ export async function reconcileDatabaseOnReadySandbox(
   );
 }
 
-// Success mirrors the `dsbx db list` envelope in cli/dust-sandbox/src/commands/db/list.rs.
+// Success mirrors the `dsbx db list` envelope in cli/uday-sandbox/src/commands/db/list.rs.
 const listEnvelopeSchema = z.union([
   z.object({
     ok: z.literal(true),
@@ -246,7 +246,7 @@ const schemaEnvelopeSchema = z.union([
 ]);
 
 // Non-mounted scratch root for regenerated schema files (cf. BUILD_STAGING_ROOT).
-const DB_SCHEMA_STAGING_ROOT = "/tmp/dust-sandbox-db-schemas";
+const DB_SCHEMA_STAGING_ROOT = "/tmp/uday-sandbox-db-schemas";
 // Read-back bound for a regenerated schema file: the exec that writes it imports workload code, so
 // the file size is workload-controlled. Far above any real drizzle schema.
 const DB_SCHEMA_MAX_BYTES = 4 * 1024 * 1024;
@@ -313,7 +313,7 @@ export async function getDatabaseSchemaOnReadySandbox(
   return new Ok(fileResult.value.toString("utf8"));
 }
 
-// Success mirrors QueryOutcome in cli/dust-sandbox/functions-runner/db/query.ts.
+// Success mirrors QueryOutcome in cli/uday-sandbox/functions-runner/db/query.ts.
 const queryEnvelopeSchema = z.union([
   z.object({
     ok: z.literal(true),
@@ -341,7 +341,7 @@ export interface QueryDatabaseResult {
 /**
  * `dsbx db query`: execute one SQL statement (stdin) against a live database. The runner allows
  * SELECT and DML but refuses DDL/PRAGMA/ATTACH, so the schema only evolves through reconcile.
- * Results are capped by the runner (see `collectRows` in cli/dust-sandbox/functions-runner), which
+ * Results are capped by the runner (see `collectRows` in cli/uday-sandbox/functions-runner), which
  * bounds what flows back through Front.
  */
 export async function queryDatabaseOnReadySandbox(

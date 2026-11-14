@@ -12,8 +12,8 @@ import type {
   SkillWithoutInstructionsAndToolsType,
   SkillWithRelationsType,
 } from "@app/types/assistant/skill_configuration";
-import { cn, DustLogoSquare, PuzzlePiece01 } from "@dust-tt/sparkle";
-import type { AvatarSizeType } from "@dust-tt/sparkle/dist/esm/components/Avatar";
+import { cn, PuzzlePiece01, UdayLogoSquare } from "@uday-tt/sparkle";
+import type { AvatarSizeType } from "@uday-tt/sparkle/dist/esm/components/Avatar";
 import React from "react";
 
 export const SKILL_ICON = PuzzlePiece01;
@@ -35,7 +35,7 @@ type SkillAvatarIconInput =
       "editedBy" | "icon"
     >;
 
-export function isDustProvidedSkill(
+export function isUdayProvidedSkill(
   skill: Pick<
     SkillListItemType | SkillWithoutInstructionsAndToolsType,
     "editedBy"
@@ -57,11 +57,11 @@ export function getSkillAvatarIcon(
   input: SkillAvatarIconInput
 ): React.ComponentType<SkillAvatarIconProps> {
   let iconString: string | null;
-  let isDustProvided = false;
+  let isUdayProvided = false;
 
   if (isSkillAvatarIconSkill(input)) {
     iconString = input.icon;
-    isDustProvided = isDustProvidedSkill(input);
+    isUdayProvided = isUdayProvidedSkill(input);
   } else {
     iconString = input;
   }
@@ -94,7 +94,7 @@ export function getSkillAvatarIcon(
       });
   }
 
-  if (!isDustProvided) {
+  if (!isUdayProvided) {
     return SkillAvatar;
   }
 
@@ -104,7 +104,7 @@ export function getSkillAvatarIcon(
     const relativeBadgeSize = size ?? "sm";
 
     return React.createElement(ResourceAvatarWithBadge, {
-      badgeIcon: DustLogoSquare,
+      badgeIcon: UdayLogoSquare,
       badgeSize: relativeBadgeSize,
       className: size ? className : undefined,
       icon: skillIcon,

@@ -960,7 +960,7 @@ export function creditStopMessage(
   switch (reason) {
     case "credits_exhausted":
       return isAdmin
-        ? "Your workspace has run out of credits. Please purchase more credits to continue using Dust."
+        ? "Your workspace has run out of credits. Please purchase more credits to continue using Uday."
         : "Your workspace has run out of credits. Please contact your administrator to purchase more credits.";
     case "user_cap_reached":
       return isAdmin
@@ -1030,7 +1030,7 @@ export async function finalizeCreditStop(
           blockedReason: reason,
         },
       },
-      runIds: agentLoopArgs.dustRunIds ?? [],
+      runIds: agentLoopArgs.udayRunIds ?? [],
     },
     agentMessage,
     conversation,

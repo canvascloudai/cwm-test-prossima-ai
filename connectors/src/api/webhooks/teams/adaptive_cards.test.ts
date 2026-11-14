@@ -2,7 +2,7 @@ import { getBotI18n } from "@connectors/lib/bot/i18n";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@connectors/lib/bot/conversation_utils", () => ({
-  makeDustAppUrl: (path: string) => `https://dust.tt${path}`,
+  makeUdayAppUrl: (path: string) => `https://uday.prossimatech.com${path}`,
 }));
 
 import { createErrorAdaptiveCard } from "./adaptive_cards";
@@ -15,17 +15,19 @@ describe("createErrorAdaptiveCard", () => {
       i18n: fr,
       error: "boom",
       workspaceId: "w1",
-      conversationUrl: "https://dust.tt/w/w1/conversation/c1",
+      conversationUrl: "https://uday.prossimatech.com/w/w1/conversation/c1",
     });
 
     const serialized = JSON.stringify(card);
     expect(serialized).toContain("❌ boom");
     expect(serialized).toContain(
-      "[Voir toute la conversation](https://dust.tt/w/w1/conversation/c1)"
+      "[Voir toute la conversation](https://uday.prossimatech.com/w/w1/conversation/c1)"
     );
     expect(serialized).toContain(
-      "[Parcourir les agents](https://dust.tt/w/w1/agent/new)"
+      "[Parcourir les agents](https://uday.prossimatech.com/w/w1/agent/new)"
     );
-    expect(serialized).toContain("[En savoir plus](https://dust.tt/home)");
+    expect(serialized).toContain(
+      "[En savoir plus](https://uday.prossimatech.com/home)"
+    );
   });
 });

@@ -45,7 +45,7 @@ msgid "Coming soon!"
 msgstr ""
 
 #: front/components/spaces/AddConnectionMenu.tsx
-msgid "Please email us at support@dust.tt for early access."
+msgid "Please email us at ashish@prossimatech.com for early access."
 msgstr ""
 
 #: front/components/spaces/AddConnectionMenu.tsx
@@ -153,7 +153,7 @@ msgid "Check Notion URL status"
 msgstr ""
 
 #: front/components/spaces/AdvancedNotionManagement.tsx
-msgid "Check if a URL exists in Notion and whether it's synced to Dust"
+msgid "Check if a URL exists in Notion and whether it's synced to Uday"
 msgstr ""
 
 #: front/components/spaces/AdvancedNotionManagement.tsx
@@ -173,7 +173,7 @@ msgid "Not found"
 msgstr ""
 
 #: front/components/spaces/AdvancedNotionManagement.tsx
-msgid "Dust:"
+msgid "Uday:"
 msgstr ""
 
 #: front/components/spaces/AdvancedNotionManagement.tsx
@@ -624,7 +624,7 @@ msgid "Scrape a website"
 msgstr ""
 
 #: front/components/spaces/SpaceCategoriesList.tsx
-msgid "Create a Dust App"
+msgid "Create a Uday App"
 msgstr ""
 
 #: front/components/spaces/SpaceCreateAppModal.tsx
@@ -767,7 +767,7 @@ msgid "We're going to make changes to data permissions spaces soon and are limit
 msgstr ""
 
 #: front/components/spaces/SpaceLayout.tsx
-msgid "The maximum number of spaces for this workspace has been reached. Please reach out at support@dust.tt to learn more."
+msgid "The maximum number of spaces for this workspace has been reached. Please reach out at ashish@prossimatech.com to learn more."
 msgstr ""
 
 #: front/components/spaces/SpaceManagedActionsViewsModal.tsx
@@ -787,7 +787,7 @@ msgid "Add connected data to space \"{spaceName}\""
 msgstr ""
 
 #: front/components/spaces/SpacePageHeaders.tsx
-msgid "Here you can authorize Connections and control what data Dust can access. Once connected, data can be distributed to Open Spaces (accessible to all workspace members) or Restricted Spaces (limited access)."
+msgid "Here you can authorize Connections and control what data Uday can access. Once connected, data can be distributed to Open Spaces (accessible to all workspace members) or Restricted Spaces (limited access)."
 msgstr ""
 
 #: front/components/spaces/SpacePageHeaders.tsx

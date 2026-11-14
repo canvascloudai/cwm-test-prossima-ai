@@ -87,7 +87,7 @@ export const FullPageLayout: Story = {
           title="@Gpt4"
           visual={
             <Avatar
-              visual="https://dust.tt/static/systemavatar/gpt4_avatar_full.png"
+              visual="https://uday.prossimatech.com/static/systemavatar/gpt4_avatar_full.png"
               size="sm"
             />
           }
@@ -99,7 +99,7 @@ export const FullPageLayout: Story = {
           action={<Button variant="outline" label="Manage" size="sm" />}
           visual={
             <Avatar
-              visual="https://dust.tt/static/droidavatar/Droid_Indigo_4.jpg"
+              visual="https://uday.prossimatech.com/static/droidavatar/Droid_Indigo_4.jpg"
               size="sm"
             />
           }
@@ -111,7 +111,7 @@ export const FullPageLayout: Story = {
           action={<Button variant="outline" label="Manage" size="sm" />}
           visual={
             <Avatar
-              visual="https://dust.tt/static/droidavatar/Droid_Pink_4.jpg"
+              visual="https://uday.prossimatech.com/static/droidavatar/Droid_Pink_4.jpg"
               size="sm"
             />
           }
@@ -124,7 +124,7 @@ export const FullPageLayout: Story = {
 };
 
 /**
- * Recreation of Dust's onboarding "Quick Guide for new members" screen,
+ * Recreation of Uday's onboarding "Quick Guide for new members" screen,
  * exercising multi-column **Page.Horizontal** / **Page.Vertical** layouts
  * with rich headings. Kept for design review of dense marketing-style
  * pages.
@@ -150,7 +150,7 @@ export const QuickStartGuide: Story = {
             Hello <br /> <span className="text-success-500">@mentions</span>
           </Page.H>
           <Page.P>
-            In Dust, you won't find just one AI agent, but multiple ones.
+            In Uday, you won't find just one AI agent, but multiple ones.
           </Page.P>
           <Page.P>
             You can call any agent at any time by typing “@” and the name of the
@@ -160,7 +160,7 @@ export const QuickStartGuide: Story = {
         <Page.Vertical sizing="grow">
           <img
             src="/static/quick_start_guide_input_bar.png"
-            alt="The Dust input bar with an @mention"
+            alt="The Uday input bar with an @mention"
           />
         </Page.Vertical>
       </Page.Horizontal>
@@ -187,7 +187,7 @@ export const QuickStartGuide: Story = {
             </span>
           </Page.P>
           <Page.P>
-            Agents can be provided by Dust, by your company (Company agents), by
+            Agents can be provided by Uday, by your company (Company agents), by
             your coworkers (Shared agents).
           </Page.P>
         </Page.Vertical>
@@ -239,7 +239,7 @@ export const QuickStartGuide: Story = {
 
         <Page.P>
           To augment your agents with knowledge, you give them data.
-          <br /> Data can come in different ways in Dust.{" "}
+          <br /> Data can come in different ways in Uday.{" "}
           <span className="font-bold">Here are the three main ways:</span>
         </Page.P>
         <Page.Horizontal>
@@ -249,7 +249,7 @@ export const QuickStartGuide: Story = {
               <Page.H variant="h6">Connections</Page.H>
             </div>
             <Page.P>
-              Notion, Slack, Google Drive... Dust can connect to multiple
+              Notion, Slack, Google Drive... Uday can connect to multiple
               platforms and synchronize your data.
             </Page.P>
           </Page.Vertical>
@@ -259,7 +259,7 @@ export const QuickStartGuide: Story = {
                 <Icon visual={Folder} /> <Page.H variant="h6">Folders</Page.H>
               </div>
             </Page.Horizontal>
-            <Page.P>Upload files (text, pdf, csv) directly in Dust.</Page.P>
+            <Page.P>Upload files (text, pdf, csv) directly in Uday.</Page.P>
           </Page.Vertical>
           <Page.Vertical sizing="grow">
             <Page.Horizontal>
@@ -268,7 +268,7 @@ export const QuickStartGuide: Story = {
               </div>
             </Page.Horizontal>
             <Page.P>
-              Any public website can be synced in Dust. Think FAQ, wikipedia
+              Any public website can be synced in Uday. Think FAQ, wikipedia
               pages, documentation...
             </Page.P>
           </Page.Vertical>
@@ -301,7 +301,7 @@ export const AssistantBuilder: Story = {
           <Page.Layout direction="vertical" gap="xs">
             <Page.H variant="h4">Description</Page.H>
             <Page.P variant="secondary">
-              The description helps your collaborators and Dust to understand
+              The description helps your collaborators and Uday to understand
               the purpose of the agent. It must be descriptive and short.
             </Page.P>
           </Page.Layout>
@@ -309,7 +309,7 @@ export const AssistantBuilder: Story = {
         <Page.Layout direction="vertical" align="center">
           <Avatar
             size="xl"
-            visual="https://dust.tt/static/droidavatar/Droid_Black_2.jpg/"
+            visual="https://uday.prossimatech.com/static/droidavatar/Droid_Black_2.jpg/"
           />
           <Button size="sm" variant="outline" label="Change" />
         </Page.Layout>
@@ -386,7 +386,7 @@ export const HelpScreen: Story = {
       <Page.Layout direction="vertical" gap="xs">
         <Page.SectionHeader title="Meet your smart friends" />
         <Page.P variant="secondary">
-          Dust is not just a single agent, it’s a full team at your service.{" "}
+          Uday is not just a single agent, it’s a full team at your service.{" "}
           <br />
           Each member has a specific set of skills.
         </Page.P>

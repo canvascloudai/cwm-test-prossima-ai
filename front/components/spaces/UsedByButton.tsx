@@ -6,6 +6,8 @@ import type {
   AgentsUsageType,
 } from "@app/types/data_source";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
+import { plural } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import {
   Avatar,
   Button,
@@ -18,9 +20,7 @@ import {
   DropdownMenuTrigger,
   PuzzlePiece01,
   Robot,
-} from "@dust-tt/sparkle";
-import { plural } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useState } from "react";
 
 type UsedByDropdownItem =

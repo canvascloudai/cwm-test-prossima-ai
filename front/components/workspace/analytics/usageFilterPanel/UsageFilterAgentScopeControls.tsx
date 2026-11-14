@@ -1,9 +1,9 @@
 import { FilterSection } from "@app/components/shared/filter_panel/FilterSection";
 import type { UsageFilterAgentScope } from "@app/components/workspace/analytics/usageFilter";
-import { Button } from "@dust-tt/sparkle";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import { Button } from "@uday-tt/sparkle";
 
 const SCOPE_LABEL: Record<UsageFilterAgentScope, MessageDescriptor> = {
   global: msg`Company`,

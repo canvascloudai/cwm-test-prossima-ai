@@ -17,7 +17,7 @@ describe("buildBalanceThresholdReachedEmailCopy", () => {
       );
 
     expect(subject).toBe(
-      "[Dust] Credit balance alert - your workspace balance dropped below 1,500 credits"
+      "[Uday] Credit balance alert - your workspace balance dropped below 1,500 credits"
     );
     expect(content).toContain("Remaining balance: 1,200 credits");
     expect(actionLabel).toBe("See usage details");
@@ -30,7 +30,7 @@ describe("buildBalanceThresholdReachedEmailCopy", () => {
     );
 
     expect(subject).toBe(
-      "[Dust] Le solde de crédits de votre workspace est passé sous 1 500 crédits"
+      "[Uday] Le solde de crédits de votre workspace est passé sous 1 500 crédits"
     );
     expect(actionLabel).toBe("Gérer les crédits");
   });

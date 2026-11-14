@@ -7,8 +7,8 @@ import { PinPodBannerButton } from "@app/components/pod/files/PinPodBannerButton
 import { PodFileTabButton } from "@app/components/pod/files/PodFileTabButton";
 import type { PodFileTab } from "@app/types/pod_file_tab";
 import type { LightWorkspaceType } from "@app/types/user";
-import { Button, Eye, Terminal } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { Button, Eye, Terminal } from "@uday-tt/sparkle";
 import type { ReactNode, RefObject } from "react";
 
 export interface FrameToolbarPodActions {

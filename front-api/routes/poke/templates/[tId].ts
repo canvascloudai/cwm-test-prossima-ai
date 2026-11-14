@@ -65,7 +65,7 @@ app.patch(
     }
     const data = bodyValidation.data;
 
-    if (regionConfig.getDustRegionSyncEnabled() && !isDevelopment()) {
+    if (regionConfig.getUdayRegionSyncEnabled() && !isDevelopment()) {
       return apiError(ctx, {
         status_code: 400,
         api_error: {

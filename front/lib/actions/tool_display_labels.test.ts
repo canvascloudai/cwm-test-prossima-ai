@@ -111,30 +111,27 @@ describe("getToolDisplayLabels", () => {
     ["gdrive-abc123", "Google Drive file"],
     ["gdrive-sharedWithMe", "Google Drive shared with me"],
     ["notion-unknown", "Notion orphaned resources"],
-    ["project-context-folder", "Dust project context"],
+    ["project-context-folder", "Uday project context"],
     ["intercom-teams-12", "Intercom conversations"],
     ["intercom-team-12-team_abc", "Intercom team"],
     ["zendesk-brand-12-34", "Zendesk brand"],
     ["microsoft-anything-opaque", "Microsoft content"],
     ["gong-transcript-folder-12", "Gong transcripts"],
-    ["dpd_1234567890abcdef", "Dust project folder"],
-  ])(
-    "uses provider labels for data source file node ID %s",
-    (nodeId, target) => {
-      expect(
-        getToolDisplayLabels({
-          internalMCPServerName: "data_sources_file_system",
-          toolName: "cat",
-          inputs: {
-            nodeId,
-          },
-        })
-      ).toEqual({
-        running: `Reading ${target}`,
-        done: `Read ${target}`,
-      });
-    }
-  );
+    ["dpd_1234567890abcdef", "Uday project folder"],
+  ])("uses provider labels for data source file node ID %s", (nodeId, target) => {
+    expect(
+      getToolDisplayLabels({
+        internalMCPServerName: "data_sources_file_system",
+        toolName: "cat",
+        inputs: {
+          nodeId,
+        },
+      })
+    ).toEqual({
+      running: `Reading ${target}`,
+      done: `Read ${target}`,
+    });
+  });
 
   it("does not show opaque IDs in data source file labels", () => {
     expect(
@@ -205,7 +202,7 @@ describe("getToolDisplayLabels", () => {
       "conversation-Fx7LXcp8VP/reports/1786717219013_quarterly-results.csv",
       "“reports/1786717219013_quarterly-results.csv” from conversation",
     ],
-  ])("labels Dust file system path %s as %s", (path, target) => {
+  ])("labels Uday file system path %s as %s", (path, target) => {
     expect(
       getToolDisplayLabels({
         internalMCPServerName: "files",
@@ -218,7 +215,7 @@ describe("getToolDisplayLabels", () => {
     });
   });
 
-  it("keeps non-Dust file system paths unchanged", () => {
+  it("keeps non-Uday file system paths unchanged", () => {
     expect(
       getToolDisplayLabels({
         internalMCPServerName: "files",

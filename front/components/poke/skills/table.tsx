@@ -2,7 +2,7 @@ import { ManageSkillsPage } from "@app/components/pages/builder/skills/ManageSki
 import { CreateSkillSuggestionSheet } from "@app/components/poke/skills/CreateSkillSuggestionSheet";
 import { useAppRouter } from "@app/lib/platform";
 import type { LightWorkspaceType } from "@app/types/user";
-import { Button } from "@dust-tt/sparkle";
+import { Button } from "@uday-tt/sparkle";
 import { useCallback, useState } from "react";
 
 interface SkillsDataTableProps {

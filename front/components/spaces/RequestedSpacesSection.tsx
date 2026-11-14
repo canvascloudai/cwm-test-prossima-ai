@@ -7,8 +7,8 @@ import {
 import type { EnrichedSpaceType } from "@app/types/space";
 import type { LightWorkspaceType } from "@app/types/user";
 import { isAdmin } from "@app/types/user";
-import { Chip, Spinner } from "@dust-tt/sparkle";
 import { Trans } from "@lingui/react/macro";
+import { Chip, Spinner } from "@uday-tt/sparkle";
 import sortBy from "lodash/sortBy";
 import { useMemo } from "react";
 

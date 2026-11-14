@@ -1,14 +1,14 @@
 import { useTheme } from "@app/components/sparkle/ThemeContext";
 import { getConnectorProviderLogoWithFallback } from "@app/lib/connector_providers_ui";
 import type { DataSourceTag } from "@app/types/data_source";
+import { Trans } from "@lingui/react/macro";
 import {
   Chip,
   DropdownMenuTagItem,
   DropdownMenuTagList,
   SearchDropdownMenu,
   Spinner,
-} from "@dust-tt/sparkle";
-import { Trans } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 
 interface TagSearchProps {
   searchInputValue: string;

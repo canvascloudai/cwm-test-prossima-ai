@@ -7,7 +7,7 @@ import {
   DOCUMENTS_TOOLS_METADATA,
   READ_DOCUMENT_MAX_BYTES,
 } from "@app/lib/api/actions/servers/documents/metadata";
-import { getDustFileSystemForAgentLoop } from "@app/lib/api/actions/servers/files/tools/agent_loop_fs";
+import { getUdayFileSystemForAgentLoop } from "@app/lib/api/actions/servers/files/tools/agent_loop_fs";
 import {
   addAgentComment,
   replyToAgentComment,
@@ -39,16 +39,16 @@ const handlers: ToolHandlers<typeof DOCUMENTS_TOOLS_METADATA> = {
       );
     }
 
-    const dustFs = await getDustFileSystemForAgentLoop(
+    const udayFs = await getUdayFileSystemForAgentLoop(
       auth,
       runContext.conversation,
       [path]
     );
-    if (dustFs.isErr()) {
-      return dustFs;
+    if (udayFs.isErr()) {
+      return udayFs;
     }
 
-    const added = await addAgentComment(auth, dustFs.value, {
+    const added = await addAgentComment(auth, udayFs.value, {
       agent: runContext.agentConfiguration,
       scopedPath: path,
       quote,
@@ -80,16 +80,16 @@ const handlers: ToolHandlers<typeof DOCUMENTS_TOOLS_METADATA> = {
       );
     }
 
-    const dustFs = await getDustFileSystemForAgentLoop(
+    const udayFs = await getUdayFileSystemForAgentLoop(
       auth,
       runContext.conversation,
       [path]
     );
-    if (dustFs.isErr()) {
-      return dustFs;
+    if (udayFs.isErr()) {
+      return udayFs;
     }
 
-    const replied = await replyToAgentComment(auth, dustFs.value, {
+    const replied = await replyToAgentComment(auth, udayFs.value, {
       agent: runContext.agentConfiguration,
       scopedPath: path,
       commentId: comment_id,
@@ -117,18 +117,18 @@ const handlers: ToolHandlers<typeof DOCUMENTS_TOOLS_METADATA> = {
       );
     }
 
-    const dustFs = await getDustFileSystemForAgentLoop(
+    const udayFs = await getUdayFileSystemForAgentLoop(
       auth,
       runContext.conversation,
       [path]
     );
-    if (dustFs.isErr()) {
-      return dustFs;
+    if (udayFs.isErr()) {
+      return udayFs;
     }
 
     const read = await readAgentDocument(
       auth,
-      dustFs.value,
+      udayFs.value,
       path,
       collabAgentOf(runContext)
     );
@@ -162,16 +162,16 @@ const handlers: ToolHandlers<typeof DOCUMENTS_TOOLS_METADATA> = {
       );
     }
 
-    const dustFs = await getDustFileSystemForAgentLoop(
+    const udayFs = await getUdayFileSystemForAgentLoop(
       auth,
       runContext.conversation,
       [path]
     );
-    if (dustFs.isErr()) {
-      return dustFs;
+    if (udayFs.isErr()) {
+      return udayFs;
     }
 
-    const edited = await editAgentDocument(auth, dustFs.value, {
+    const edited = await editAgentDocument(auth, udayFs.value, {
       scopedPath: path,
       oldString: old_string,
       newString: new_string,

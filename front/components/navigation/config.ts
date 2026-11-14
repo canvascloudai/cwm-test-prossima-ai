@@ -9,6 +9,8 @@ import { isCreditPricedPlan } from "@app/types/plan";
 import type { WhitelistableFeature } from "@app/types/shared/feature_flags";
 import type { WorkspaceType } from "@app/types/user";
 import { isAdmin, isManager } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
 import {
   BarChart01,
   Brain,
@@ -17,7 +19,7 @@ import {
   CreditCard01,
   File04,
   FolderOpen,
-  IntersectDust,
+  IntersectUday,
   Palette,
   Planet,
   PuzzlePiece01,
@@ -26,9 +28,7 @@ import {
   Terminal,
   Toggle01Left,
   Users01,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
+} from "@uday-tt/sparkle";
 
 type Translate = (descriptor: MessageDescriptor) => string;
 
@@ -203,7 +203,7 @@ export const getTopNavigationTabs = (
     id: "conversations",
     label: t(msg`Work`),
     href: getConversationRoute(owner.sId),
-    icon: IntersectDust,
+    icon: IntersectUday,
     sizing: "hug",
     isCurrent: (currentRoute) =>
       matchesRoutePattern(currentRoute, [

@@ -215,6 +215,6 @@ SIGTERM.
 ## Future work
 
 - **Symlinks**: root entries as symlinks to anchors, as URI.md specifies, and symlinks stored in
-  dfs, for which the protocol reserves the `SYMLINK` kind (dust-tt/tasks#11118).
+  dfs, for which the protocol reserves the `SYMLINK` kind (uday-tt/tasks#11118).
 - **Listing revalidation**: checking expired listings with `Stat` versions instead of fetching them
   again, which makes repeated `git status` several times faster.

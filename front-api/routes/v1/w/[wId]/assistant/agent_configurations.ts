@@ -7,10 +7,10 @@ import {
   enrichWithRecentAuthors,
   toAgentConfigurationsWithSkills,
 } from "@app/lib/resources/agent_resource_serialization";
-import type { GetAgentConfigurationsResponseType } from "@dust-tt/client";
 import { publicApiApp } from "@front-api/middlewares/ctx";
 import { apiError, type HandlerResult } from "@front-api/middlewares/utils";
 import { validate } from "@front-api/middlewares/validator";
+import type { GetAgentConfigurationsResponseType } from "@uday-tt/client";
 import { z } from "zod";
 
 import sId from "./agent_configurations/[sId]";

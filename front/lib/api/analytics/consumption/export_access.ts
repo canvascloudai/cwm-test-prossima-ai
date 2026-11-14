@@ -1,6 +1,6 @@
 import type { ConsumptionScopeFilter } from "@app/lib/api/analytics/consumption/scope";
 import type { Authenticator } from "@app/lib/auth";
-import { DustError } from "@app/lib/error";
+import { UdayError } from "@app/lib/error";
 import { GroupResource } from "@app/lib/resources/group_resource";
 import { isCapEligibleGroupKind } from "@app/types/groups";
 import type { Result } from "@app/types/shared/result";
@@ -20,13 +20,13 @@ export type ConsumptionExportScope =
 export async function getConsumptionExportScope(
   auth: Authenticator,
   filter: ConsumptionScopeFilter | undefined
-): Promise<Result<ConsumptionExportScope, DustError<"unauthorized">>> {
+): Promise<Result<ConsumptionExportScope, UdayError<"unauthorized">>> {
   if (auth.isAdmin()) {
     return new Ok({ kind: "workspace" });
   }
 
   const unauthorized = new Err(
-    new DustError(
+    new UdayError(
       "unauthorized",
       "Exporting consumption analytics requires an admin API key, or a filter on groups whose " +
         "analytics the API key can read."

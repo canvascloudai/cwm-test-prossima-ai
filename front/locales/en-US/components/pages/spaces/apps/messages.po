@@ -106,8 +106,8 @@ msgid "Documentation"
 msgstr "Documentation"
 
 #: front/components/pages/spaces/apps/AppViewPage.tsx
-msgid "Welcome to your new Dust app."
-msgstr "Welcome to your new Dust app."
+msgid "Welcome to your new Uday app."
+msgstr "Welcome to your new Uday app."
 
 #: front/components/pages/spaces/apps/AppViewPage.tsx
 msgid "To get started, add your first block or:"
@@ -213,8 +213,8 @@ msgid "No runs found"
 msgstr "No runs found"
 
 #: front/components/pages/spaces/apps/RunsPage.tsx
-msgid "Runs triggered from Dust will appear here."
-msgstr "Runs triggered from Dust will appear here."
+msgid "Runs triggered from Uday will appear here."
+msgstr "Runs triggered from Uday will appear here."
 
 #: front/components/pages/spaces/apps/RunsPage.tsx
 msgid "Runs triggered by API will appear here."

@@ -69,7 +69,7 @@ errors can later map consistently to FUSE errors.
 **Done when:** storage fixtures survive a fresh process, and failed uploads cannot publish metadata
 that references missing bytes.
 
-Validated on 2026-09-30 against `dust-dev-dfs-poc-spolu-20260930` in `dust-dev`, under
+Validated on 2026-09-30 against `uday-dev-dfs-poc-spolu-20260930` in `uday-dev`, under
 `dfs-dev/spolu/tests/<uuid>/`, with local ADC. Local and GCS subprocess tests kill an acknowledged
 writer and recover metadata, indexes, events, and blobs in a fresh process. Upload failures and
 withheld/failed WAL persistence are covered locally; the broader failure matrix remains in group 8.
@@ -197,7 +197,7 @@ Large-file transfers stay within the configured memory budget and recovery needs
 - [x] Add a Rust API client and share protocol types where needed. Configure endpoint, session
   credentials, and mount location without logging tokens or placing them in URLs. Preserve streaming,
   range reads, and backpressure through the client.
-- [x] Set up a Linux sandbox with `/dev/fuse` and mount permissions; use existing `dust-sandbox`
+- [x] Set up a Linux sandbox with `/dev/fuse` and mount permissions; use existing `uday-sandbox`
   conventions. Keep the server runnable natively on macOS.
 - [x] Map object IDs and virtual namespace positions to mount-local inodes, with correct parent
   traversal and inode/handle lifetimes.

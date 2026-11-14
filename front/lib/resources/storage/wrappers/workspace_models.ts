@@ -68,9 +68,8 @@ const TEMPORARY_WHITELISTED_MODELS_FOR_WORKSPACE_ISOLATION_BYPASS = [
 ];
 
 // Define a custom FindOptions extension with the skipWorkspaceCheck flag.
-interface WorkspaceTenantIsolationSecurityBypassOptions<
-  T,
-> extends FindOptions<T> {
+interface WorkspaceTenantIsolationSecurityBypassOptions<T>
+  extends FindOptions<T> {
   /**
    * When true, BYPASSES CRITICAL TENANT ISOLATION SECURITY for this query.
    *
@@ -119,7 +118,7 @@ function checkWorkspaceIsolation<MS extends ModelStatic<Model>>(
       throw new Error(
         `Query attempted without workspaceId on ${modelName}. All workspace-aware model ` +
           "queries must be scoped to a specific workspaceId for query isolation. " +
-          "See Runbook https://app.notion.com/p/dust-tt/Runbook-WorkspaceAwareModel-Workspace-Isolation-Enforcement-2d128599d94180dbbbace7cffcd958f6"
+          "See Runbook https://app.notion.com/p/uday-tt/Runbook-WorkspaceAwareModel-Workspace-Isolation-Enforcement-2d128599d94180dbbbace7cffcd958f6"
       );
     }
 
@@ -227,7 +226,7 @@ export class WorkspaceAwareModel<M extends Model = any> extends BaseModel<M> {
     > = {
       ...options,
       // WORKSPACE_ISOLATION_BYPASS: Reloading an instance does not require workspace isolation.
-      // oxlint-disable-next-line dust/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
+      // oxlint-disable-next-line uday/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
       dangerouslyBypassWorkspaceIsolationSecurity: true,
     };
     return super.reload(optionsWithBypass);

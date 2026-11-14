@@ -72,7 +72,7 @@ export type AgentMessageConsumptionAnalyticsInput =
   ConsumptionAnalyticsMessageMetadata & {
     actions: AgentMCPActionResource[];
     billedCredits: number;
-    dustRunIds: string[];
+    udayRunIds: string[];
     enabledSkillIdsByActionId: ReadonlyMap<string, string[]>;
     hasUnbilledExecution: boolean;
     items: AgentMessageConsumptionItemResource[];
@@ -260,8 +260,8 @@ export async function loadAgentMessageConsumptionAnalyticsInput(
     throw new Error("Settled agent message is missing completedAt");
   }
 
-  const dustRunIds = [...new Set(agentMessage.runIds ?? [])];
-  const runs = await RunResource.listByDustRunIds(auth, { dustRunIds });
+  const udayRunIds = [...new Set(agentMessage.runIds ?? [])];
+  const runs = await RunResource.listByUdayRunIds(auth, { udayRunIds });
   // Unavailable usages carry the tool items of the calls they emitted (see `isUnavailableRunUsage`).
   const usages = await RunResource.listRunUsagesForRuns(auth, {
     includeUnavailable: true,
@@ -357,7 +357,7 @@ export async function loadAgentMessageConsumptionAnalyticsInput(
     completedAt,
     contextOrigin: triggeringUserMessage.origin,
     conversationId: conversation.conversationId,
-    dustRunIds,
+    udayRunIds,
     enabledSkillIdsByActionId,
     hasUnbilledExecution,
     items,

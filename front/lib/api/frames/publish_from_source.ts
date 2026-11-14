@@ -1,6 +1,6 @@
 import path from "node:path";
 
-import { DustFileSystem } from "@app/lib/api/file_system";
+import { UdayFileSystem } from "@app/lib/api/file_system";
 import type { ValidationWarning } from "@app/lib/api/files/content_validation";
 import {
   buildAndPublishFramePublication,
@@ -40,7 +40,7 @@ import {
   parseFrameManifest,
 } from "@app/types/api/frame_manifest";
 import type { ConversationWithoutContentType } from "@app/types/assistant/conversation";
-import type { DustFileSystemError } from "@app/types/file_system";
+import type { UdayFileSystemError } from "@app/types/file_system";
 import {
   contentTypeFromFileName,
   isAllSupportedFileContentType,
@@ -115,7 +115,7 @@ async function checkFrameFunctionSharing(
 }
 
 export type PublishFrameFromSourceError =
-  | DustFileSystemError
+  | UdayFileSystemError
   | FramePublicationError
   | PublishFrameError
   | SandboxFunctionError;
@@ -147,15 +147,15 @@ async function resolveFrameFromSource(
 ): Promise<
   Result<
     {
-      dustFs: DustFileSystem;
+      udayFs: UdayFileSystem;
       frame: FileResource;
       normalizedPath: string;
       created: boolean;
     },
-    DustFileSystemError | FramePublicationError
+    UdayFileSystemError | FramePublicationError
   >
 > {
-  const normalizedPath = DustFileSystem.normalizeScopedPath(sourcePath);
+  const normalizedPath = UdayFileSystem.normalizeScopedPath(sourcePath);
   if (!normalizedPath) {
     return frameError(
       "invalid_source",
@@ -163,18 +163,18 @@ async function resolveFrameFromSource(
     );
   }
 
-  const fsResult = await DustFileSystem.forConversation(auth, conversation);
+  const fsResult = await UdayFileSystem.forConversation(auth, conversation);
   if (fsResult.isErr()) {
     return new Err(fsResult.error);
   }
-  const dustFs = fsResult.value;
+  const udayFs = fsResult.value;
 
-  const writeAccess = dustFs.checkWriteAccess(normalizedPath);
+  const writeAccess = udayFs.checkWriteAccess(normalizedPath);
   if (writeAccess.isErr()) {
     return new Err(writeAccess.error);
   }
 
-  const mountFilePath = dustFs.toMountFilePath(normalizedPath);
+  const mountFilePath = udayFs.toMountFilePath(normalizedPath);
   if (!mountFilePath) {
     return frameError(
       "invalid_source",
@@ -187,7 +187,7 @@ async function resolveFrameFromSource(
   ]);
   if (existing?.isFrameV2 || existing?.isInteractiveContent) {
     return new Ok({
-      dustFs,
+      udayFs,
       frame: existing,
       normalizedPath,
       created: false,
@@ -206,7 +206,7 @@ async function resolveFrameFromSource(
   }
 
   const registered = await registerFrameV2FromSourceUsingFileSystem(auth, {
-    dustFs,
+    udayFs,
     manifestPath: normalizedPath,
   });
   if (registered.isErr()) {
@@ -214,7 +214,7 @@ async function resolveFrameFromSource(
   }
 
   return new Ok({
-    dustFs,
+    udayFs,
     frame: registered.value.frame,
     normalizedPath,
     created: registered.value.created,
@@ -257,7 +257,7 @@ export async function publishFrameFromSource(
   if (resolved.isErr()) {
     return resolved;
   }
-  const { dustFs, frame, normalizedPath, created } = resolved.value;
+  const { udayFs, frame, normalizedPath, created } = resolved.value;
 
   if (frame.isFrameV2) {
     const publication = await publishFrameV2FromSource(auth, {
@@ -287,7 +287,7 @@ export async function publishFrameFromSource(
 
   const publication = await publishFrame(auth, {
     file: frame,
-    reader: createMountFrameSourceReader(dustFs, root),
+    reader: createMountFrameSourceReader(udayFs, root),
     entryRelPath,
     rootScopedPath: root,
     publishedByAgentConfigurationId,
@@ -312,7 +312,7 @@ type ReplaceLegacyFrameFromSourceParams = {
 };
 
 type LegacyFrameReplacementTarget = {
-  dustFs: DustFileSystem;
+  udayFs: UdayFileSystem;
   legacyEntryPath: string;
   legacyFrameId: string;
   legacyMountFilePath: string;
@@ -336,13 +336,13 @@ async function resolveLegacyFrameReplacement(
 ): Promise<
   Result<
     LegacyFrameReplacementTarget,
-    DustFileSystemError | FramePublicationError
+    UdayFileSystemError | FramePublicationError
   >
 > {
   const normalizedManifestPath =
-    DustFileSystem.normalizeScopedPath(manifestPath);
+    UdayFileSystem.normalizeScopedPath(manifestPath);
   const normalizedLegacyPath =
-    DustFileSystem.normalizeScopedPath(legacyEntryPath);
+    UdayFileSystem.normalizeScopedPath(legacyEntryPath);
   if (
     !normalizedManifestPath ||
     !normalizedLegacyPath ||
@@ -354,22 +354,22 @@ async function resolveLegacyFrameReplacement(
     );
   }
 
-  const fsResult = await DustFileSystem.forConversation(auth, conversation);
+  const fsResult = await UdayFileSystem.forConversation(auth, conversation);
   if (fsResult.isErr()) {
     return new Err(fsResult.error);
   }
-  const dustFs = fsResult.value;
+  const udayFs = fsResult.value;
 
-  const manifestWriteAccess = dustFs.checkWriteAccess(normalizedManifestPath);
+  const manifestWriteAccess = udayFs.checkWriteAccess(normalizedManifestPath);
   if (manifestWriteAccess.isErr()) {
     return new Err(manifestWriteAccess.error);
   }
-  const legacyWriteAccess = dustFs.checkWriteAccess(normalizedLegacyPath);
+  const legacyWriteAccess = udayFs.checkWriteAccess(normalizedLegacyPath);
   if (legacyWriteAccess.isErr()) {
     return new Err(legacyWriteAccess.error);
   }
 
-  const mount = dustFs
+  const mount = udayFs
     .getMounts()
     .find(
       (candidate) =>
@@ -388,8 +388,8 @@ async function resolveLegacyFrameReplacement(
     );
   }
 
-  const manifestMountFilePath = dustFs.toMountFilePath(normalizedManifestPath);
-  const legacyMountFilePath = dustFs.toMountFilePath(normalizedLegacyPath);
+  const manifestMountFilePath = udayFs.toMountFilePath(normalizedManifestPath);
+  const legacyMountFilePath = udayFs.toMountFilePath(normalizedLegacyPath);
   if (!manifestMountFilePath || !legacyMountFilePath) {
     return frameError("invalid_source", "Invalid Frame source path.");
   }
@@ -413,12 +413,12 @@ async function resolveLegacyFrameReplacement(
   if (manifestFile) {
     return frameError(
       "invalid_source",
-      `A separate Frame already exists at ${normalizedManifestPath}, so it cannot replace the legacy Frame. Stop and ask the user whether to delete it from the Dust UI or keep both Frames.`
+      `A separate Frame already exists at ${normalizedManifestPath}, so it cannot replace the legacy Frame. Stop and ask the user whether to delete it from the Uday UI or keep both Frames.`
     );
   }
 
   return new Ok({
-    dustFs,
+    udayFs,
     legacyEntryPath: normalizedLegacyPath,
     legacyFrameId: legacyFrame.sId,
     legacyMountFilePath,
@@ -510,7 +510,7 @@ async function replaceLegacyFrameFromSource(
     }
 
     const source = await readFrameV2SourceTree(
-      target.dustFs,
+      target.udayFs,
       target.manifestPath
     );
     if (source.isErr()) {
@@ -642,7 +642,7 @@ async function replaceLegacyFrameFromSource(
 
   // The Frame is already live on its manifest: a leftover entry is stray source, not a reason to
   // fail the publish.
-  const legacyEntryDeletion = await target.dustFs.delete(
+  const legacyEntryDeletion = await target.udayFs.delete(
     target.legacyEntryPath,
     { ignoreNotFound: true }
   );
@@ -697,7 +697,7 @@ async function resolveWritableFrameV2Source(
   frame: FileResource
 ): Promise<
   Result<
-    { canonicalManifestPath: string; dustFs: DustFileSystem },
+    { canonicalManifestPath: string; udayFs: UdayFileSystem },
     FramePublicationError
   >
 > {
@@ -712,21 +712,21 @@ async function resolveWritableFrameV2Source(
     );
   }
 
-  const fsResult = await DustFileSystem.fromScopedPath(
+  const fsResult = await UdayFileSystem.fromScopedPath(
     auth,
     canonicalManifestPath
   );
   if (fsResult.isErr()) {
     return frameError("invalid_source", fsResult.error.message);
   }
-  const dustFs = fsResult.value;
+  const udayFs = fsResult.value;
 
-  const writeAccess = dustFs.checkWriteAccess(canonicalManifestPath);
+  const writeAccess = udayFs.checkWriteAccess(canonicalManifestPath);
   if (writeAccess.isErr()) {
     return frameError("unauthorized", writeAccess.error.message);
   }
 
-  return new Ok({ canonicalManifestPath, dustFs });
+  return new Ok({ canonicalManifestPath, udayFs });
 }
 
 /**
@@ -747,10 +747,10 @@ async function readFrameV2SourceWithSourceLockHeld(
   if (resolved.isErr()) {
     return resolved;
   }
-  const { canonicalManifestPath, dustFs } = resolved.value;
+  const { canonicalManifestPath, udayFs } = resolved.value;
 
   if (
-    DustFileSystem.normalizeScopedPath(manifestPath) !== canonicalManifestPath
+    UdayFileSystem.normalizeScopedPath(manifestPath) !== canonicalManifestPath
   ) {
     return frameError(
       "invalid_source",
@@ -758,7 +758,7 @@ async function readFrameV2SourceWithSourceLockHeld(
     );
   }
 
-  return readFrameV2SourceTree(dustFs, canonicalManifestPath);
+  return readFrameV2SourceTree(udayFs, canonicalManifestPath);
 }
 
 type FrameV2SourceTree = {
@@ -768,10 +768,10 @@ type FrameV2SourceTree = {
 
 /** Capture the manifest and source tree of the Frames v2 folder holding `canonicalManifestPath`. */
 async function readFrameV2SourceTree(
-  dustFs: DustFileSystem,
+  udayFs: UdayFileSystem,
   canonicalManifestPath: string
 ): Promise<Result<FrameV2SourceTree, FramePublicationError>> {
-  const manifestBufferResult = await dustFs.readBuffer(canonicalManifestPath);
+  const manifestBufferResult = await udayFs.readBuffer(canonicalManifestPath);
   if (manifestBufferResult.isErr()) {
     return frameError("invalid_source", manifestBufferResult.error.message);
   }
@@ -789,7 +789,7 @@ async function readFrameV2SourceTree(
   }
 
   const sourceDirectoryPath = path.posix.dirname(canonicalManifestPath);
-  const listResult = await dustFs.list(sourceDirectoryPath, {
+  const listResult = await udayFs.list(sourceDirectoryPath, {
     maxFiles: MAX_FRAME_SOURCE_FILE_COUNT + 1,
   });
   if (listResult.isErr()) {
@@ -862,7 +862,7 @@ async function readFrameV2SourceTree(
       content:
         entry.path === canonicalManifestPath
           ? manifestBuffer
-          : await dustFs.readBuffer(entry.path),
+          : await udayFs.readBuffer(entry.path),
     }),
     { concurrency: FRAME_SOURCE_READ_CONCURRENCY }
   );
@@ -1127,12 +1127,12 @@ export async function editFrameV2TextsAtSource(
     if (resolved.isErr()) {
       return resolved;
     }
-    const { canonicalManifestPath: manifestPath, dustFs } = resolved.value;
+    const { canonicalManifestPath: manifestPath, udayFs } = resolved.value;
     const packageDir = path.posix.dirname(manifestPath);
     logEditStep("resolve", stepStartedAt);
 
     stepStartedAt = Date.now();
-    const source = await readFrameV2SourceTree(dustFs, manifestPath);
+    const source = await readFrameV2SourceTree(udayFs, manifestPath);
     if (source.isErr()) {
       return source;
     }
@@ -1226,7 +1226,7 @@ export async function editFrameV2TextsAtSource(
     });
 
     const rollbacks: Array<
-      () => Promise<Result<unknown, DustFileSystemError>>
+      () => Promise<Result<unknown, UdayFileSystemError>>
     > = [];
     const rollbackAll = async () => {
       for (const rollback of [...rollbacks].reverse()) {
@@ -1245,7 +1245,7 @@ export async function editFrameV2TextsAtSource(
       content,
       contentType,
     } of plannedWrites) {
-      const writeResult = await dustFs.write(sourcePath, content, contentType);
+      const writeResult = await udayFs.write(sourcePath, content, contentType);
       if (writeResult.isErr()) {
         const rollbackResult = await rollbackAll();
         return new Err(
@@ -1253,7 +1253,7 @@ export async function editFrameV2TextsAtSource(
         );
       }
       rollbacks.push(() =>
-        dustFs.write(sourcePath, originalSource, contentType)
+        udayFs.write(sourcePath, originalSource, contentType)
       );
     }
     logEditStep("source_write", stepStartedAt);

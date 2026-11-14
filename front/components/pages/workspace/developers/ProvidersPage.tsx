@@ -13,8 +13,8 @@ import {
 import { useProviders } from "@app/lib/swr/apps";
 import { redactString } from "@app/types/shared/utils/string_utils";
 import type { WorkspaceType } from "@app/types/user";
-import { Button, Chip, Container, cn, Page } from "@dust-tt/sparkle";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { Button, Chip, Container, cn, Page } from "@uday-tt/sparkle";
 import { useState } from "react";
 
 interface ProvidersProps {
@@ -100,7 +100,7 @@ export function Providers({ owner }: ProvidersProps) {
             <div>
               <Page.SectionHeader
                 title={t`Model providers`}
-                description={t`Model providers available to your Dust apps.`}
+                description={t`Model providers available to your Uday apps.`}
               />
               <ul role="list" className="divide-y divide-separator pt-4">
                 {filteredProviders.map((provider) => (
@@ -125,7 +125,7 @@ export function Providers({ owner }: ProvidersProps) {
             <div>
               <Page.SectionHeader
                 title={t`Service providers`}
-                description={t`Service providers enable your Dust Apps to query external data or write to external services.`}
+                description={t`Service providers enable your Uday Apps to query external data or write to external services.`}
               />
               <ul role="list" className="divide-y divide-separator pt-4">
                 {serviceProviders.map((provider) => (

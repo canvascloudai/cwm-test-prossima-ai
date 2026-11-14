@@ -13,6 +13,7 @@ import {
 import type { GetSkillWithRelationsResponseBody } from "@app/types/api/skills";
 import { isSkillVisibleToViewer } from "@app/types/assistant/skill_configuration";
 import type { UserType, WorkspaceType } from "@app/types/user";
+import { VisuallyHidden } from "@radix-ui/react-visually-hidden";
 import {
   Sheet,
   SheetContainer,
@@ -20,8 +21,7 @@ import {
   SheetHeader,
   SheetTitle,
   Spinner,
-} from "@dust-tt/sparkle";
-import { VisuallyHidden } from "@radix-ui/react-visually-hidden";
+} from "@uday-tt/sparkle";
 import { useCallback } from "react";
 
 interface SkillDetailsProps {

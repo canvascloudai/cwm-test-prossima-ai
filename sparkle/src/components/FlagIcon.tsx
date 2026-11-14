@@ -1,7 +1,6 @@
+import { FLAG_COUNTRY_NAMES, FLAGS, type FlagCode } from "@sparkle/icons/flags";
 import { cn } from "@sparkle/lib/utils";
 import React from "react";
-
-import { FLAG_COUNTRY_NAMES, type FlagCode, FLAGS } from "@sparkle/icons/flags";
 
 export const FLAG_SIZES = ["xs", "sm", "md", "lg", "xl"] as const;
 export type FlagSize = (typeof FLAG_SIZES)[number];

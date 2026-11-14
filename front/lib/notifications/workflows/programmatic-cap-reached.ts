@@ -31,7 +31,7 @@ export function buildProgrammaticCapReachedEmailCopy(
     case "programmatic_cap_warning":
       return {
         subject: i18n._(
-          msg`[Dust] Your workspace has used 80% of its programmatic API credit cap in ${workspaceName}`
+          msg`[Uday] Your workspace has used 80% of its programmatic API credit cap in ${workspaceName}`
         ),
         content: [
           cap !== null
@@ -49,7 +49,7 @@ export function buildProgrammaticCapReachedEmailCopy(
     case "programmatic_cap_exhausted":
       return {
         subject: i18n._(
-          msg`[Dust] Your workspace has reached its programmatic API credit cap in ${workspaceName}`
+          msg`[Uday] Your workspace has reached its programmatic API credit cap in ${workspaceName}`
         ),
         content: [
           cap !== null
@@ -67,11 +67,11 @@ export function buildProgrammaticCapReachedEmailCopy(
     case "programmatic_cap_disabled":
       return {
         subject: i18n._(
-          msg`[Dust] Your programmatic triggers are paused in ${workspaceName}`
+          msg`[Uday] Your programmatic triggers are paused in ${workspaceName}`
         ),
         content: [
           i18n._(
-            msg`A programmatic trigger in your Dust workspace "${workspaceName}" could not run because the workspace's monthly programmatic usage limit is set to 0 credits.`
+            msg`A programmatic trigger in your Uday workspace "${workspaceName}" could not run because the workspace's monthly programmatic usage limit is set to 0 credits.`
           ),
           i18n._(
             msg`Programmatic triggers will remain blocked until you set a positive limit in workspace usage settings.`

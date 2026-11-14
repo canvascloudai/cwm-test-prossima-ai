@@ -15,7 +15,7 @@ describe("buildPodAddedAsMemberCopy", () => {
       DETAILS
     );
 
-    expect(emailSubject).toBe('[Dust] You were added to Pod "Roadmap"');
+    expect(emailSubject).toBe('[Uday] You were added to Pod "Roadmap"');
     expect(content).toBe('Ada Lovelace added you to Pod "Roadmap".');
   });
 

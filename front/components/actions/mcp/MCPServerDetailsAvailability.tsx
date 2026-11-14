@@ -2,15 +2,15 @@ import type { MCPServerFormValues } from "@app/components/actions/mcp/forms/mcpS
 import type { MCPServerViewType } from "@app/lib/api/mcp";
 import { compareStrings } from "@app/lib/i18n/format";
 import type { SpaceType } from "@app/types/space";
+import { Trans, useLingui } from "@lingui/react/macro";
+import type { CellContext, ColumnDef } from "@tanstack/react-table";
 import {
   DataTable,
   ScrollArea,
   SearchInput,
   Separator,
   SliderToggle,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
-import type { CellContext, ColumnDef } from "@tanstack/react-table";
+} from "@uday-tt/sparkle";
 import type { ReactNode } from "react";
 import { useState } from "react";
 import { useController, useFormContext } from "react-hook-form";

@@ -14,12 +14,12 @@ msgstr ""
 "Plural-Forms: \n"
 
 #: front/components/pages/builder/skills/CreateSkillPage.tsx
-msgid "Dust - New skill"
-msgstr "Dust - Nouvelle compétence"
+msgid "Uday - New skill"
+msgstr "Uday - Nouvelle compétence"
 
 #: front/components/pages/builder/skills/EditSkillPage.tsx
-msgid "Dust - Skill"
-msgstr "Dust - Compétence"
+msgid "Uday - Skill"
+msgstr "Uday - Compétence"
 
 #: front/components/pages/builder/skills/ManageSkillsPage.tsx
 msgid "Could not load skills. Please try again."
@@ -38,8 +38,8 @@ msgid "No skills to show."
 msgstr "Aucune compétence à afficher."
 
 #: front/components/pages/builder/skills/ManageSkillsPage.tsx
-msgid "Dust - Manage skills"
-msgstr "Dust - Gérer les compétences"
+msgid "Uday - Manage skills"
+msgstr "Uday - Gérer les compétences"
 
 #: front/components/pages/builder/skills/ManageSkillsPage.tsx
 msgid "Search skills"

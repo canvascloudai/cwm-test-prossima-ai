@@ -10,6 +10,7 @@ import {
   POD_TASK_PEOPLE_SCOPES,
   POD_TASK_PERIOD_SCOPES,
 } from "@app/types/project_task";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   ButtonsSwitch,
@@ -20,8 +21,7 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
   Eye,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 
 export function PodTaskScopeFilter() {
   const { t } = useLingui();

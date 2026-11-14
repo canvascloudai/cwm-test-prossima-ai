@@ -39,6 +39,7 @@ import { CreditUsageConfigurationSchema } from "@app/types/poke/credit_usage_con
 import { SwitchContractBodySchema } from "@app/types/poke/switch_contract";
 import { pluralize } from "@app/types/shared/utils/string_utils";
 import type { WorkspaceType } from "@app/types/user";
+import { zodResolver } from "@hookform/resolvers/zod";
 import {
   Button,
   Checkbox,
@@ -57,8 +58,7 @@ import {
   Label,
   SliderToggle,
   Spinner,
-} from "@dust-tt/sparkle";
-import { zodResolver } from "@hookform/resolvers/zod";
+} from "@uday-tt/sparkle";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";

@@ -22,8 +22,8 @@ project = subprocess.check_output(
     ],
     text=True,
 ).strip()
-if project != "dust-dev":
-    raise SystemExit("checks require a GCP VM in dust-dev")
+if project != "uday-dev":
+    raise SystemExit("checks require a GCP VM in uday-dev")
 output = args.output.resolve()
 if not output.is_relative_to(root / "results"):
     raise SystemExit("output must be beneath this checkout's results directory")

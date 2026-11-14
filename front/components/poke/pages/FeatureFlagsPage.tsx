@@ -1,6 +1,6 @@
 import { FeatureFlagStageChip } from "@app/components/poke/features/stage_chip";
-import { RunPluginDialog } from "@app/components/poke/plugins/RunPluginDialog";
 import { PokeColumnSortableHeader } from "@app/components/poke/PokeColumnSortableHeader";
+import { RunPluginDialog } from "@app/components/poke/plugins/RunPluginDialog";
 import { PokeDataTable } from "@app/components/poke/shadcn/ui/data_table";
 import type {
   PokeFeatureFlagCellStats,
@@ -23,8 +23,8 @@ import {
   isWhitelistableFeature,
   WHITELISTABLE_FEATURES_CONFIG,
 } from "@app/types/shared/feature_flags";
-import { Button, Chip, LinkWrapper, Pencil01, Trash01 } from "@dust-tt/sparkle";
 import type { ColumnDef } from "@tanstack/react-table";
+import { Button, Chip, LinkWrapper, Pencil01, Trash01 } from "@uday-tt/sparkle";
 import { useCallback, useMemo, useState } from "react";
 
 const LEGACY_STAGE_VALUE = "legacy";

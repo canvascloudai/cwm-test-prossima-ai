@@ -11,6 +11,9 @@ import {
 } from "@app/types/connectors/webcrawler";
 import type { LightWorkspaceType } from "@app/types/user";
 import type { WebsiteFormAction, WebsiteFormState } from "@app/types/website";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg, plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   AlertCircle,
   Button,
@@ -27,10 +30,7 @@ import {
   RadioGroup,
   RadioGroupItem,
   Spinner,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg, plural } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useCallback } from "react";
 
 const FREQUENCY_LABELS: Record<CrawlingFrequency, MessageDescriptor> = {

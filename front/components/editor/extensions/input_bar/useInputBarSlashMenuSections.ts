@@ -3,12 +3,12 @@ import type {
   InputBarSlashCommand,
   InputBarSlashMenuRefs,
 } from "@app/components/editor/extensions/input_bar/InputBarSlashSuggestionTypes";
+import { isRunCommandSlashCommand } from "@app/components/editor/extensions/shared/SlashCommandCapabilitiesItems";
 import { filterSlashCommandItems } from "@app/components/editor/extensions/shared/slash_suggestion/buildSlashCommandItems";
 import type { SlashCommandSection } from "@app/components/editor/extensions/shared/slash_suggestion/buildSlashCommandSections";
 import { buildSlashCommandSections } from "@app/components/editor/extensions/shared/slash_suggestion/buildSlashCommandSections";
 import type { SlashCommand } from "@app/components/editor/extensions/shared/slash_suggestion/SlashCommandDropdown";
 import { useInputBarSlashCommandCapabilities } from "@app/components/editor/extensions/shared/slash_suggestion/useSlashCommandCapabilities";
-import { isRunCommandSlashCommand } from "@app/components/editor/extensions/shared/SlashCommandCapabilitiesItems";
 import type { LightWorkspaceType } from "@app/types/user";
 import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";

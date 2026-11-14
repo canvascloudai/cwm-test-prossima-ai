@@ -40,7 +40,7 @@ def main():
     """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--work', type=Path)
-    parser.add_argument('--bucket', default='dust-dev-dfs-poc-spolu-20260930')
+    parser.add_argument('--bucket', default='uday-dev-dfs-poc-spolu-20260930')
     parser.add_argument('--local-store', action='store_true')
     args = parser.parse_args()
     work = args.work or Path(tempfile.mkdtemp(prefix='dfs-v1-search-'))

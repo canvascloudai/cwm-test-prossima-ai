@@ -405,7 +405,7 @@ fn allow_and_subjectless_deny_grants_round_trip_through_grant_operations() -> Re
 #[test]
 fn sessions_carry_subjects_instead_of_grant_rules() -> Result<()> {
     let request = rpc::CreateSessionRequest {
-        subjects: vec!["u:spolu@dust.tt".into(), "g:engineering".into()],
+        subjects: vec!["u:spolu@prossimatech.com".into(), "g:engineering".into()],
     };
     assert_eq!(
         rpc::CreateSessionRequest::decode(request.encode_to_vec().as_slice())?,

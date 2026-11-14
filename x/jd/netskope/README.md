@@ -2,13 +2,13 @@
 
 Reproduce buffering, blocked SSE, delayed headers, and idle disconnects locally.
 This is a mitmproxy simulator, not the Netskope client or a reproduction of every
-Netskope policy. It runs in a dedicated Chrome profile and maps the usual Dust
+Netskope policy. It runs in a dedicated Chrome profile and maps the usual Uday
 localhost ports to the current hive. It does not change OS proxy/trust settings,
 other browsers, or server-side LLM traffic.
 
 ## Start
 
-Requires a dust-hive worktree under `.hives/<name>`, running Dust services, Python
+Requires a uday-hive worktree under `.hives/<name>`, running Uday services, Python
 3.10+, `uv`, OpenSSL, and Google Chrome at its standard macOS location. Run these
 commands from the worktree root:
 
@@ -22,7 +22,7 @@ The second opens the app at `http://localhost:3011/`; sign in normally. The prox
 maps that address and local authentication callbacks to this hive's ports.
 `buffering_proxy.py` is the mitmproxy entry point; `addon.py` implements the faults.
 
-State lives outside the repository under `~/.dust-hive/envs/<name>/netskope/`:
+State lives outside the repository under `~/.uday-hive/envs/<name>/netskope/`:
 `venv/`, `ca/`, `chrome/`, `proxy.pid`, `profile.json`, `proxy.log`, and `chrome.log`.
 The proxy listens on loopback at the hive base port + 80; Chrome debugging uses
 base + 81. For a hive with base port 11000, those ports are 11080 and 11081.
@@ -47,7 +47,7 @@ poll. A 200 SSE response alone does not prove streaming works: inspect delivered
 content. The handshake deadline is 2.5 seconds per attempt; retries add delay.
 Concurrent streams can reach the shared failure threshold sooner.
 
-For child-agent tests in a local workspace, set `DUST_PROD_API` to the hive API
+For child-agent tests in a local workspace, set `UDAY_PROD_API` to the hive API
 URL (for example, `http://localhost:11000`) in the hive's `env.sh`, then restart
 `front-api` and `front-workers`. Otherwise, the default development configuration
 creates children in the development production workspace, and their local event
@@ -111,7 +111,7 @@ not treated as SSE.
 ```sh
 curl --noproxy '' -x http://127.0.0.1:11080 -i http://localhost:3000/api/healthz
 curl --noproxy '' -x http://127.0.0.1:11080 \
-  --cacert ~/.dust-hive/envs/fix-str-shw/netskope/ca/mitmproxy-ca-cert.pem \
+  --cacert ~/.uday-hive/envs/fix-str-shw/netskope/ca/mitmproxy-ca-cert.pem \
   -i https://localhost:11000/api/healthz
 ```
 

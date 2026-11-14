@@ -7,8 +7,8 @@ import {
   useSendApiErrorNotification,
   useSendNotification,
 } from "@app/hooks/useNotification";
-import { Button, Input, Spinner, Stars02 } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { Button, Input, Spinner, Stars02 } from "@uday-tt/sparkle";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useFormContext, useWatch } from "react-hook-form";
 

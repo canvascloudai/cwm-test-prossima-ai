@@ -182,7 +182,7 @@ mod tests {
                 "refresh_token": "xoxe-top-level-refresh",
                 "token_type": "bot",
                 "scope": "chat:write",
-                "team": { "id": "T123", "name": "Dust" },
+                "team": { "id": "T123", "name": "Uday" },
                 "app_id": "A09361B9ULB"
             }))
             .unwrap();
@@ -193,7 +193,7 @@ mod tests {
         assert_eq!(scrubbed["token_type"], json!("bot"));
         assert_eq!(scrubbed["scope"], json!("chat:write"));
         assert_eq!(scrubbed["team"]["id"], json!("T123"));
-        assert_eq!(scrubbed["team"]["name"], json!("Dust"));
+        assert_eq!(scrubbed["team"]["name"], json!("Uday"));
         assert_eq!(scrubbed["app_id"], json!("A09361B9ULB"));
     }
 
@@ -208,7 +208,7 @@ mod tests {
                 "scope": "chat:write",
                 "bot_user_id": "U_BOT",
                 "app_id": "A09361B9ULB",
-                "team": { "id": "T123", "name": "Dust" },
+                "team": { "id": "T123", "name": "Uday" },
                 "authed_user": {
                     "id": "U_USER",
                     "scope": "search:read,chat:write",
@@ -229,7 +229,7 @@ mod tests {
         assert_eq!(scrubbed["bot_user_id"], json!("U_BOT"));
         assert_eq!(scrubbed["app_id"], json!("A09361B9ULB"));
         assert_eq!(scrubbed["team"]["id"], json!("T123"));
-        assert_eq!(scrubbed["team"]["name"], json!("Dust"));
+        assert_eq!(scrubbed["team"]["name"], json!("Uday"));
         assert_eq!(scrubbed["authed_user"]["id"], json!("U_USER"));
         assert_eq!(
             scrubbed["authed_user"]["scope"],

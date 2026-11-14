@@ -59,7 +59,7 @@ beforeEach(async () => {
     {} as ActivationWorkAreaResource
   );
 
-  // Pod creation kicks off a real (external) dust_project connector; stub it
+  // Pod creation kicks off a real (external) uday_project connector; stub it
   // out the same way lib/api/spaces.test.ts does for "project" space tests.
   vi.spyOn(
     await import("@app/lib/api/projects/connector"),

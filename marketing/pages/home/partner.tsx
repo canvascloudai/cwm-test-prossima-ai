@@ -1,4 +1,4 @@
-import { LegacyButton as Button } from "@dust-tt/sparkle";
+import { LegacyButton as Button } from "@uday-tt/sparkle";
 import type { LandingLayoutProps } from "@marketing/components/home/LandingLayout";
 import LandingLayout from "@marketing/components/home/LandingLayout";
 import { PageMetadata } from "@marketing/components/home/PageMetadata";
@@ -31,15 +31,15 @@ export const getStaticProps: GetStaticProps = async () => {
   };
 };
 
-// oxlint-disable-next-line dust/nextjsPageComponentNaming -- pre-existing
+// oxlint-disable-next-line uday/nextjsPageComponentNaming -- pre-existing
 export default function Partner() {
   const router = useRouter();
 
   return (
     <>
       <PageMetadata
-        title="Become a Dust Partner: Join Our Partner Network"
-        description="Partner with Dust to help businesses deploy AI agents. Join our network of resellers, implementation partners, and technology partners."
+        title="Become a Uday Partner: Join Our Partner Network"
+        description="Partner with Uday to help businesses deploy AI agents. Join our network of resellers, implementation partners, and technology partners."
         pathname={router.asPath}
       />
       <HomeRevealStyles />
@@ -81,7 +81,7 @@ export default function Partner() {
             </HomeReveal>
             <HomeReveal delay={160} className="max-w-[620px]">
               <p className="m-0 text-base leading-[1.6] text-white/70">
-                Partners are central to our next stage at Dust. Join the
+                Partners are central to our next stage at Uday. Join the
                 waitlist and we&apos;ll reach out as soon as we&apos;re ready to
                 explore a partnership with you.
               </p>

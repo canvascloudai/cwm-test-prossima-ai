@@ -20,7 +20,7 @@ const TRANSFER_COUNT_LABELS: [keyof UserIdentityMergeTransferCounts, string][] =
     ["contentFragments", "Content fragments"],
     ["agentMemories", "Agent memories"],
     ["keys", "API keys"],
-    ["dustAppSecrets", "Dust app secrets"],
+    ["udayAppSecrets", "Uday app secrets"],
   ];
 
 export const userIdentityMergePlugin = createPlugin({

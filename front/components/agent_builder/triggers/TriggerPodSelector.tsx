@@ -3,6 +3,7 @@ import { useSpaces } from "@app/lib/swr/spaces";
 import type { PodType } from "@app/types/space";
 import { isProjectType } from "@app/types/space";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   DropdownMenu,
@@ -10,8 +11,7 @@ import {
   DropdownMenuItem,
   DropdownMenuSearchbar,
   DropdownMenuTrigger,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useCallback, useMemo, useState } from "react";
 
 interface TriggerPodSelectorProps {

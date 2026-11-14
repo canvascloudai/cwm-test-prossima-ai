@@ -1,7 +1,7 @@
 import { createPlugin } from "@app/lib/api/poke/types";
 import {
-  isDustCompanyPlan,
   isFriendsAndFamilyPlan,
+  isUdayCompanyPlan,
 } from "@app/lib/plans/plan_codes";
 import { formatGlobalRollout } from "@app/lib/poke/feature_flags";
 import { FeatureFlagResource } from "@app/lib/resources/feature_flag_resource";
@@ -89,20 +89,20 @@ export const toggleFeatureFlagPlugin = createPlugin({
       .map((flag) => flag.name);
 
     const planCode = auth.plan()?.code;
-    const dustOnlyFeatures = toAdd.filter(
-      (feature) => WHITELISTABLE_FEATURES_CONFIG[feature].stage === "dust_only"
+    const udayOnlyFeatures = toAdd.filter(
+      (feature) => WHITELISTABLE_FEATURES_CONFIG[feature].stage === "uday_only"
     );
-    // On local environments, Dust-only flags can be enabled freely.
+    // On local environments, Uday-only flags can be enabled freely.
     if (
       !isDevelopment() &&
-      dustOnlyFeatures.length > 0 &&
+      udayOnlyFeatures.length > 0 &&
       (!planCode ||
-        (!isDustCompanyPlan(planCode) && !isFriendsAndFamilyPlan(planCode)))
+        (!isUdayCompanyPlan(planCode) && !isFriendsAndFamilyPlan(planCode)))
     ) {
       return new Err(
         new Error(
-          "Dust-only feature flags can only be enabled on Dust or Friends & Family plans. " +
-            `Invalid flags: ${dustOnlyFeatures.join(", ")}.`
+          "Uday-only feature flags can only be enabled on Uday or Friends & Family plans. " +
+            `Invalid flags: ${udayOnlyFeatures.join(", ")}.`
         )
       );
     }

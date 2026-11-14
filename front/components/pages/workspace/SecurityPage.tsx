@@ -12,6 +12,7 @@ import {
   useWorkspace,
 } from "@app/lib/auth/AuthContext";
 import { useWorkspaceVerifiedDomains } from "@app/lib/swr/workspaces";
+import { useLingui } from "@lingui/react/macro";
 import {
   Page,
   Spinner,
@@ -19,8 +20,7 @@ import {
   TabsContent,
   TabsList,
   TabsTrigger,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 
 const SECURITY_TABS = ["identity", "network", "audit"] as const;
 type SecurityTab = (typeof SECURITY_TABS)[number];

@@ -427,7 +427,7 @@ describe("computeAndStoreAgentMessageCredits", () => {
         agentConfig,
         parentMessageModelId: userMessageRow.id,
         rank: 1,
-        runIds: [run.dustRunId],
+        runIds: [run.udayRunId],
       }
     );
     await ConversationFactory.setAgentMessageStatus({
@@ -497,7 +497,7 @@ async function finalizeMessageOfMember(seatType: MembershipSeatType) {
     workspace,
     conversation,
     agentConfig,
-    runIds: [run.dustRunId],
+    runIds: [run.udayRunId],
   });
 
   const costCredits = await computeAndStoreAgentMessageCredits(auth, {

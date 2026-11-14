@@ -9,7 +9,7 @@ vi.mock("@app/lib/api/config", async (importOriginal) => {
     default: {
       ...actual.default,
       getWorkOSClientId: () => "client_test",
-      getWorkOSSessionCookieDomain: () => "dust.test",
+      getWorkOSSessionCookieDomain: () => "uday.test",
     },
   };
 });

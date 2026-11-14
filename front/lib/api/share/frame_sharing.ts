@@ -1,6 +1,6 @@
 import { runOnRedis } from "@app/lib/api/redis";
 import type { Authenticator } from "@app/lib/auth";
-import { DustError } from "@app/lib/error";
+import { UdayError } from "@app/lib/error";
 import { fireAndForgetNotification } from "@app/lib/notifications/fire_and_forget";
 import type { EmailRecipient } from "@app/lib/notifications/transactional_emails";
 import { emailRecipientsFromAddresses } from "@app/lib/notifications/transactional_emails";
@@ -84,13 +84,13 @@ export async function addFrameSharingGrants(
   auth: Authenticator,
   file: FileResource,
   { emails = [], domains = [] }: { emails?: string[]; domains?: string[] }
-): Promise<Result<FrameSharingState, DustError>> {
+): Promise<Result<FrameSharingState, UdayError>> {
   if (domains.length > 0) {
     const membersOnly = await frameRequiresMembership(auth, file);
     const canGrantDomains = canGrantFrameDomains(auth, { membersOnly });
     if (!canGrantDomains) {
       return new Err(
-        new DustError(
+        new UdayError(
           "unauthorized",
           "You cannot share this frame with an email domain."
         )
@@ -159,7 +159,7 @@ export async function checkFrameShareScopePermission(
   auth: Authenticator,
   shareScope: FileShareScope,
   frame: FileResource
-): Promise<Result<void, DustError<"unauthorized">>> {
+): Promise<Result<void, UdayError<"unauthorized">>> {
   if (shareScope !== "public") {
     return new Ok(undefined);
   }
@@ -169,7 +169,7 @@ export async function checkFrameShareScopePermission(
   const hasActiveFrameFunctions = await frame.hasActiveFrameFunctions();
   if (hasActiveFrameFunctions) {
     return new Err(
-      new DustError(
+      new UdayError(
         "unauthorized",
         "This Frame has functions, which only workspace members can run. It cannot be shared publicly."
       )
@@ -179,7 +179,7 @@ export async function checkFrameShareScopePermission(
   const workspace = auth.getNonNullableWorkspace();
   if (workspace.sharingPolicy !== "all_scopes") {
     return new Err(
-      new DustError(
+      new UdayError(
         "unauthorized",
         "Public sharing is disabled for this workspace."
       )
@@ -187,7 +187,7 @@ export async function checkFrameShareScopePermission(
   }
   if (!auth.hasWorkspacePermission("publish", "frame")) {
     return new Err(
-      new DustError(
+      new UdayError(
         "unauthorized",
         "You do not have permission to share this frame publicly."
       )
@@ -254,7 +254,7 @@ export async function getFrameFunctionSharingConflict(
     "only served to signed-in workspace members, so those viewers get a not-found page on the " +
     "share link they have. The current version stays live. Do not retry this publish. Tell the " +
     "user that to add functions, they must first restrict the Frame's sharing to workspace " +
-    "members in the Dust UI, or ask whether to go on without the functions."
+    "members in the Uday UI, or ask whether to go on without the functions."
   );
 }
 
@@ -262,7 +262,7 @@ export async function checkFrameEmailGrantPermission(
   auth: Authenticator,
   rawEmails: string[],
   frame: FileResource
-): Promise<Result<void, DustError<"unauthorized">>> {
+): Promise<Result<void, UdayError<"unauthorized">>> {
   if (rawEmails.length === 0) {
     return new Ok(undefined);
   }
@@ -295,7 +295,7 @@ export async function checkFrameEmailGrantPermission(
 
   if (externalSharingDisabledByFunctions) {
     return new Err(
-      new DustError(
+      new UdayError(
         "unauthorized",
         "This Frame has functions, which only workspace members can run. Only workspace members can be invited."
       )
@@ -306,7 +306,7 @@ export async function checkFrameEmailGrantPermission(
     ? "Only workspace members can be invited when external sharing is disabled."
     : "You do not have permission to invite people outside the workspace. Only workspace members can be invited.";
 
-  return new Err(new DustError("unauthorized", errorMessage));
+  return new Err(new UdayError("unauthorized", errorMessage));
 }
 
 /**
@@ -391,7 +391,7 @@ export async function generateFrameOtpChallenge({
 }
 
 /**
- * Email a frame login code. The recipient may have no Dust user: the email then renders in the
+ * Email a frame login code. The recipient may have no Uday user: the email then renders in the
  * locale of `workspace`, the workspace owning the frame.
  */
 export async function sendFrameOtpEmail({

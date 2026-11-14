@@ -1,12 +1,12 @@
-import { WithDustGptSixSolConfig } from "@app/lib/llms/providers/openai/models/gpt_six_sol";
-import { defineDustStreamEndpoint } from "@app/lib/llms/stream/dust_stream_endpoint";
+import { WithUdayGptSixSolConfig } from "@app/lib/llms/providers/openai/models/gpt_six_sol";
+import { defineUdayStreamEndpoint } from "@app/lib/llms/stream/uday_stream_endpoint";
 import { PREMIUM_MODEL_ENDPOINT_FILTER } from "@app/lib/llms/utils/endpoint_filters";
 import { OpenAIGptSixSolEuropeOpenAIResponsesStream } from "@app/lib/model_constructors/stream/endpoints/openai_gpt_six_sol_eu_openai_responses";
 
-export class DustOpenAIGptSixSolEuropeOpenAIResponsesStream extends WithDustGptSixSolConfig(
+export class UdayOpenAIGptSixSolEuropeOpenAIResponsesStream extends WithUdayGptSixSolConfig(
   OpenAIGptSixSolEuropeOpenAIResponsesStream
 ) {
   static readonly endpointFilter = PREMIUM_MODEL_ENDPOINT_FILTER;
 }
 
-defineDustStreamEndpoint(DustOpenAIGptSixSolEuropeOpenAIResponsesStream);
+defineUdayStreamEndpoint(UdayOpenAIGptSixSolEuropeOpenAIResponsesStream);

@@ -6,8 +6,8 @@ import { CapabilityFilterButtons } from "@app/components/shared/tools_picker/Cap
 import type { MCPServerViewTypeWithLabel } from "@app/components/shared/tools_picker/MCPServerViewsContext";
 import type { CapabilityFilterType } from "@app/components/shared/tools_picker/types";
 import type { SkillListItemType } from "@app/types/assistant/skill_configuration";
-import { Card, LoadingBlock, SearchInput } from "@dust-tt/sparkle";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { Card, LoadingBlock, SearchInput } from "@uday-tt/sparkle";
 import { useMemo, useState } from "react";
 
 interface CapabilitiesSelectionPageProps {

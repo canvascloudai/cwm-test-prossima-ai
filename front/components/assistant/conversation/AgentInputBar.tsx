@@ -2,8 +2,8 @@ import { useBlockedActionsContext } from "@app/components/assistant/conversation
 import { ContextUsageWarningBanner } from "@app/components/assistant/conversation/ContextUsageWarningBanner";
 import { useGenerationContext } from "@app/components/assistant/conversation/GenerationContextProvider";
 import { InputBar } from "@app/components/assistant/conversation/input_bar/InputBar";
-import { INPUT_BAR_COMPACT_NAV_ENTER_ANIMATION_CLASSES } from "@app/components/assistant/conversation/input_bar/inputBarCompactStyles";
 import { InputBarMessageNavigation } from "@app/components/assistant/conversation/input_bar/InputBarMessageNavigation";
+import { INPUT_BAR_COMPACT_NAV_ENTER_ANIMATION_CLASSES } from "@app/components/assistant/conversation/input_bar/inputBarCompactStyles";
 import { useInputBarCompactMode } from "@app/components/assistant/conversation/input_bar/useInputBarCompactMode";
 import type {
   VirtuosoMessage,
@@ -34,6 +34,7 @@ import {
   isRichAgentMention,
   toRichAgentMentionType,
 } from "@app/types/assistant/mentions";
+import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import {
   ContentMessageAction,
   ContentMessageInline,
@@ -41,8 +42,7 @@ import {
   InfoCircle,
   MOTION_DURATIONS,
   MOTION_EASINGS,
-} from "@dust-tt/sparkle";
-import { Plural, Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import {
   useVirtuosoLocation,
   useVirtuosoMethods,
@@ -227,7 +227,7 @@ export const AgentInputBar = ({ context }: AgentInputBarProps) => {
       return [lastAgentMentionInConversation];
     }
 
-    // For new conversations, the sticky agent (personal default → @dust) is resolved
+    // For new conversations, the sticky agent (personal default → @Uday) is resolved
     // downstream in `useHandleMentions` once the default has loaded, so we intentionally
     // emit no agent mention here. In existing conversations where messages are still
     // loading, don't default either — wait for messages.

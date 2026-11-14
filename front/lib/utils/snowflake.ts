@@ -1,4 +1,4 @@
-export const SNOWFLAKE_CSID = "Dust_SnowflakeMCP";
+export const SNOWFLAKE_CSID = "Uday_SnowflakeMCP";
 
 /**
  * Escape a Snowflake identifier for use in double-quoted SQL.

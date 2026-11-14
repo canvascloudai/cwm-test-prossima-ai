@@ -50,7 +50,7 @@ async function setupMessage() {
     workspace,
     conversation,
     agentConfig: agentConfiguration,
-    runIds: [run.dustRunId],
+    runIds: [run.udayRunId],
   });
   await ConversationResource.updateAgentMessageCostCredits(auth, {
     agentMessageModelId: agentMessage.agentMessageId,
@@ -150,7 +150,7 @@ describe("GET /api/w/:wId/assistant/conversations/:cId/messages/:mId/consumption
         conversationModelId: conversation.id,
         agentMessageModelId: agentMessage.agentMessageId,
         status: "succeeded",
-        dustRunId: run.dustRunId,
+        udayRunId: run.udayRunId,
         functionCallName: "run_consumption_agent",
         toolName: "run_consumption_agent",
         toolServerId: runAgentServerId,

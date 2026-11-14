@@ -6,14 +6,14 @@ import {
   formatCreditValue,
 } from "@app/lib/client/credits";
 import { formatNumber } from "@app/lib/i18n/format";
+import { useLingui } from "@lingui/react/macro";
 import {
   Avatar,
-  DustLogoSquare,
   Icon,
   ProgressBar,
   Tooltip,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
+  UdayLogoSquare,
+} from "@uday-tt/sparkle";
 import type { ComponentProps, ReactNode } from "react";
 
 interface AvatarNameCellProps {
@@ -75,7 +75,7 @@ export function EntityTooltipCard({
         <div className="flex items-center gap-2">
           <span className="flex size-5 shrink-0 items-center justify-center rounded-sm bg-primary-50">
             <Icon
-              visual={ModelLogo ?? DustLogoSquare}
+              visual={ModelLogo ?? UdayLogoSquare}
               size="xs"
               className="text-primary-950"
             />

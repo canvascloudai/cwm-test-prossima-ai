@@ -13,11 +13,11 @@ import {
   sharingDomainSchema,
   sharingEmailSchema,
 } from "@app/types/sharing_grants";
-import { Button, Globe01, Input, ListGroup, Spinner } from "@dust-tt/sparkle";
 import { zodResolver } from "@hookform/resolvers/zod";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { Button, Globe01, Input, ListGroup, Spinner } from "@uday-tt/sparkle";
 import { useId, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";

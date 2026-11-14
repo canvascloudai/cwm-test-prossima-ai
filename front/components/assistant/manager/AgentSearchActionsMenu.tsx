@@ -11,7 +11,8 @@ import { hasHealthyProviders } from "@app/lib/utils/providersHealth";
 import { getAgentBuilderRoute } from "@app/lib/utils/router";
 import type { AgentConfigurationScope } from "@app/types/assistant/agent";
 import type { LightWorkspaceType } from "@app/types/user";
-import type { MenuItem } from "@dust-tt/sparkle";
+import { useLingui } from "@lingui/react/macro";
+import type { MenuItem } from "@uday-tt/sparkle";
 import {
   Brackets,
   Clipboard,
@@ -19,8 +20,7 @@ import {
   Edit04,
   Eye,
   Trash01,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import type { MouseEvent } from "react";
 import { useState } from "react";
 

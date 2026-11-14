@@ -22,8 +22,8 @@ import { getLlmCredentials } from "@app/lib/api/provider_credentials";
 import type { Authenticator } from "@app/lib/auth";
 import { getMarkdownPipeline } from "@app/lib/editor/server_markdown_pipeline";
 import { convertMarkdownToBlockHtml } from "@app/lib/editor/skill_instructions_html";
-import type { DustBatchEndpointConstructor } from "@app/lib/llms/batch/dust_batch_endpoint";
-import type { DustStreamEndpointConstructor } from "@app/lib/llms/stream/dust_stream_endpoint";
+import type { UdayBatchEndpointConstructor } from "@app/lib/llms/batch/uday_batch_endpoint";
+import type { UdayStreamEndpointConstructor } from "@app/lib/llms/stream/uday_stream_endpoint";
 import type { EndpointConfig, Where } from "@app/lib/llms/types/filter";
 import type { Model } from "@app/lib/model_constructors/types/models";
 import { buildSkillAggregationPrompt } from "@app/lib/reinforcement/aggregate_suggestions";
@@ -393,7 +393,7 @@ async function getBatchLLMInstance(
     );
   }
 
-  const llmParameters: LLMParameters<DustBatchEndpointConstructor> = {
+  const llmParameters: LLMParameters<UdayBatchEndpointConstructor> = {
     credentials,
     modelInfo: { endpoint },
     bypassFeatureFlag: true,
@@ -413,7 +413,7 @@ async function getStreamLLMInstance(
   auth: Authenticator,
   credentials: LLMCredentialsType,
   model: Model
-): Promise<LLM<DustStreamEndpointConstructor>> {
+): Promise<LLM<UdayStreamEndpointConstructor>> {
   const filter: Where<EndpointConfig> = {
     model: { eq: model },
   };
@@ -428,7 +428,7 @@ async function getStreamLLMInstance(
     );
   }
 
-  const llmParameters: LLMParameters<DustStreamEndpointConstructor> = {
+  const llmParameters: LLMParameters<UdayStreamEndpointConstructor> = {
     credentials,
     modelInfo: { endpoint },
     bypassFeatureFlag: true,

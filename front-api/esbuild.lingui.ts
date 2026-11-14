@@ -1,12 +1,10 @@
 import { readFile } from "node:fs/promises";
-
-import { transformAsync } from "@babel/core";
-import type esbuild from "esbuild";
-
 import {
   compileMergedCatalog,
   MERGED_CATALOG_FILE_REGEX,
 } from "@app/scripts/i18n/merged_catalog";
+import { transformAsync } from "@babel/core";
+import type esbuild from "esbuild";
 
 const MACRO_IMPORT_REGEX = /from ["']@lingui\/(?:core|react)\/macro["']/;
 

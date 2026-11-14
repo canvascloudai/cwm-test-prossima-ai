@@ -15,6 +15,9 @@ import {
   WORKSPACE_SEAT_PRODUCT_NAME,
 } from "@app/lib/metronome/setup_common";
 import { useMetronomeInvoiceLines } from "@app/lib/swr/workspaces";
+import { msg, plural } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
+import type { ColumnDef } from "@tanstack/react-table";
 import {
   Avatar,
   ChevronDown,
@@ -22,10 +25,7 @@ import {
   cn,
   DataTable,
   Spinner,
-} from "@dust-tt/sparkle";
-import { msg, plural } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
-import type { ColumnDef } from "@tanstack/react-table";
+} from "@uday-tt/sparkle";
 import type { ComponentType } from "react";
 import { useState } from "react";
 import { useSubscriptionContext } from "./SubscriptionContext";

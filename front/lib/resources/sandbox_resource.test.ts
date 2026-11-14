@@ -525,52 +525,53 @@ describe("ConversationSandboxAdapter.dangerouslyDestroySandboxIfKillRequested", 
     conversationResource = fetched;
   });
 
-  it.each(["running", "sleeping", "pending_approval"] as const)(
-    "destroys at the provider and marks deleted regardless of status (%s)",
-    async (status) => {
-      const sandbox = await SandboxFactory.create(
-        authenticator,
-        conversationResource.toJSON(),
-        {
-          status,
-          killRequestedAt: new Date(),
-        }
-      );
-
-      const result =
-        await ConversationSandboxAdapter.dangerouslyDestroySandboxIfKillRequested(
-          authenticator,
-          conversationResource
-        );
-
-      expect(result.isOk()).toBe(true);
-      expect(mockProviderDestroy).toHaveBeenCalledWith(sandbox.providerId, {
-        workspaceId: authenticator.getNonNullableWorkspace().sId,
-      });
-
-      const reloaded = await ConversationSandboxAdapter.fetchSandbox(
-        authenticator,
-        conversationResource.toJSON()
-      );
-      expect(reloaded?.status).toBe("deleted");
-      if (status === "running") {
-        expect(mockIncrement).toHaveBeenCalledWith(
-          "sandbox.lifecycle.running_delta",
-          -1,
-          expect.arrayContaining([
-            expect.stringMatching(/^region:/),
-            "sandbox_type:conversation",
-          ])
-        );
-      } else {
-        expect(mockIncrement).not.toHaveBeenCalledWith(
-          "sandbox.lifecycle.running_delta",
-          expect.anything(),
-          expect.anything()
-        );
+  it.each([
+    "running",
+    "sleeping",
+    "pending_approval",
+  ] as const)("destroys at the provider and marks deleted regardless of status (%s)", async (status) => {
+    const sandbox = await SandboxFactory.create(
+      authenticator,
+      conversationResource.toJSON(),
+      {
+        status,
+        killRequestedAt: new Date(),
       }
+    );
+
+    const result =
+      await ConversationSandboxAdapter.dangerouslyDestroySandboxIfKillRequested(
+        authenticator,
+        conversationResource
+      );
+
+    expect(result.isOk()).toBe(true);
+    expect(mockProviderDestroy).toHaveBeenCalledWith(sandbox.providerId, {
+      workspaceId: authenticator.getNonNullableWorkspace().sId,
+    });
+
+    const reloaded = await ConversationSandboxAdapter.fetchSandbox(
+      authenticator,
+      conversationResource.toJSON()
+    );
+    expect(reloaded?.status).toBe("deleted");
+    if (status === "running") {
+      expect(mockIncrement).toHaveBeenCalledWith(
+        "sandbox.lifecycle.running_delta",
+        -1,
+        expect.arrayContaining([
+          expect.stringMatching(/^region:/),
+          "sandbox_type:conversation",
+        ])
+      );
+    } else {
+      expect(mockIncrement).not.toHaveBeenCalledWith(
+        "sandbox.lifecycle.running_delta",
+        expect.anything(),
+        expect.anything()
+      );
     }
-  );
+  });
 
   it("is a no-op when killRequestedAt is not set", async () => {
     await SandboxFactory.create(authenticator, conversationResource.toJSON(), {
@@ -910,11 +911,11 @@ describe("SandboxResource.dangerouslyRequestKillForBaseImage", () => {
     const other = await makeConversation();
 
     await SandboxFactory.create(authenticator, c1, {
-      baseImage: "dust-base",
+      baseImage: "uday-base",
       version: "1.0.0",
     });
     await SandboxFactory.create(authenticator, c2, {
-      baseImage: "dust-base",
+      baseImage: "uday-base",
       version: "2.0.0",
     });
     await SandboxFactory.create(authenticator, other, {
@@ -923,7 +924,7 @@ describe("SandboxResource.dangerouslyRequestKillForBaseImage", () => {
     });
 
     const affected = await SandboxResource.dangerouslyRequestKillForBaseImage({
-      baseImage: "dust-base",
+      baseImage: "uday-base",
       limit: 10,
     });
 
@@ -941,17 +942,17 @@ describe("SandboxResource.dangerouslyRequestKillForBaseImage", () => {
     const cNullVersion = await makeConversation();
 
     await SandboxFactory.create(authenticator, cMatch, {
-      baseImage: "dust-base",
+      baseImage: "uday-base",
       version: "2.0.0",
     });
     await SandboxFactory.create(authenticator, cDifferent, {
-      baseImage: "dust-base",
+      baseImage: "uday-base",
       version: "1.0.0",
     });
     const nullVersionSandbox = await SandboxFactory.create(
       authenticator,
       cNullVersion,
-      { baseImage: "dust-base", version: "0.0.0-test" }
+      { baseImage: "uday-base", version: "0.0.0-test" }
     );
     await SandboxModel.update(
       { version: null },
@@ -959,7 +960,7 @@ describe("SandboxResource.dangerouslyRequestKillForBaseImage", () => {
     );
 
     const affected = await SandboxResource.dangerouslyRequestKillForBaseImage({
-      baseImage: "dust-base",
+      baseImage: "uday-base",
       version: "2.0.0",
       limit: 10,
     });
@@ -978,19 +979,19 @@ describe("SandboxResource.dangerouslyRequestKillForBaseImage", () => {
     const cFresh = await makeConversation();
 
     await SandboxFactory.create(authenticator, cDeleted, {
-      baseImage: "dust-base",
+      baseImage: "uday-base",
       status: "deleted",
     });
     await SandboxFactory.create(authenticator, cAlreadyMarked, {
-      baseImage: "dust-base",
+      baseImage: "uday-base",
       killRequestedAt: new Date("2020-01-01"),
     });
     await SandboxFactory.create(authenticator, cFresh, {
-      baseImage: "dust-base",
+      baseImage: "uday-base",
     });
 
     const affected = await SandboxResource.dangerouslyRequestKillForBaseImage({
-      baseImage: "dust-base",
+      baseImage: "uday-base",
       limit: 10,
     });
 
@@ -1007,11 +1008,11 @@ describe("SandboxResource.dangerouslyRequestKillForBaseImage", () => {
   it("respects the limit", async () => {
     for (let i = 0; i < 3; i++) {
       const c = await makeConversation();
-      await SandboxFactory.create(authenticator, c, { baseImage: "dust-base" });
+      await SandboxFactory.create(authenticator, c, { baseImage: "uday-base" });
     }
 
     const affected = await SandboxResource.dangerouslyRequestKillForBaseImage({
-      baseImage: "dust-base",
+      baseImage: "uday-base",
       limit: 2,
     });
 
@@ -1231,14 +1232,14 @@ describe("SandboxResource.ensureActive", () => {
         envVars: expect.objectContaining({
           DST_API_TOKEN: "image-token",
           DSEC_SECRET_TOKEN: "__DSEC_01010101010101010101010101010101__",
-          SSL_CERT_FILE: "/etc/dust/ca-bundle.pem",
+          SSL_CERT_FILE: "/etc/uday/ca-bundle.pem",
           SSL_CERT_DIR: "/etc/ssl/certs",
-          CURL_CA_BUNDLE: "/etc/dust/ca-bundle.pem",
-          REQUESTS_CA_BUNDLE: "/etc/dust/ca-bundle.pem",
-          AWS_CA_BUNDLE: "/etc/dust/ca-bundle.pem",
-          GIT_SSL_CAINFO: "/etc/dust/ca-bundle.pem",
-          NODE_EXTRA_CA_CERTS: "/run/dust/egress-ca.pem",
-          DENO_CERT: "/run/dust/egress-ca.pem",
+          CURL_CA_BUNDLE: "/etc/uday/ca-bundle.pem",
+          REQUESTS_CA_BUNDLE: "/etc/uday/ca-bundle.pem",
+          AWS_CA_BUNDLE: "/etc/uday/ca-bundle.pem",
+          GIT_SSL_CAINFO: "/etc/uday/ca-bundle.pem",
+          NODE_EXTRA_CA_CERTS: "/run/uday/egress-ca.pem",
+          DENO_CERT: "/run/uday/egress-ca.pem",
           DENO_TLS_CA_STORE: "system,mozilla",
           CONVERSATION_ID: conversation.sId,
           WORKSPACE_ID: workspace.sId,
@@ -1754,7 +1755,7 @@ describe("SandboxResource.ensureActive", () => {
 
     it("leaves an outdated sleeping sandbox untouched with wakeOnly", async () => {
       const frame = await createFrameInPod();
-      // The factory's image (dust-base 0.0.0-test) is outdated against the mocked current one.
+      // The factory's image (uday-base 0.0.0-test) is outdated against the mocked current one.
       await SandboxFactory.createForFrame(authenticator, frame, {
         status: "sleeping",
       });
@@ -1977,7 +1978,7 @@ describe("SandboxResource.updateLastActivityAt", () => {
     const sandbox = await SandboxResource.makeNew(authenticator, {
       providerId: "throttle-test-provider",
       status: "running",
-      baseImage: "dust-base",
+      baseImage: "uday-base",
       version: "0.0.0-test",
     });
 

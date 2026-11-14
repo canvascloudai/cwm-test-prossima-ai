@@ -30,15 +30,15 @@ msgid "To use Azure OpenAI models you must provide your API key and endpoint. Th
 msgstr ""
 
 #: front/components/providers/ProviderSetup.tsx
-msgid "To use Anthropic models you must provide your API key. It can be found <0>here</0> (you can create a new key specifically for Dust)."
+msgid "To use Anthropic models you must provide your API key. It can be found <0>here</0> (you can create a new key specifically for Uday)."
 msgstr ""
 
 #: front/components/providers/ProviderSetup.tsx
-msgid "To use Mistral AI models you must provide your API key. It can be found <0>here</0> (you can create a new key specifically for Dust)."
+msgid "To use Mistral AI models you must provide your API key. It can be found <0>here</0> (you can create a new key specifically for Uday)."
 msgstr ""
 
 #: front/components/providers/ProviderSetup.tsx
-msgid "To use Google AI Studio models you must provide your API key. It can be found <0>here</0> (you can create a new key specifically for Dust)."
+msgid "To use Google AI Studio models you must provide your API key. It can be found <0>here</0> (you can create a new key specifically for Uday)."
 msgstr ""
 
 #: front/components/providers/ProviderSetup.tsx

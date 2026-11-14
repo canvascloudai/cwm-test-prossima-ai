@@ -12,7 +12,7 @@ export type HomepageUseCaseId =
   | "unanswered-dms"
   | "industry-news"
   | "ai-news"
-  | "dust-news"
+  | "uday-news"
   | "build-agent"
   | "weekly-priorities"
   | "workspace-usage"

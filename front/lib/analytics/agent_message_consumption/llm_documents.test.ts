@@ -71,7 +71,7 @@ describe("buildLlmConsumptionDocuments", () => {
       {
         completedAt,
         costCredits: 5,
-        runIds: [run.dustRunId],
+        runIds: [run.udayRunId],
         status: "succeeded",
       },
       { where: { id: agentMessageModelId, workspaceId: workspace.id } }
@@ -118,7 +118,7 @@ describe("buildLlmConsumptionDocuments", () => {
     const allocationResult = buildLatestMessageConsumptionAllocation({
       actions: input.actions,
       billedCredits: input.billedCredits,
-      dustRunIds: input.dustRunIds,
+      udayRunIds: input.udayRunIds,
       hasUnbilledExecution: input.hasUnbilledExecution,
       items: input.items,
       runs: input.runs,

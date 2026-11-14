@@ -2,12 +2,12 @@ import {
   ExternalOAuthTokenError,
   ThirdPartyConfigurationError,
 } from "@connectors/lib/error";
-import { normalizeError } from "@dust-tt/client";
 import type {
   ActivityExecuteInput,
   ActivityInboundCallsInterceptor,
   Next,
 } from "@temporalio/worker";
+import { normalizeError } from "@uday-tt/client";
 
 interface SnowflakeError extends Error {
   name: string;
@@ -168,7 +168,9 @@ function isSnowflakeMfaRequiredError(err: unknown): boolean {
   );
 }
 
-export class SnowflakeCastKnownErrorsInterceptor implements ActivityInboundCallsInterceptor {
+export class SnowflakeCastKnownErrorsInterceptor
+  implements ActivityInboundCallsInterceptor
+{
   /**
    * @cc [owner:aubin-tchoi,label:error-handling] snowflake-session-requires-relogin
    * Activity failures named `OperationFailedError` whose message contains

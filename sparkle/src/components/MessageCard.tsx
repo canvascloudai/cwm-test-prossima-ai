@@ -10,7 +10,7 @@ export interface MessageCardProps {
   haveImage?: boolean;
   /** URL of the image displayed in the top section (requires `haveImage`). */
   imageSrc?: string;
-  /** Title shown above the announcement message. Defaults to "New on Dust". */
+  /** Title shown above the announcement message. Defaults to "New on Uday". */
   announcementTitle?: string;
   /** The main announcement message. */
   announcementMessage: string;
@@ -76,7 +76,7 @@ export const MessageCard = React.forwardRef<HTMLDivElement, MessageCardProps>(
 
         <div className="p-4">
           <div className="mb-2 text-sm font-medium text-primary">
-            {announcementTitle ?? t`New on Dust`}
+            {announcementTitle ?? t`New on Uday`}
           </div>
           <h4 className="mb-4 text-lg font-medium leading-tight text-foreground">
             {announcementMessage}

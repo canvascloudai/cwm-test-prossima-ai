@@ -17,12 +17,12 @@ import {
   isFrameContentType,
   isWorkspaceVisibleShareScope,
 } from "@app/types/files";
-import type { PublicFrameResponseBodyType } from "@dust-tt/client";
 import { unauthedApp } from "@front-api/middlewares/ctx";
 import type { HandlerResult } from "@front-api/middlewares/utils";
 import { apiError } from "@front-api/middlewares/utils";
 import { validate } from "@front-api/middlewares/validator";
 import { resolveOptionalAuth } from "@front-api/routes/v1/public/frames/shared_auth";
+import type { PublicFrameResponseBodyType } from "@uday-tt/client";
 import { getCookie } from "hono/cookie";
 import { z } from "zod";
 
@@ -162,7 +162,7 @@ app.get(
         isWorkspaceVisibleShareScope(shareScope) && auth;
 
       if (!isFileOwner && !isWorkspaceMemberWithAccess) {
-        // Resolve the verified email: prefer Dust session, fall back to external viewer cookie.
+        // Resolve the verified email: prefer Uday session, fall back to external viewer cookie.
         let verifiedEmail: string | null = auth?.user()?.email ?? null;
         if (!verifiedEmail) {
           const sessionToken = getCookie(ctx, FRAME_SESSION_COOKIE_NAME);

@@ -1,7 +1,7 @@
 import type { SandboxStatus } from "@app/lib/resources/storage/models/sandbox";
 import { assertNever } from "@app/types/shared/utils/assert_never";
-import { Chip } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { Chip } from "@uday-tt/sparkle";
 
 interface SandboxStatusChipProps {
   status: SandboxStatus;

@@ -26,7 +26,7 @@ export const FIXTURE = readFileSync(
 export const AT = "2026-09-25T14:16:32.380Z";
 export const DAPH = { kind: "user", id: "usr_daph", name: "Daph" } as const;
 export const YUKA = { kind: "user", id: "usr_yuka", name: "Yuka" } as const;
-export const DUST = { kind: "agent", id: "dust", name: "@dust" } as const;
+export const UDAY = { kind: "agent", id: "uday", name: "@Uday" } as const;
 export const MESSAGE = `::message{author=user:usr_daph name="Daph" at=${AT}}`;
 
 export function unwrap<T>(result: Result<T, DfmError>): T {

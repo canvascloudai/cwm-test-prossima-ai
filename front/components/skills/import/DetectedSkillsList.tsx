@@ -4,6 +4,10 @@ import type {
   DetectedSkillSummary,
 } from "@app/lib/skill_detection";
 import { isImportableSkillStatus } from "@app/lib/skill_detection";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
+import type { CellContext, ColumnDef } from "@tanstack/react-table";
 import {
   Chip,
   ContentMessage,
@@ -14,11 +18,7 @@ import {
   LoadingBlock,
   PuzzlePiece01,
   ScrollableDataTable,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
-import type { CellContext, ColumnDef } from "@tanstack/react-table";
+} from "@uday-tt/sparkle";
 import { useEffect, useMemo } from "react";
 import { useController, useFormContext } from "react-hook-form";
 

@@ -1,7 +1,7 @@
 import type { LightWorkspaceType } from "@app/types/user";
 import { isAdmin } from "@app/types/user";
-import { Chip, Input, SliderToggle } from "@dust-tt/sparkle";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { Chip, Input, SliderToggle } from "@uday-tt/sparkle";
 import { useState } from "react";
 import type { SensitivityLabelsController } from "./types";
 

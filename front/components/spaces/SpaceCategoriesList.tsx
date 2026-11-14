@@ -1,8 +1,8 @@
 import { AgentDetailsSheet } from "@app/components/assistant/details/AgentDetailsSheet";
 import { SkillDetailsSheet } from "@app/components/skills/SkillDetailsSheet";
+import { ACTION_BUTTONS_CONTAINER_ID } from "@app/components/spaces/SpacePageHeaders";
 import { SpaceSearchContext } from "@app/components/spaces/search/SpaceSearchContext";
 import { CATEGORY_LABELS } from "@app/components/spaces/spaceCategoryLabels";
-import { ACTION_BUTTONS_CONTAINER_ID } from "@app/components/spaces/SpacePageHeaders";
 import { UsedByButton } from "@app/components/spaces/UsedByButton";
 import { useActionButtonsPortal } from "@app/hooks/useActionButtonsPortal";
 import { MCP_SPECIFICATION } from "@app/lib/actions/utils_ui";
@@ -15,6 +15,10 @@ import type { AgentsAndSkillsUsageType } from "@app/types/data_source";
 import { removeNulls } from "@app/types/shared/utils/general";
 import type { SpaceType } from "@app/types/space";
 import type { WorkspaceType } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
+import type { CellContext } from "@tanstack/react-table";
 import {
   Button,
   CloudArrowLeftRight,
@@ -30,11 +34,7 @@ import {
   Spinner,
   Terminal,
   Upload01,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
-import type { CellContext } from "@tanstack/react-table";
+} from "@uday-tt/sparkle";
 import type { ComponentType } from "react";
 import React from "react";
 
@@ -112,7 +112,7 @@ export const SpaceCategoriesList = ({
   const { user } = useAuth();
   const { hasFeature } = useFeatureFlags();
   const { hasPermission } = useWorkspacePermissions();
-  const canAdministrateApps = hasPermission("admin", "dust_app");
+  const canAdministrateApps = hasPermission("admin", "uday_app");
   const { setIsSearchDisabled } = React.useContext(SpaceSearchContext);
 
   const [agentId, setAgentId] = React.useState<string | null>(null);
@@ -191,12 +191,12 @@ export const SpaceCategoriesList = ({
             icon={Globe01}
             label={t`Scrape a website`}
           />
-          {hasFeature("legacy_dust_apps") && (
+          {hasFeature("legacy_uday_apps") && (
             <DropdownMenuItem
               disabled={!canAdministrateApps || !canWriteInSpace}
               href={`/w/${owner.sId}/spaces/${space.sId}/categories/apps?modal=apps`}
               icon={Terminal}
-              label={t`Create a Dust App`}
+              label={t`Create a Uday App`}
             />
           )}
           <DropdownMenuItem

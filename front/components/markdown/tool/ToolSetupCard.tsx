@@ -9,7 +9,6 @@ import { CreateMCPServerDialog } from "@app/components/actions/mcp/create/Create
 import { getIcon } from "@app/components/resources/resources_icons";
 import type { InternalMCPServerNameType } from "@app/lib/actions/mcp_internal_actions/constants";
 import { matchesInternalMCPServerName } from "@app/lib/actions/mcp_internal_actions/constants";
-import { getMCPServerDisplayDescription } from "@app/lib/dust_provided_descriptions";
 import {
   useAddMCPServerToSpace,
   useAvailableMCPServers,
@@ -21,12 +20,13 @@ import {
   TRACKING_AREAS,
   trackEvent,
 } from "@app/lib/tracking";
+import { getMCPServerDisplayDescription } from "@app/lib/uday_provided_descriptions";
 import { GLOBAL_SPACE_NAME } from "@app/types/groups";
 import { asDisplayToolName } from "@app/types/shared/utils/string_utils";
 import type { WorkspaceType } from "@app/types/user";
 import { isAdmin } from "@app/types/user";
-import { Button, ContentMessage } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { Button, ContentMessage } from "@uday-tt/sparkle";
 import { useMemo, useState } from "react";
 
 interface ToolSetupCardProps {

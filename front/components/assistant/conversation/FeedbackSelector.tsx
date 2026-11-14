@@ -2,6 +2,10 @@ import { FeedbackSelectorPopoverContent } from "@app/components/assistant/conver
 import { defaultLocaleI18n } from "@app/lib/i18n/i18n";
 import { GLOBAL_AGENTS_SID } from "@app/types/assistant/assistant";
 import type { LightWorkspaceType } from "@app/types/user";
+import { zodResolver } from "@hookform/resolvers/zod";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Checkbox,
@@ -16,11 +20,7 @@ import {
   TextArea,
   ThumbsDown,
   ThumbsUp,
-} from "@dust-tt/sparkle";
-import { zodResolver } from "@hookform/resolvers/zod";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import React from "react";
 import { useController, useForm } from "react-hook-form";
 import { z } from "zod";
@@ -368,12 +368,12 @@ export function FeedbackSelector({
                         <div className="flex flex-col">
                           <Label htmlFor="share-conversation">
                             {isGlobalAgent
-                              ? t`Share conversation with the Dust team`
+                              ? t`Share conversation with the Uday team`
                               : t`Share conversation with the agent’s editors`}
                           </Label>
                           <span className="text-xs text-muted-foreground">
                             {isGlobalAgent
-                              ? t`Helps the Dust team improve ${agentName}`
+                              ? t`Helps the Uday team improve ${agentName}`
                               : t`Helps editors improve the agent`}
                           </span>
                         </div>

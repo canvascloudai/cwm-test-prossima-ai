@@ -18,6 +18,7 @@ import type { DataSourceType } from "@app/types/data_source";
 import type { DataSourceViewType } from "@app/types/data_source_view";
 import { pluralize } from "@app/types/shared/utils/string_utils";
 import type { WorkspaceType } from "@app/types/user";
+import { JsonViewer } from "@textea/json-viewer";
 import {
   Brackets,
   Button,
@@ -37,8 +38,7 @@ import {
   SearchMd,
   Spinner,
   Tooltip,
-} from "@dust-tt/sparkle";
-import { JsonViewer } from "@textea/json-viewer";
+} from "@uday-tt/sparkle";
 import { useState } from "react";
 
 export function ViewDataSourceTable({

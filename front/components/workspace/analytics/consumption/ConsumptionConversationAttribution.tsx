@@ -5,9 +5,9 @@ import type { ConsumptionScopeFilter } from "@app/lib/api/analytics/consumption/
 import type { ConsumptionTopConversationRow } from "@app/lib/api/analytics/consumption/top_conversations";
 import { useAppRouter } from "@app/lib/platform";
 import { getConversationRoute } from "@app/lib/utils/router";
-import { ArrowRight, Button, DataTable, Spinner } from "@dust-tt/sparkle";
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { ColumnDef } from "@tanstack/react-table";
+import { ArrowRight, Button, DataTable, Spinner } from "@uday-tt/sparkle";
 import { useMemo } from "react";
 
 type ConversationAttributionRow = ConsumptionTopConversationRow & {

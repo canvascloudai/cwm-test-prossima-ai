@@ -197,8 +197,8 @@ msgid "This skill has workspace-wide effects"
 msgstr "This skill has workspace-wide effects"
 
 #: front/components/skill_builder/SkillBuilderAvailabilitySection.tsx
-msgid "Any agent with Discover Skills, including Dust, can use it automatically. See other skills available to agents in <0>Manage skills<1/></0>"
-msgstr "Any agent with Discover Skills, including Dust, can use it automatically. See other skills available to agents in <0>Manage skills<1/></0>"
+msgid "Any agent with Discover Skills, including Uday, can use it automatically. See other skills available to agents in <0>Manage skills<1/></0>"
+msgstr "Any agent with Discover Skills, including Uday, can use it automatically. See other skills available to agents in <0>Manage skills<1/></0>"
 
 #: front/components/skill_builder/SkillBuilderEditorsSection.tsx
 msgid "Editors"
@@ -217,8 +217,8 @@ msgid "Self-improve"
 msgstr "Self-improve"
 
 #: front/components/skill_builder/SkillBuilderEnableSuggestionsSection.tsx
-msgid "Dust will analyze how this skill is used and suggest improvements to its instructions over time."
-msgstr "Dust will analyze how this skill is used and suggest improvements to its instructions over time."
+msgid "Uday will analyze how this skill is used and suggest improvements to its instructions over time."
+msgstr "Uday will analyze how this skill is used and suggest improvements to its instructions over time."
 
 #: front/components/skill_builder/SkillBuilderFilesSection.tsx
 msgid "Duplicate files skipped."
@@ -335,8 +335,8 @@ msgid "Suggestions"
 msgstr "Suggestions"
 
 #: front/components/skill_builder/SkillBuilderSuggestionsPanel.tsx
-msgid "Dust continuously analyses conversations using this skill to suggest improvements."
-msgstr "Dust continuously analyses conversations using this skill to suggest improvements."
+msgid "Uday continuously analyses conversations using this skill to suggest improvements."
+msgstr "Uday continuously analyses conversations using this skill to suggest improvements."
 
 #: front/components/skill_builder/SkillBuilderSuggestionsPanel.tsx
 msgid "No pending suggestions."

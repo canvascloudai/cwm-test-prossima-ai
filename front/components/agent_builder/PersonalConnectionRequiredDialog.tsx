@@ -12,6 +12,8 @@ import {
 } from "@app/lib/swr/mcp_servers";
 import { getOverridablePersonalAuthInputs } from "@app/types/oauth/lib";
 import type { LightWorkspaceType } from "@app/types/user";
+import { plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Chip,
@@ -27,9 +29,7 @@ import {
   Hoverable,
   Icon,
   Lock01,
-} from "@dust-tt/sparkle";
-import { plural } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 interface DialogState {
@@ -173,7 +173,7 @@ export function PersonalConnectionRequiredDialog({
               run the agent.{" "}
               <Hoverable
                 variant="highlight"
-                href={`https://docs.dust.tt/docs/personal-vs-workspace-credentials-for-tools-mcp-servers`}
+                href={`https://uday.prossimatech.com/docs/personal-vs-workspace-credentials-for-tools-mcp-servers`}
                 target="_blank"
               >
                 Learn more

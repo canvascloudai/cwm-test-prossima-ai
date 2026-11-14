@@ -43,6 +43,7 @@ import { Err, Ok } from "@app/types/shared/result";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
 import type { SpaceType } from "@app/types/space";
 import type { LightWorkspaceType, WorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   CloudArrowLeftRight,
@@ -57,8 +58,7 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useCallback, useState } from "react";
 
 export type DataSourceIntegration = {
@@ -480,7 +480,7 @@ export const AddConnectionMenu = ({
               );
             case "microsoft_bot":
             case "slack_bot":
-            case "dust_project":
+            case "uday_project":
             case undefined:
               return null;
             default:
@@ -506,7 +506,7 @@ export const AddConnectionMenu = ({
               </DialogTitle>
               <DialogDescription>
                 <Trans>
-                  Please email us at support@dust.tt for early access.
+                  Please email us at ashish@prossimatech.com for early access.
                 </Trans>
               </DialogDescription>
             </DialogHeader>
@@ -526,7 +526,7 @@ export const AddConnectionMenu = ({
                 variant: "highlight",
                 onClick: () => {
                   window.open(
-                    `mailto:support@dust.tt?subject=Early access to the ${showPreviewPopupForProvider.connector} connection`
+                    `mailto:ashish@prossimatech.com?subject=Early access to the ${showPreviewPopupForProvider.connector} connection`
                   );
                 },
               }}

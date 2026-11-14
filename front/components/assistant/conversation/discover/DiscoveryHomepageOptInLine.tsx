@@ -1,7 +1,7 @@
 import { useDiscoveryHomepageOptIn } from "@app/hooks/useDiscoveryHomepageOptIn";
 import { TRACKING_AREAS, withTracking } from "@app/lib/tracking";
-import { Hoverable } from "@dust-tt/sparkle";
 import { Trans } from "@lingui/react/macro";
+import { Hoverable } from "@uday-tt/sparkle";
 
 export function DiscoveryHomepageOptInLine() {
   const { canToggleHomepage, hasOptedIn, setOptedIn } =

@@ -9,10 +9,12 @@ import { useAuth, useWorkspace } from "@app/lib/auth/AuthContext";
 import { useSubmitFunction } from "@app/lib/client/utils";
 import { clientFetch } from "@app/lib/egress/client";
 import { compareStrings } from "@app/lib/i18n/format";
-import { useDustAppSecrets } from "@app/lib/swr/apps";
+import { useUdayAppSecrets } from "@app/lib/swr/apps";
 import { getErrorFromResponse } from "@app/lib/swr/swr";
-import type { DustAppSecretType } from "@app/types/dust_app_secret";
-import type { DataTableSkeletonCellProps } from "@dust-tt/sparkle";
+import type { UdayAppSecretType } from "@app/types/uday_app_secret";
+import { Trans, useLingui } from "@lingui/react/macro";
+import type { CellContext, ColumnDef } from "@tanstack/react-table";
+import type { DataTableSkeletonCellProps } from "@uday-tt/sparkle";
 import {
   BookOpen01,
   Button,
@@ -32,9 +34,7 @@ import {
   Plus,
   SearchInput,
   Trash01,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
-import type { CellContext, ColumnDef } from "@tanstack/react-table";
+} from "@uday-tt/sparkle";
 import { useMemo, useState } from "react";
 import { useSWRConfig } from "swr";
 
@@ -53,7 +53,7 @@ export function SecretsPage() {
       <Page.Vertical gap="xl" align="stretch">
         <Page.Header
           title={t`Developer secrets`}
-          description={t`Secrets usable in Dust apps or MCP servers to safely store sensitive data.`}
+          description={t`Secrets usable in Uday apps or MCP servers to safely store sensitive data.`}
         />
         <SecretsPageContent />
       </Page.Vertical>
@@ -68,10 +68,10 @@ export function SecretsPageContent() {
 
   const { mutate } = useSWRConfig();
   const defaultSecret = { name: "", value: "" };
-  const [newDustAppSecret, setNewDustAppSecret] =
-    useState<DustAppSecretType>(defaultSecret);
+  const [newUdayAppSecret, setNewUdayAppSecret] =
+    useState<UdayAppSecretType>(defaultSecret);
   const [secretToRevoke, setSecretToRevoke] =
-    useState<DustAppSecretType | null>(null);
+    useState<UdayAppSecretType | null>(null);
   const [isNewSecretPromptOpen, setIsNewSecretPromptOpen] = useState(false);
   const [isInputNameDisabled, setIsInputNameDisabled] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -79,11 +79,11 @@ export function SecretsPageContent() {
   const sendNotification = useSendNotification();
 
   const { secrets, isSecretsLoading, isSecretsError } =
-    useDustAppSecrets(owner);
+    useUdayAppSecrets(owner);
 
   const { submit: handleGenerate, isSubmitting: isGenerating } =
-    useSubmitFunction(async (secret: DustAppSecretType) => {
-      const r = await clientFetch(`/api/w/${owner.sId}/dust_app_secrets`, {
+    useSubmitFunction(async (secret: UdayAppSecretType) => {
+      const r = await clientFetch(`/api/w/${owner.sId}/uday_app_secrets`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -91,9 +91,9 @@ export function SecretsPageContent() {
         body: JSON.stringify({ name: secret.name, value: secret.value }),
       });
       if (r.ok) {
-        await mutate(`/api/w/${owner.sId}/dust_app_secrets`);
+        await mutate(`/api/w/${owner.sId}/uday_app_secrets`);
         setIsNewSecretPromptOpen(false);
-        setNewDustAppSecret(defaultSecret);
+        setNewUdayAppSecret(defaultSecret);
         sendNotification({
           type: "success",
           title: t`Secret saved`,
@@ -109,9 +109,9 @@ export function SecretsPageContent() {
     });
 
   const { submit: handleRevoke, isSubmitting: isRevoking } = useSubmitFunction(
-    async (secret: DustAppSecretType) => {
+    async (secret: UdayAppSecretType) => {
       await clientFetch(
-        `/api/w/${owner.sId}/dust_app_secrets/${secret.name}/destroy`,
+        `/api/w/${owner.sId}/uday_app_secrets/${secret.name}/destroy`,
         {
           method: "DELETE",
           headers: {
@@ -119,7 +119,7 @@ export function SecretsPageContent() {
           },
         }
       );
-      await mutate(`/api/w/${owner.sId}/dust_app_secrets`);
+      await mutate(`/api/w/${owner.sId}/uday_app_secrets`);
       setSecretToRevoke(null);
       const secretName = secret.name;
       sendNotification({
@@ -134,8 +134,8 @@ export function SecretsPageContent() {
     return name.replace(/[^a-zA-Z0-9_]/g, "").toUpperCase();
   };
 
-  const handleUpdate = (secret: DustAppSecretType) => {
-    setNewDustAppSecret({ ...secret, value: "" });
+  const handleUpdate = (secret: UdayAppSecretType) => {
+    setNewUdayAppSecret({ ...secret, value: "" });
     setIsNewSecretPromptOpen(true);
     setIsInputNameDisabled(true);
   };
@@ -215,11 +215,11 @@ export function SecretsPageContent() {
               message={t`Secret names must be alphanumeric and underscore characters only.`}
               name="Secret Name"
               placeholder="SECRET_NAME"
-              value={newDustAppSecret.name}
+              value={newUdayAppSecret.name}
               disabled={isInputNameDisabled}
               onChange={(e) =>
-                setNewDustAppSecret({
-                  ...newDustAppSecret,
+                setNewUdayAppSecret({
+                  ...newUdayAppSecret,
                   name: cleanSecretName(e.target.value),
                 })
               }
@@ -230,10 +230,10 @@ export function SecretsPageContent() {
               message={t`Secret values are encrypted and stored securely in our database.`}
               name="Secret value"
               placeholder={t`Type the secret value`}
-              value={newDustAppSecret.value}
+              value={newUdayAppSecret.value}
               onChange={(e) =>
-                setNewDustAppSecret({
-                  ...newDustAppSecret,
+                setNewUdayAppSecret({
+                  ...newUdayAppSecret,
                   value: e.target.value,
                 })
               }
@@ -248,7 +248,7 @@ export function SecretsPageContent() {
             rightButtonProps={{
               label: isInputNameDisabled ? t`Update` : t`Create`,
               variant: "primary",
-              onClick: () => handleGenerate(newDustAppSecret),
+              onClick: () => handleGenerate(newUdayAppSecret),
             }}
           />
         </DialogContent>
@@ -271,7 +271,7 @@ export function SecretsPageContent() {
               icon={BookOpen01}
               onClick={() => {
                 window.open(
-                  "https://docs.dust.tt/reference/developer-platform-overview#developer-secrets",
+                  "https://uday.prossimatech.com/reference/developer-platform-overview#developer-secrets",
                   "_blank"
                 );
               }}
@@ -281,7 +281,7 @@ export function SecretsPageContent() {
                 label={t`Create secret`}
                 variant="primary"
                 onClick={() => {
-                  setNewDustAppSecret(defaultSecret);
+                  setNewUdayAppSecret(defaultSecret);
                   setIsInputNameDisabled(false);
                   setIsNewSecretPromptOpen(true);
                 }}

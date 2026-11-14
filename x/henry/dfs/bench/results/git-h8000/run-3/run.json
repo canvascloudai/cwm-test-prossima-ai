@@ -13,7 +13,7 @@
   "kernel_caching": "none (TTL 0, direct I/O)",
   "fuse_threads": 1,
   "max_background": 32,
-  "url": "https://github.com/dust-tt/dust",
+  "url": "https://github.com/prossima-ai/Beta-App-ProssimaAI",
   "git": "git version 2.47.3",
   "native": {
     "clone_seconds": 42.53819146200112,

@@ -17,7 +17,7 @@ import {
   INTERNAL_MIME_TYPES,
   isBigQueryWithLocationCredentials,
 } from "@connectors/types";
-import { assertNever } from "@dust-tt/client";
+import { assertNever } from "@uday-tt/client";
 
 // Must be kept in sync with the tags in core.
 const USE_METADATA_FOR_DBML_TAG = "bigquery:useMetadataForDBML";

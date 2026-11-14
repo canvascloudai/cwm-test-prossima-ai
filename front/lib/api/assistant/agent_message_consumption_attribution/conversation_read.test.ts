@@ -25,7 +25,9 @@ const PREVIOUS_ATTRIBUTION_VERSION =
 
 async function setupMessage({
   billedCredits = BILLED_CREDITS,
-}: { billedCredits?: number } = {}) {
+}: {
+  billedCredits?: number;
+} = {}) {
   const { authenticator: auth, workspace } = await createResourceTest({});
   const agentConfiguration = await AgentConfigurationFactory.createTestAgent(
     auth,
@@ -51,7 +53,7 @@ async function setupMessage({
     workspace,
     conversation,
     agentConfig: agentConfiguration,
-    runIds: [run.dustRunId],
+    runIds: [run.udayRunId],
   });
   await ConversationResource.updateAgentMessageCostCredits(auth, {
     agentMessageModelId: agentMessage.agentMessageId,
@@ -114,7 +116,7 @@ describe("getConversationConsumption", () => {
       conversationModelId: conversation.id,
       agentMessageModelId: agentMessage.agentMessageId,
       status: "succeeded",
-      dustRunId: run.dustRunId,
+      udayRunId: run.udayRunId,
       step: 1,
     });
     await AgentMessageConsumptionItemResource.recordItemsIdempotently(auth, {
@@ -194,7 +196,7 @@ describe("getConversationConsumption", () => {
         conversationId: conversation.id,
         rank: 1,
         agentConfigurationId: agentConfiguration.sId,
-        runIds: [previousRun.dustRunId],
+        runIds: [previousRun.udayRunId],
       });
     if (!previousMessage.agentMessageId) {
       throw new Error("Previous-version agent message was not created.");
@@ -256,7 +258,7 @@ describe("getConversationConsumption", () => {
       conversationModelId: conversation.id,
       agentMessageModelId: agentMessage.agentMessageId,
       status: "succeeded",
-      dustRunId: run.dustRunId,
+      udayRunId: run.udayRunId,
     });
     await AgentMessageConsumptionItemResource.recordItemsIdempotently(auth, {
       conversation,
@@ -439,7 +441,7 @@ describe("getConversationConsumption", () => {
           rank: 1,
           agentConfigurationId,
           parentId: childUserMessage.id,
-          runIds: [run.dustRunId],
+          runIds: [run.udayRunId],
         });
       if (!childAgentMessageRow.agentMessageId) {
         throw new Error("Child agent message was not created.");
@@ -495,7 +497,7 @@ describe("getConversationConsumption", () => {
       depth: 1,
     });
     await createAttributedSubAgent({
-      agentConfigurationId: GLOBAL_AGENTS_SID.DUST_TASK,
+      agentConfigurationId: GLOBAL_AGENTS_SID.UDAY_TASK,
       originMessageId: child.messageId,
       parentAgentMessageModelId: child.agentMessageModelId,
       parentConversationModelId: child.conversationModelId,
@@ -527,7 +529,7 @@ describe("getConversationConsumption", () => {
     );
     expect(consumption.details?.agents).toHaveLength(2);
     expect(consumption.details?.agents).not.toContainEqual(
-      expect.objectContaining({ agentId: GLOBAL_AGENTS_SID.DUST_TASK })
+      expect.objectContaining({ agentId: GLOBAL_AGENTS_SID.UDAY_TASK })
     );
   });
 });

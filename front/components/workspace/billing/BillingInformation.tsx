@@ -7,6 +7,7 @@ import type {
   BillingAddress,
   BillingPaymentMethod,
 } from "@app/types/api/billing/info";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Hash01,
@@ -15,8 +16,7 @@ import {
   MarkerPin01,
   Spinner,
   User01,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useSubscriptionContext } from "./SubscriptionContext";
 
 function formatAddress(address: BillingAddress | null): string | null {

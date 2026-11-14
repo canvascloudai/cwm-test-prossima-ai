@@ -5,7 +5,7 @@ import {
   addAgentComment,
   replyToAgentComment,
 } from "@app/lib/api/documents/agent_comments";
-import { DustFileSystem } from "@app/lib/api/file_system/dust_file_system";
+import { UdayFileSystem } from "@app/lib/api/file_system/uday_file_system";
 import {
   readCanonicalFileContent,
   WriteCanonicalFileContentError,
@@ -60,10 +60,10 @@ const conflict = () =>
 
 const comment = (
   auth: Authenticator,
-  dustFs: DustFileSystem,
+  udayFs: UdayFileSystem,
   quote = "Ship it"
 ) =>
-  addAgentComment(auth, dustFs, {
+  addAgentComment(auth, udayFs, {
     agent: AGENT,
     scopedPath: PATH,
     quote,
@@ -73,16 +73,16 @@ const comment = (
 
 describe("addAgentComment", () => {
   let auth: Authenticator;
-  let dustFs: DustFileSystem;
+  let udayFs: UdayFileSystem;
 
   beforeEach(async () => {
     vi.resetAllMocks();
     auth = (await createResourceTest({})).authenticator;
-    const fileSystem = await DustFileSystem.forConversations(auth, []);
+    const fileSystem = await UdayFileSystem.forConversations(auth, []);
     if (fileSystem.isErr()) {
       throw fileSystem.error;
     }
-    dustFs = fileSystem.value;
+    udayFs = fileSystem.value;
     await FeatureFlagFactory.basic(auth, "co_edition");
     vi.spyOn(config, "getDfmCommentSigningKey").mockReturnValue(
       privateKey.export({ format: "der", type: "pkcs8" }).toString("base64")
@@ -97,7 +97,7 @@ describe("addAgentComment", () => {
       })
     );
 
-    const result = await comment(auth, dustFs);
+    const result = await comment(auth, udayFs);
 
     expect(result.isErr() && result.error.code).toBe("refused");
     expect(writeCanonicalFileContent).not.toHaveBeenCalled();
@@ -109,7 +109,7 @@ describe("addAgentComment", () => {
       new Ok({ created: false, revision: "8" })
     );
 
-    const result = await comment(auth, dustFs);
+    const result = await comment(auth, udayFs);
     expect(result.isOk()).toBe(true);
     const commentId = result.isOk() ? result.value.commentId : "";
 
@@ -162,7 +162,7 @@ describe("addAgentComment", () => {
       .mockResolvedValueOnce(conflict())
       .mockResolvedValueOnce(new Ok({ created: false, revision: "10" }));
 
-    expect((await comment(auth, dustFs)).isOk()).toBe(true);
+    expect((await comment(auth, udayFs)).isOk()).toBe(true);
 
     const { content, revision } = written(1);
     expect(revision).toBe("9");
@@ -175,7 +175,7 @@ describe("addAgentComment", () => {
     );
     vi.mocked(writeCanonicalFileContent).mockResolvedValue(conflict());
 
-    const result = await comment(auth, dustFs);
+    const result = await comment(auth, udayFs);
     expect(result.isErr() && result.error.code).toBe("conflict");
     expect(writeCanonicalFileContent).toHaveBeenCalledTimes(3);
   });
@@ -183,7 +183,7 @@ describe("addAgentComment", () => {
   it("refuses a quote missing from the document without writing", async () => {
     vi.mocked(readCanonicalFileContent).mockResolvedValue(stored(SOURCE, "7"));
 
-    const result = await comment(auth, dustFs, "Ship it on Monday");
+    const result = await comment(auth, udayFs, "Ship it on Monday");
     expect(result.isErr() && result.error.code).toBe("cannot_anchor");
     expect(writeCanonicalFileContent).not.toHaveBeenCalled();
   });
@@ -196,7 +196,7 @@ describe("addAgentComment", () => {
       new Ok({ created: false, revision: "8" })
     );
 
-    const result = await comment(auth, dustFs, "Ship **it**");
+    const result = await comment(auth, udayFs, "Ship **it**");
     expect(result.isOk()).toBe(true);
     const commentId = result.isOk() ? result.value.commentId : "";
     const after = parseDfm(written(0).content);
@@ -211,7 +211,7 @@ describe("addAgentComment", () => {
       new Ok({ created: false, revision: "8" })
     );
 
-    const result = await addAgentComment(auth, dustFs, {
+    const result = await addAgentComment(auth, udayFs, {
       agent: AGENT,
       scopedPath: "pod-p1/notes.markdown",
       quote: "Ship it",
@@ -224,7 +224,7 @@ describe("addAgentComment", () => {
   it("reports why the codec cannot write the comment", async () => {
     vi.mocked(readCanonicalFileContent).mockResolvedValue(stored(SOURCE, "7"));
 
-    const result = await addAgentComment(auth, dustFs, {
+    const result = await addAgentComment(auth, udayFs, {
       agent: AGENT,
       scopedPath: PATH,
       quote: "Ship it",
@@ -239,7 +239,7 @@ describe("addAgentComment", () => {
   });
 
   it("refuses files that are not Markdown", async () => {
-    const result = await addAgentComment(auth, dustFs, {
+    const result = await addAgentComment(auth, udayFs, {
       agent: AGENT,
       scopedPath: "pod-p1/notes.txt",
       quote: "Ship it",
@@ -254,7 +254,7 @@ describe("addAgentComment", () => {
     const other = (await createResourceTest({})).authenticator;
     vi.mocked(readCanonicalFileContent).mockResolvedValue(stored(SOURCE, "7"));
 
-    const result = await comment(other, dustFs);
+    const result = await comment(other, udayFs);
     expect(result.isErr() && result.error.code).toBe("not_available");
     expect(writeCanonicalFileContent).not.toHaveBeenCalled();
   });
@@ -262,10 +262,10 @@ describe("addAgentComment", () => {
 
 describe("replyToAgentComment", () => {
   let auth: Authenticator;
-  let dustFs: DustFileSystem;
+  let udayFs: UdayFileSystem;
 
   const reply = (commentId = "c1") =>
-    replyToAgentComment(auth, dustFs, {
+    replyToAgentComment(auth, udayFs, {
       agent: AGENT,
       scopedPath: PATH,
       commentId,
@@ -275,11 +275,11 @@ describe("replyToAgentComment", () => {
   beforeEach(async () => {
     vi.resetAllMocks();
     auth = (await createResourceTest({})).authenticator;
-    const fileSystem = await DustFileSystem.forConversations(auth, []);
+    const fileSystem = await UdayFileSystem.forConversations(auth, []);
     if (fileSystem.isErr()) {
       throw fileSystem.error;
     }
-    dustFs = fileSystem.value;
+    udayFs = fileSystem.value;
     await FeatureFlagFactory.basic(auth, "co_edition");
     vi.spyOn(config, "getDfmCommentSigningKey").mockReturnValue(
       privateKey.export({ format: "der", type: "pkcs8" }).toString("base64")
@@ -405,7 +405,7 @@ describe("replyToAgentComment", () => {
     const other = (await createResourceTest({})).authenticator;
     vi.mocked(readCanonicalFileContent).mockResolvedValue(stored(SOURCE, "7"));
 
-    const result = await replyToAgentComment(other, dustFs, {
+    const result = await replyToAgentComment(other, udayFs, {
       agent: AGENT,
       scopedPath: PATH,
       commentId: "c1",

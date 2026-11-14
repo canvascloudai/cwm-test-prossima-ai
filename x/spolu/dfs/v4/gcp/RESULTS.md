@@ -1,4 +1,4 @@
-# Benchmark results — dfs v4 dust-dev
+# Benchmark results — dfs v4 uday-dev
 
 Latest full-suite measurements: **2026-10-06**, source `4ad853b432`. All **24 checks and final
 cleanup passed**, including both full-content hash passes. The [new full table](#latest-full-table--paired-rerun)
@@ -7,7 +7,7 @@ The earlier full table and focused comparisons remain below; their cleanup failu
 
 ## Fixture and method
 
-- Existing five `dfs-v2-spolu-*` VMs in **dust-dev**, each `n2-standard-8` (8 vCPU, 32 GiB).
+- Existing five `dfs-v2-spolu-*` VMs in **uday-dev**, each `n2-standard-8` (8 vCPU, 32 GiB).
   No cloud resource creation/deletion or FDB reconfiguration; prior corpora are retained.
 - FDB 7.3.69: 18 processes across four hosts and three zones (`us-central1-a`, `b`, `f`),
   double replication, three coordinators, native latency settings. Storage/log hosts use local
@@ -38,7 +38,7 @@ The earlier full table and focused comparisons remain below; their cleanup failu
 2026-10-06T18:34:43Z, source `4ad853b432` (runtime implementation `133f09dac5`). Full **10,000-file** run:
 100 directories, **177,499,149 document bytes**, seed 42, with both first and warm passes.
 Run after the local suite, release workspace tests against replicated FDB, and mounted checks.
-Existing dust-dev workload VM: native x86-64, 8 vCPUs, 32 GiB. FUSE and DFS communicate over loopback;
+Existing uday-dev workload VM: native x86-64, 8 vCPUs, 32 GiB. FUSE and DFS communicate over loopback;
 FDB uses the existing 18-process, four-host, three-zone cluster with double replication and native
 settings. Interactive v2/v3 services were paused for timing and restored to their exact prior states.
 This compares different machines and FDB topologies, not network latency alone.

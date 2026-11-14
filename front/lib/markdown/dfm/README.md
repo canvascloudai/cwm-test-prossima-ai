@@ -1,4 +1,4 @@
-# DFM: Dust-Flavored Markdown
+# DFM: Uday-Flavored Markdown
 
 DFM is the file format behind co-edition, named the way GFM names GitHub's flavor: a Markdown
 document that humans edit in the rich editor and agents edit as text with ordinary tools,
@@ -32,7 +32,7 @@ Notebooks are chosen by paper weight first and cover color second.
 
 Three things? My pencil case has eleven pens and a tiny stapler.
 
-::message{author=agent:dust name="@dust" at=2026-09-25T14:17:00.955Z}
+::message{author=agent:uday name="@Uday" at=2026-09-25T14:17:00.955Z}
 
 Three is a manifesto. Eleven is a drawer.
 
@@ -46,7 +46,7 @@ Harsh but fair.
 
 A reader of the rendered document sees the title, two paragraphs, and two highlighted spans:
 the first sentence of the first paragraph, and the last sentence of the second. Clicking the
-first highlight opens a thread where Yuka asked a question and the `@dust` agent answered.
+first highlight opens a thread where Yuka asked a question and the `@Uday` agent answered.
 The second thread is resolved, so it is not highlighted.
 
 **1. Front matter** is YAML between `---` fences on the first line. The codec keeps it as a raw
@@ -95,7 +95,7 @@ A message may hold several, such as alternatives; `readMessageSuggestions` reads
 with the text around them. `tests/fixtures/suggested_change.md` shows one.
 
 ````md
-::message{author=agent:dust name="@dust" at=2026-10-05T09:13:02.500Z}
+::message{author=agent:uday name="@Uday" at=2026-10-05T09:13:02.500Z}
 
 The last fix lands Thursday night.
 
@@ -125,7 +125,7 @@ case file is the one to hand an agent to check that it can read and edit the for
 ## Public API
 
 Import from `@app/lib/markdown/dfm` in front and front-api, and from
-`@dust-tt/front/lib/markdown/dfm` in front-spa.
+`@uday-tt/front/lib/markdown/dfm` in front-spa.
 
 | Function | Purpose |
 | --- | --- |

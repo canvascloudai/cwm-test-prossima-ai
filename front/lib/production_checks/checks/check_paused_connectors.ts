@@ -25,7 +25,7 @@ export const checkPausedConnectors: CheckFunction = async (
   const connectorsToReport: PausedConnector[] = [];
 
   // Get all paused connectors that have been paused for more than 15 days.
-  // oxlint-disable-next-line dust/noRawSql -- production check uses read replica
+  // oxlint-disable-next-line uday/noRawSql -- production check uses read replica
   const pausedConnectors: PausedConnector[] = await connectorsDb.query(
     `SELECT id, "workspaceId", "pausedAt" FROM connectors WHERE "pausedAt" IS NOT NULL AND "pausedAt" < NOW() - INTERVAL '15 day' and "errorType" IS NULL AND id NOT IN (:ignoredConnectorIds)`,
     {

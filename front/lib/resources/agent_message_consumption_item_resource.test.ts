@@ -37,7 +37,7 @@ async function setupMessageWithEvidence(
     workspace,
     conversation,
     agentConfig: agentConfiguration,
-    runIds: [run.dustRunId],
+    runIds: [run.udayRunId],
   });
 
   const { action } = await AgentMCPActionFactory.create(auth, {

@@ -135,7 +135,7 @@ export const MANUAL_ACTION_REQUIRED_TRIGGER_ID =
 export const MANUAL_ACTION_REQUIRED_TAG = "manual-action-required" as const;
 
 // Transactional emails: sent through Novu like other notifications, but also to recipients without a
-// Dust account (invitees, frame recipients).
+// Uday account (invitees, frame recipients).
 export const WORKSPACE_INVITATION_TRIGGER_ID = "workspace-invitation" as const;
 export const FRAME_LOGIN_CODE_TRIGGER_ID = "frame-login-code" as const;
 export const FRAME_SHARED_TRIGGER_ID = "frame-shared" as const;

@@ -30,16 +30,16 @@ msgid "To use Azure OpenAI models you must provide your API key and endpoint. Th
 msgstr "Pour utiliser les modèles Azure OpenAI, vous devez fournir votre clé API et votre endpoint. Vous les trouverez dans le menu de gauche du portail de votre ressource Azure OpenAI (élément de menu `Keys and Endpoint`)."
 
 #: front/components/providers/ProviderSetup.tsx
-msgid "To use Anthropic models you must provide your API key. It can be found <0>here</0> (you can create a new key specifically for Dust)."
-msgstr "Pour utiliser les modèles Anthropic, vous devez fournir votre clé API. Vous la trouverez <0>ici</0> (vous pouvez créer une clé dédiée à Dust)."
+msgid "To use Anthropic models you must provide your API key. It can be found <0>here</0> (you can create a new key specifically for Uday)."
+msgstr "Pour utiliser les modèles Anthropic, vous devez fournir votre clé API. Vous la trouverez <0>ici</0> (vous pouvez créer une clé dédiée à Uday)."
 
 #: front/components/providers/ProviderSetup.tsx
-msgid "To use Mistral AI models you must provide your API key. It can be found <0>here</0> (you can create a new key specifically for Dust)."
-msgstr "Pour utiliser les modèles Mistral AI, vous devez fournir votre clé API. Vous la trouverez <0>ici</0> (vous pouvez créer une clé dédiée à Dust)."
+msgid "To use Mistral AI models you must provide your API key. It can be found <0>here</0> (you can create a new key specifically for Uday)."
+msgstr "Pour utiliser les modèles Mistral AI, vous devez fournir votre clé API. Vous la trouverez <0>ici</0> (vous pouvez créer une clé dédiée à Uday)."
 
 #: front/components/providers/ProviderSetup.tsx
-msgid "To use Google AI Studio models you must provide your API key. It can be found <0>here</0> (you can create a new key specifically for Dust)."
-msgstr "Pour utiliser les modèles Google AI Studio, vous devez fournir votre clé API. Vous la trouverez <0>ici</0> (vous pouvez créer une clé dédiée à Dust)."
+msgid "To use Google AI Studio models you must provide your API key. It can be found <0>here</0> (you can create a new key specifically for Uday)."
+msgstr "Pour utiliser les modèles Google AI Studio, vous devez fournir votre clé API. Vous la trouverez <0>ici</0> (vous pouvez créer une clé dédiée à Uday)."
 
 #: front/components/providers/ProviderSetup.tsx
 msgid "To use Deepseek models you must provide your API key."

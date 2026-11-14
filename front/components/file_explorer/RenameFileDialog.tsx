@@ -1,5 +1,8 @@
 import { useRenameFileByPath } from "@app/lib/swr/files";
 import type { LightWorkspaceType } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import {
   Dialog,
   DialogContainer,
@@ -8,10 +11,7 @@ import {
   DialogHeader,
   DialogTitle,
   Input,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 const RENAME_DIALOG_TITLES: Record<RenameMountItem["kind"], MessageDescriptor> =

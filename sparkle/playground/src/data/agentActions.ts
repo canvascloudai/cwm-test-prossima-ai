@@ -7,7 +7,7 @@ import {
   NotionLogo,
   SlackLogo,
   Table,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import type { ComponentType } from "react";
 
 /**

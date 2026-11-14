@@ -3,7 +3,7 @@
 Implement [DESIGN.md](DESIGN.md) in small, tested milestones; commit and push each completed group.
 Keep v1 and its results intact. The local implementation, failure tests, Linux FUSE validation, and
 benchmarks are complete; see [bench/RESULTS.md](bench/RESULTS.md). The next phase uses the manually
-provisioned `dust-dev` fixture in [gcp/README.md](gcp/README.md).
+provisioned `uday-dev` fixture in [gcp/README.md](gcp/README.md).
 
 **Constraints:** FDB must remove the single-writer requirement, including within one workspace.
 Exclusive workspace owners are rejected. The server-writeback project permits bounded RAM
@@ -167,10 +167,10 @@ GRV-cap benefit, so that setting's effect remains workload-dependent/uncertain. 
       Raise only the FUSE live inode cap to 1,000,000; the first traversal exhausted the former
       100,000-entry limit because it also counts directories and mount entries.
 
-## 13. Networked dust-dev validation
+## 13. Networked uday-dev validation
 
 - [x] Manually provision isolated private networking, three FDB hosts in distinct zones, and a
-      workload VM. Scripts must not create or delete cloud resources; always target `dust-dev`.
+      workload VM. Scripts must not create or delete cloud resources; always target `uday-dev`.
 - [x] Install pinned FDB 7.3.69 with double replication, three coordinators, local SSDs, and GCP-zone
       failure domains. Verify healthy replication and expanded boot filesystems.
 - [x] Install the Linux FUSE development container and single-node ES on the workload host.

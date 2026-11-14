@@ -37,10 +37,10 @@ export function buildJITServerConfiguration(
     timeFrame: null,
     jsonSchema: null,
     secretName: null,
-    dustProject: null,
+    udayProject: null,
     additionalConfiguration: {},
     mcpServerViewId: view.sId,
-    dustAppConfiguration: null,
+    udayAppConfiguration: null,
     internalMCPServerId: view.mcpServerId,
   };
 }
@@ -70,7 +70,7 @@ export async function getTablesFromMultiSheetSpreadsheet(
       parent_id: f.nodeId,
       data_source_views: [
         {
-          data_source_id: dataSourceView.dataSource.dustAPIDataSourceId,
+          data_source_id: dataSourceView.dataSource.udayAPIDataSourceId,
           view_filter: [f.nodeId],
         },
       ],

@@ -46,8 +46,8 @@ msgid "API key created"
 msgstr "API key created"
 
 #: front/components/pages/workspace/developers/APIKeysPage.tsx
-msgid "Your API key will remain visible for 10 minutes only. You can use it to authenticate with the Dust API."
-msgstr "Your API key will remain visible for 10 minutes only. You can use it to authenticate with the Dust API."
+msgid "Your API key will remain visible for 10 minutes only. You can use it to authenticate with the Uday API."
+msgstr "Your API key will remain visible for 10 minutes only. You can use it to authenticate with the Uday API."
 
 #: front/components/pages/workspace/developers/APIKeysPage.tsx
 msgid "Error creating API key"
@@ -78,12 +78,12 @@ msgstr "API reference"
 #: front/components/pages/workspace/developers/APIKeysPage.tsx
 #: front/components/pages/workspace/developers/DevelopersPage.tsx
 #: front/components/pages/workspace/developers/developersAdminSearchEntries.ts
-msgid "Dust API keys"
-msgstr "Dust API keys"
+msgid "Uday API keys"
+msgstr "Uday API keys"
 
 #: front/components/pages/workspace/developers/APIKeysPage.tsx
-msgid "Create and manage keys to access the Dust API, track their usage, and control their monthly spend."
-msgstr "Create and manage keys to access the Dust API, track their usage, and control their monthly spend."
+msgid "Create and manage keys to access the Uday API, track their usage, and control their monthly spend."
+msgstr "Create and manage keys to access the Uday API, track their usage, and control their monthly spend."
 
 #: front/components/pages/workspace/developers/ConsumptionProgressBar.tsx
 msgid "Total consumed"
@@ -202,16 +202,16 @@ msgid "Model providers"
 msgstr "Model providers"
 
 #: front/components/pages/workspace/developers/ProvidersPage.tsx
-msgid "Model providers available to your Dust apps."
-msgstr "Model providers available to your Dust apps."
+msgid "Model providers available to your Uday apps."
+msgstr "Model providers available to your Uday apps."
 
 #: front/components/pages/workspace/developers/ProvidersPage.tsx
 msgid "Service providers"
 msgstr "Service providers"
 
 #: front/components/pages/workspace/developers/ProvidersPage.tsx
-msgid "Service providers enable your Dust Apps to query external data or write to external services."
-msgstr "Service providers enable your Dust Apps to query external data or write to external services."
+msgid "Service providers enable your Uday Apps to query external data or write to external services."
+msgstr "Service providers enable your Uday Apps to query external data or write to external services."
 
 #: front/components/pages/workspace/developers/ProvidersPage.tsx
 msgid "enabled"
@@ -240,8 +240,8 @@ msgid "Developer secrets"
 msgstr "Developer secrets"
 
 #: front/components/pages/workspace/developers/SecretsPage.tsx
-msgid "Secrets usable in Dust apps or MCP servers to safely store sensitive data."
-msgstr "Secrets usable in Dust apps or MCP servers to safely store sensitive data."
+msgid "Secrets usable in Uday apps or MCP servers to safely store sensitive data."
+msgstr "Secrets usable in Uday apps or MCP servers to safely store sensitive data."
 
 #: front/components/pages/workspace/developers/SecretsPage.tsx
 msgid "Secret saved"
@@ -381,7 +381,7 @@ msgid "docs documentation api reference"
 msgstr "docs documentation api reference"
 
 #: front/components/pages/workspace/developers/developersAdminSearchEntries.ts
-msgid "env.secrets dust apps mcp servers"
+msgid "env.secrets uday apps mcp servers"
 msgstr "env.secrets dust apps mcp servers"
 
 #: front/components/pages/workspace/developers/developersAdminSearchEntries.ts

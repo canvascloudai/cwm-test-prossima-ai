@@ -3,8 +3,8 @@ import { AdminSectionAnchor } from "@app/components/layouts/AdminSectionAnchor";
 import { BrandingSection } from "@app/components/workspace/settings/BrandingSection";
 import { ADMIN_SECTION_IDS } from "@app/lib/admin/adminSectionIds";
 import { useFeatureFlags, useWorkspace } from "@app/lib/auth/AuthContext";
-import { cn, Page } from "@dust-tt/sparkle";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { cn, Page } from "@uday-tt/sparkle";
 
 export function WorkspaceBrandingPage() {
   const { t } = useLingui();

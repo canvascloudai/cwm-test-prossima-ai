@@ -24,6 +24,9 @@ import {
 import type { SuggestionBatchReviewState } from "@app/types/api/assistant/suggestion_batches";
 import type { BatchSuggestionType } from "@app/types/suggestions/batch_suggestion";
 import type { LightWorkspaceType } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg, plural } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import {
   ActionCardStack,
   Avatar,
@@ -32,10 +35,7 @@ import {
   Chip,
   Edit04,
   LoadingBlock,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg, plural } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import type { ReactNode } from "react";
 import { cloneElement, useState } from "react";
 

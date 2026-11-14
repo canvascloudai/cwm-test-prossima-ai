@@ -7,7 +7,7 @@ import {
 import { dfmToYDoc } from "@app/lib/api/collab/ydoc";
 import config from "@app/lib/api/config";
 import { dispatchCommentMentions } from "@app/lib/api/documents/comment_mentions";
-import { DustFileSystem } from "@app/lib/api/file_system/dust_file_system";
+import { UdayFileSystem } from "@app/lib/api/file_system/uday_file_system";
 import type { DfmComment } from "@app/lib/markdown/dfm";
 import { serializeDfm } from "@app/lib/markdown/dfm";
 import { FeatureFlagFactory } from "@app/tests/utils/FeatureFlagFactory";
@@ -38,9 +38,9 @@ describe("applyCommentRequest", () => {
 
   beforeEach(async () => {
     const { authenticator: auth, workspace } = await createResourceTest({});
-    const dustFs = await DustFileSystem.forUser(auth);
-    if (dustFs.isErr()) {
-      throw dustFs.error;
+    const udayFs = await UdayFileSystem.forUser(auth);
+    if (udayFs.isErr()) {
+      throw udayFs.error;
     }
     await FeatureFlagFactory.basic(auth, "co_edition");
     vi.spyOn(config, "getDfmCommentSigningKey").mockReturnValue(
@@ -50,7 +50,7 @@ describe("applyCommentRequest", () => {
       auth,
       workspaceId: workspace.sId,
       canonicalPath: `user-${auth.getNonNullableUser().sId}/notes.md`,
-      dustFs: dustFs.value,
+      udayFs: udayFs.value,
       canWrite: true,
     };
   });
@@ -176,7 +176,7 @@ describe("applyCommentRequest", () => {
 
 describe("dispatchSessionCommentMentions", () => {
   const TOM = { kind: "user", id: "usr_tom", name: "Tom" } as const;
-  const MENTION = ":mention[dust]{sId=dust}";
+  const MENTION = ":mention[uday]{sId=uday}";
   const SOURCE = serializeDfm({
     frontMatter: null,
     body: "Ship it :comment-start{id=c1}on **Friday**:comment-end{id=c1}.",
@@ -222,15 +222,15 @@ describe("dispatchSessionCommentMentions", () => {
   beforeEach(async () => {
     vi.mocked(dispatchCommentMentions).mockReset();
     const { authenticator: auth, workspace } = await createResourceTest({});
-    const dustFs = await DustFileSystem.forUser(auth);
-    if (dustFs.isErr()) {
-      throw dustFs.error;
+    const udayFs = await UdayFileSystem.forUser(auth);
+    if (udayFs.isErr()) {
+      throw udayFs.error;
     }
     file = {
       auth,
       workspaceId: workspace.sId,
       canonicalPath: `user-${auth.getNonNullableUser().sId}/notes.md`,
-      dustFs: dustFs.value,
+      udayFs: udayFs.value,
       canWrite: true,
     };
   });

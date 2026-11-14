@@ -1,4 +1,4 @@
-import { LogIn01, Spinner } from "@dust-tt/sparkle";
+import { LogIn01, Spinner } from "@uday-tt/sparkle";
 import CustomErrorPage from "@marketing/components/pages/CustomErrorPage";
 import { clientFetch } from "@marketing/lib/egress/client";
 import { GoResolveSuccessSchema } from "@marketing/lib/go/schemas";

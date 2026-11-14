@@ -8,6 +8,8 @@ import { SettingSectionContainer } from "@app/components/agent_builder/shared/Se
 import { ManageUsersPanel } from "@app/components/assistant/conversation/space/ManageUsersPanel";
 import { BecomeEditorButton } from "@app/components/shared/BecomeEditorButton";
 import { useWorkspacePermissions } from "@app/lib/swr/permissions";
+import { plural } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import {
   Button,
   DropdownMenu,
@@ -18,9 +20,7 @@ import {
   EyeOff,
   SlackLogo,
   Users01,
-} from "@dust-tt/sparkle";
-import { plural } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useState } from "react";
 import { useController } from "react-hook-form";
 

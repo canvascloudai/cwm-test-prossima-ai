@@ -361,6 +361,6 @@ export async function buildMemberConsumptionExportZip(
 
   return new Ok({
     zip: zip.toBuffer(),
-    filename: `dust_consumption_${workspace.sId}_${user.sId}.zip`,
+    filename: `uday_consumption_${workspace.sId}_${user.sId}.zip`,
   });
 }

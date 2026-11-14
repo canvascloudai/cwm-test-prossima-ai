@@ -8,6 +8,7 @@ import { formatCredits } from "@app/lib/client/credits";
 import { timeAgoFrom } from "@app/lib/client/relative_time";
 import { formatDate } from "@app/lib/i18n/format";
 import type { KeyType } from "@app/types/key";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Chip,
   Label,
@@ -18,8 +19,7 @@ import {
   SheetFooter,
   SheetHeader,
   SheetTitle,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import type { ReactNode } from "react";
 
 interface APIKeyDetailsSheetProps {
@@ -115,10 +115,8 @@ export function APIKeyDetailsSheet({
   );
 }
 
-interface APIKeyDetailsProps extends Omit<
-  APIKeyDetailsSheetProps,
-  "apiKey" | "onClose"
-> {
+interface APIKeyDetailsProps
+  extends Omit<APIKeyDetailsSheetProps, "apiKey" | "onClose"> {
   apiKey: KeyType;
 }
 

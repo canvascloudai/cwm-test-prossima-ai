@@ -115,9 +115,9 @@ export function buildServerSideMCPServerConfiguration({
     childAgentId,
     additionalConfiguration,
     timeFrame: null,
-    dustAppConfiguration: null,
+    udayAppConfiguration: null,
     jsonSchema: null,
     secretName: null,
-    dustProject: null,
+    udayProject: null,
   };
 }

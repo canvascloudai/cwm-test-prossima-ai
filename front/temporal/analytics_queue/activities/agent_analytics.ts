@@ -165,7 +165,7 @@ export async function storeAgentAnalyticsActivity(
     userMessageModel: userUserMessageRow,
     conversationRow,
     contextOrigin: userUserMessageRow.userContextOrigin,
-    dustRunIds: agentLoopArgs.dustRunIds,
+    udayRunIds: agentLoopArgs.udayRunIds,
   });
 }
 
@@ -181,7 +181,7 @@ export async function storeAgentAnalytics(
     userMessageModel: UserMessageModel;
     conversationRow: ConversationModel;
     contextOrigin: UserMessageOrigin | null;
-    dustRunIds?: string[];
+    udayRunIds?: string[];
   }
 ): Promise<void> {
   const {
@@ -191,7 +191,7 @@ export async function storeAgentAnalytics(
     userMessageModel,
     conversationRow,
     contextOrigin,
-    dustRunIds,
+    udayRunIds,
   } = params;
   const actions = await AgentMCPActionResource.listByAgentMessageIds(auth, [
     agentAgentMessageRow.id,
@@ -203,11 +203,11 @@ export async function storeAgentAnalytics(
   // before the credit path has tagged the runs collapses every execution into
   // one `LEGACY_RUN_KEY` group and single-ceils the message — under-counting
   // `llm_awu` on multi-execution (interrupt/resume) messages. Idempotent: same
-  // `dustRunIds` → same runKey as the credit/emit paths.
-  if (dustRunIds && dustRunIds.length > 0) {
-    await RunResource.setRunKeyForDustRunIds(auth, {
-      dustRunIds,
-      runKey: computeRunKey(dustRunIds),
+  // `udayRunIds` → same runKey as the credit/emit paths.
+  if (udayRunIds && udayRunIds.length > 0) {
+    await RunResource.setRunKeyForUdayRunIds(auth, {
+      udayRunIds,
+      runKey: computeRunKey(udayRunIds),
     });
   }
 
@@ -292,7 +292,7 @@ export async function storeAgentAnalytics(
     : [];
 
   // Resolve API key name from stored ID, falling back to auth context if key was deleted.
-  // System keys are Dust-internal plumbing (Slack bot, connectors, ...), not
+  // System keys are Uday-internal plumbing (Slack bot, connectors, ...), not
   // workspace API usage: leave api_key_name unset so those messages report as
   // "Not API" in analytics.
   let apiKeyName: string | undefined;
@@ -374,8 +374,8 @@ async function fetchRunUsagesForMessage(
     return [];
   }
 
-  const runResources = await RunResource.listByDustRunIds(auth, {
-    dustRunIds: agentMessage.runIds,
+  const runResources = await RunResource.listByUdayRunIds(auth, {
+    udayRunIds: agentMessage.runIds,
   });
   return RunResource.listRunUsagesForRuns(auth, {
     runs: runResources,
@@ -1060,7 +1060,7 @@ async function appendNegativeFeedbackTracesToLangfuseDataset({
   for (const feedback of negativeFeedbacks) {
     await addTraceToLangfuseDataset({
       datasetName,
-      dustTraceId: latestTraceId,
+      udayTraceId: latestTraceId,
       feedbackId: feedback.id,
       workspaceId,
       feedbackContent: feedback.content,

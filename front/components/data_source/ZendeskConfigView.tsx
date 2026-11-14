@@ -11,15 +11,15 @@ import { clientFetch } from "@app/lib/egress/client";
 import { useConnectorConfig } from "@app/lib/swr/connectors";
 import type { DataSourceType } from "@app/types/data_source";
 import type { WorkspaceType } from "@app/types/user";
+import { plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   ContextItem,
   Input,
   SliderToggle,
   ZendeskLogo,
-} from "@dust-tt/sparkle";
-import { plural } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useState } from "react";
 
 export function ZendeskConfigView({
@@ -155,7 +155,7 @@ export function ZendeskConfigView({
         <ContextItem.Description>
           <div className="text-muted-foreground">
             <Trans>
-              If activated, Dust will also sync the unresolved tickets.
+              If activated, Uday will also sync the unresolved tickets.
             </Trans>
           </div>
         </ContextItem.Description>
@@ -183,7 +183,7 @@ export function ZendeskConfigView({
           <div className="text-muted-foreground">
             <Trans>
               Enable this option to prevent customer names and email addresses
-              from being synced with Dust. This does not impact data within
+              from being synced with Uday. This does not impact data within
               tickets, only the metadata attached to tickets.
             </Trans>
           </div>
@@ -198,7 +198,7 @@ export function ZendeskConfigView({
           <div className="mb-4 flex items-start justify-between gap-4 text-muted-foreground">
             <Trans>
               Set the retention period (in days), tickets older than the
-              retention period will not be synced with Dust.
+              retention period will not be synced with Uday.
             </Trans>
             <div className="flex items-center gap-2">
               <Input

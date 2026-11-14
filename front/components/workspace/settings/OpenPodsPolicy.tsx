@@ -2,6 +2,9 @@ import { GovernanceSettingRowLayout } from "@app/components/pages/workspace/gove
 import { OPEN_PODS_POLICIES } from "@app/components/workspace/settings/settings_metadata";
 import { useOpenPodsPolicy } from "@app/hooks/useOpenPodsPolicy";
 import type { WorkspaceType } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import {
   Button,
   DropdownMenu,
@@ -9,10 +12,7 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 
 type OpenPodPolicy = (typeof OPEN_PODS_POLICIES)[number];
 

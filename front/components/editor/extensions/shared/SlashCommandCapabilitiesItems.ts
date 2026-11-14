@@ -2,19 +2,19 @@ import type { SlashCommand } from "@app/components/editor/extensions/shared/slas
 import { getMcpServerViewDisplayName } from "@app/lib/actions/mcp_helper";
 import { getAvatar } from "@app/lib/actions/mcp_icons";
 import type { MCPServerViewLightType } from "@app/lib/api/mcp";
+import { compareStrings } from "@app/lib/i18n/format";
+import { getSkillAvatarIcon } from "@app/lib/skill";
 import {
   getMcpServerViewDisplayDescription,
   getSkillDisplayDescription,
-} from "@app/lib/dust_provided_descriptions";
-import { compareStrings } from "@app/lib/i18n/format";
-import { getSkillAvatarIcon } from "@app/lib/skill";
+} from "@app/lib/uday_provided_descriptions";
 import { compareForAutocompleteSort, subFilter } from "@app/lib/utils";
 import type {
   SkillListItemType,
   SkillWithoutInstructionsAndToolsType,
 } from "@app/types/assistant/skill_configuration";
-import { StarFilled } from "@dust-tt/sparkle";
 import type { MessageDescriptor } from "@lingui/core";
+import { StarFilled } from "@uday-tt/sparkle";
 import React from "react";
 
 export const SELECT_SKILL_SLASH_COMMAND_ACTION = "select-skill";
@@ -182,9 +182,8 @@ export interface ToolSlashCommand<
   };
 }
 
-export interface RunCommandSlashCommand<
-  TCommand = unknown,
-> extends SlashCommand {
+export interface RunCommandSlashCommand<TCommand = unknown>
+  extends SlashCommand {
   action: typeof RUN_COMMAND_SLASH_COMMAND_ACTION;
   data: {
     command: TCommand;

@@ -1,12 +1,12 @@
-import type { AgentBuilderFormData } from "@app/components/agent_builder/agentBuilderFormSchema";
 import { AgentBuilderSectionContainer } from "@app/components/agent_builder/AgentBuilderSectionContainer";
+import type { AgentBuilderFormData } from "@app/components/agent_builder/agentBuilderFormSchema";
 import { CharacterCountDisplay } from "@app/components/shared/CharacterCountDisplay";
 import {
   MAX_AGENT_SUGGESTED_PROMPT_LENGTH,
   MAX_AGENT_SUGGESTED_PROMPTS,
 } from "@app/types/api/assistant/configuration/suggested_prompts";
-import { Button, Plus, TextArea, XClose } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { Button, Plus, TextArea, XClose } from "@uday-tt/sparkle";
 import { useFieldArray, useFormContext, useWatch } from "react-hook-form";
 
 function fitHeightToContent(element: HTMLTextAreaElement) {

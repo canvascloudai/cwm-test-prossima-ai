@@ -70,7 +70,7 @@ export interface DeleteUserApprovalsResponseBody {
 }
 
 const USER_METADATA_COMMA_SEPARATOR = ",";
-const USER_METADATA_COMMA_REPLACEMENT = "DUST_COMMA";
+const USER_METADATA_COMMA_REPLACEMENT = "UDAY_COMMA";
 const USER_MEMORY_ENABLED_METADATA_KEY = "userMemoryEnabled";
 const TOOLS_VALIDATION_WILDCARD = "*";
 const USER_SEARCH_DB_BATCH_SIZE = 1000;
@@ -90,7 +90,7 @@ type CachedUserData = {
   pronouns?: string | null;
   createdAt: number;
   updatedAt: number;
-  isDustSuperUser: boolean;
+  isUdaySuperUser: boolean;
   workOSUserId: string | null;
   lastLoginAt: number | null;
 };
@@ -132,7 +132,7 @@ export class UserResource extends BaseResource<UserModel> {
       | "id"
       | "createdAt"
       | "updatedAt"
-      | "isDustSuperUser"
+      | "isUdaySuperUser"
       | "providerId"
       | "imageUrl"
       | "pronouns"
@@ -294,7 +294,7 @@ export class UserResource extends BaseResource<UserModel> {
       pronouns: user.pronouns,
       createdAt: user.createdAt.getTime(),
       updatedAt: user.updatedAt.getTime(),
-      isDustSuperUser: user.isDustSuperUser,
+      isUdaySuperUser: user.isUdaySuperUser,
       workOSUserId: user.workOSUserId,
       lastLoginAt: user.lastLoginAt?.getTime() ?? null,
     };
@@ -327,7 +327,7 @@ export class UserResource extends BaseResource<UserModel> {
       pronouns: data.pronouns ?? null,
       createdAt: new Date(data.createdAt),
       updatedAt: new Date(data.updatedAt),
-      isDustSuperUser: data.isDustSuperUser,
+      isUdaySuperUser: data.isUdaySuperUser,
       workOSUserId: data.workOSUserId,
       lastLoginAt: data.lastLoginAt ? new Date(data.lastLoginAt) : null,
     };
@@ -871,7 +871,7 @@ export class UserResource extends BaseResource<UserModel> {
     const encodedValue = value.replaceAll(",", USER_METADATA_COMMA_REPLACEMENT);
 
     await withTransaction(async (transaction) => {
-      // oxlint-disable-next-line dust/noRawSql -- advisory lock requires raw SQL
+      // oxlint-disable-next-line uday/noRawSql -- advisory lock requires raw SQL
       await frontSequelize.query(
         "SELECT pg_advisory_xact_lock(hashtext(:lockKey))",
         {

@@ -158,7 +158,7 @@ def untar(args):
             'native_digest': tree_digest(native)['digest']}
 
 
-DUST_REPO = 'https://github.com/dust-tt/dust'
+UDAY_REPO = 'https://github.com/prossima-ai/Beta-App-ProssimaAI'
 
 
 def run_git(repo, *command):
@@ -267,7 +267,7 @@ def main():
     command.add_argument('--bulk-mb', type=int, default=64)
     command = commands.add_parser('git-clone')
     command.add_argument('--target', required=True)
-    command.add_argument('--url', default=DUST_REPO)
+    command.add_argument('--url', default=UDAY_REPO)
     command = commands.add_parser('git-validate')
     command.add_argument('--repo', required=True)
     command = commands.add_parser('digest')

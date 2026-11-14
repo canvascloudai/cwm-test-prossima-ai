@@ -1,7 +1,7 @@
 import { useSkillBuilderContext } from "@app/components/skill_builder/SkillBuilderContext";
 import type { SkillBuilderFormData } from "@app/components/skill_builder/skillBuilderFormSchema";
-import { InfoCircle, SliderToggle, Tooltip } from "@dust-tt/sparkle";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { InfoCircle, SliderToggle, Tooltip } from "@uday-tt/sparkle";
 import { useFormContext, useFormState } from "react-hook-form";
 
 interface SkillBuilderEnableSuggestionsSectionProps {
@@ -52,7 +52,7 @@ export function SkillBuilderEnableSuggestionsSection({
           <Trans>Self-improve</Trans>
         </span>
         <Tooltip
-          label={t`Dust will analyze how this skill is used and suggest improvements to its instructions over time.`}
+          label={t`Uday will analyze how this skill is used and suggest improvements to its instructions over time.`}
           trigger={<InfoCircle className="text-muted-foreground h-4 w-4" />}
         />
       </div>

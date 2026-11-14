@@ -1,5 +1,4 @@
 import { BillingPeriodSwitch } from "@app/components/pages/onboarding/SubscriptionPlans";
-import { getSeatIconColorClass } from "@app/components/workspace/seat_styles";
 import {
   formatPriceCents,
   getAvailableFrequencies,
@@ -10,6 +9,7 @@ import {
   sortSeatTypes,
   stripYearlySuffix,
 } from "@app/components/workspace/SeatCard";
+import { getSeatIconColorClass } from "@app/components/workspace/seat_styles";
 import type { MemberUsageType } from "@app/lib/api/credits/members_usage";
 import type {
   SeatBillingFrequency,
@@ -24,6 +24,9 @@ import type { MembershipSeatType, PaidSeatType } from "@app/types/memberships";
 import { isMembershipSeatType, isPaidSeatType } from "@app/types/memberships";
 import { isSubscriptionCancellationScheduled } from "@app/types/plan";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg, plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   ArrowRight,
   Avatar,
@@ -37,10 +40,7 @@ import {
   DialogTitle,
   Icon,
   Spinner,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg, plural } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { Fragment, useEffect, useRef, useState } from "react";
 
 interface BulkChangeSeatModalProps {

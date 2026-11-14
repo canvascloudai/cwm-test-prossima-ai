@@ -4,15 +4,15 @@ import config from "@app/lib/api/config";
 import { LinkWrapper } from "@app/lib/platform";
 import { TRACKING_AREAS, withTracking } from "@app/lib/tracking";
 import type { UserTypeWithWorkspaces } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import {
   Button,
   cn,
-  DustLogo,
   MessageCircle01,
   Rocket02,
   SpaceClosed,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
+  UdayLogo,
+} from "@uday-tt/sparkle";
 
 interface PublicInteractiveContentHeaderProps {
   title: string;
@@ -59,7 +59,7 @@ export function PublicInteractiveContentHeader({
                   : `${staticWebsiteUrl}/home?${UTM_PARAM}`
               }
             >
-              <DustLogo className="h-[20px] w-[80px]" />
+              <UdayLogo className="h-[20px] w-[80px]" />
             </LinkWrapper>
           )}
         </div>

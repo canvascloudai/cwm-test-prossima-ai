@@ -1,4 +1,4 @@
-import type { DustFileSystem } from "@app/lib/api/file_system";
+import type { UdayFileSystem } from "@app/lib/api/file_system";
 import { emitGCSMountFileMovedAuditLog } from "@app/lib/api/files/gcs_mount/files";
 import type { FrameSourceMoveError } from "@app/lib/api/frames/move_source_paths";
 import {
@@ -20,14 +20,14 @@ import { FileResource } from "@app/lib/resources/file_resource";
 import { ProjectMetadataResource } from "@app/lib/resources/project_metadata_resource";
 import logger from "@app/logger/logger";
 import { FRAME_MANIFEST_FILE } from "@app/types/api/frame_manifest";
-import type { DustFileSystemError } from "@app/types/file_system";
+import type { UdayFileSystemError } from "@app/types/file_system";
 import type { FileUseCaseMetadata } from "@app/types/files";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import { normalizeError } from "@app/types/shared/utils/error_utils";
 import { UniqueConstraintError } from "sequelize";
 
-export type MoveFrameV2SourceError = DustFileSystemError | FrameSourceMoveError;
+export type MoveFrameV2SourceError = UdayFileSystemError | FrameSourceMoveError;
 
 type FrameSourceMove = {
   destinationDirectoryPath: string;
@@ -104,11 +104,11 @@ function podFrameUseCaseMetadata(
 export async function moveFrameV2Source(
   auth: Authenticator,
   {
-    dustFs,
+    udayFs,
     destinationDirectoryPath,
     sourceDirectoryPath,
   }: {
-    dustFs: DustFileSystem;
+    udayFs: UdayFileSystem;
     destinationDirectoryPath: string;
     sourceDirectoryPath: string;
   }
@@ -126,14 +126,14 @@ export async function moveFrameV2Source(
     paths.sourceDirectoryPath,
     paths.destinationDirectoryPath,
   ]) {
-    const access = dustFs.checkWriteAccess(scopedPath);
+    const access = udayFs.checkWriteAccess(scopedPath);
     if (access.isErr()) {
       return access;
     }
   }
 
-  const sourceMountPath = dustFs.toMountFilePath(paths.sourceManifestPath);
-  const destinationMountPath = dustFs.toMountFilePath(
+  const sourceMountPath = udayFs.toMountFilePath(paths.sourceManifestPath);
+  const destinationMountPath = udayFs.toMountFilePath(
     paths.destinationManifestPath
   );
   if (!sourceMountPath || !destinationMountPath) {

@@ -3,8 +3,8 @@ import { PokeColumnSortableHeader } from "@app/components/poke/PokeColumnSortabl
 import type { PokeGroupPermissionType } from "@app/lib/api/poke/group_permissions";
 import { WHOLE_TYPE_RESOURCE_ID } from "@app/types/group_permissions";
 import type { LightWorkspaceType } from "@app/types/user";
-import { Chip, LinkWrapper } from "@dust-tt/sparkle";
 import type { ColumnDef } from "@tanstack/react-table";
+import { Chip, LinkWrapper } from "@uday-tt/sparkle";
 
 export function makeColumnsForGroupPermissions(
   owner: LightWorkspaceType

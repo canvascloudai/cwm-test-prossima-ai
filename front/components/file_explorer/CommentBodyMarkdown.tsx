@@ -5,7 +5,7 @@ import {
   userMentionDirective,
 } from "@app/lib/mentions/markdown/plugin";
 import type { LightWorkspaceType } from "@app/types/user";
-import { Markdown } from "@dust-tt/sparkle";
+import { Markdown } from "@uday-tt/sparkle";
 import { memo, useMemo } from "react";
 import type { Components } from "react-markdown";
 import type { PluggableList } from "react-markdown/lib/react-markdown";

@@ -1,4 +1,5 @@
 import { useTheme } from "@app/components/sparkle/ThemeContext";
+import { useLingui } from "@lingui/react/macro";
 import {
   Button,
   cn,
@@ -7,8 +8,7 @@ import {
   PopoverContent,
   PopoverRoot,
   PopoverTrigger,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 
 interface MessageEmojiPickerProps {
   onEmojiSelect: (emoji: string) => void;

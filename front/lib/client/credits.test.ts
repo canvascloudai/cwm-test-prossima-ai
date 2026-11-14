@@ -39,16 +39,13 @@ describe("formatAvgCreditValue", () => {
   it.each([
     ["en-US", [0.2, 1.46, 2], ["0.2 credits", "1.5 credits", "2.0 credits"]],
     ["fr-FR", [0.2, 1.46, 2], ["0,2 crédit", "1,5 crédit", "2,0 crédits"]],
-  ] as const)(
-    "formats with one decimal and pluralizes on the displayed value in %s",
-    async (locale, credits, expected) => {
-      setFormatLocale(locale);
-      i18n.loadAndActivate({ locale, messages: await loadCatalog(locale) });
-      expect(credits.map((c) => formatAvgCreditValue(c, translate))).toEqual(
-        expected
-      );
-    }
-  );
+  ] as const)("formats with one decimal and pluralizes on the displayed value in %s", async (locale, credits, expected) => {
+    setFormatLocale(locale);
+    i18n.loadAndActivate({ locale, messages: await loadCatalog(locale) });
+    expect(credits.map((c) => formatAvgCreditValue(c, translate))).toEqual(
+      expected
+    );
+  });
 });
 
 describe("credits per message values", () => {
@@ -67,19 +64,16 @@ describe("credits per message values", () => {
       ["1 crédit / message", "1,5 crédit / message"],
       ["1,0 crédit / message", "1,5 crédit / message"],
     ],
-  ] as const)(
-    "pluralizes the whole label on the displayed value in %s",
-    async (locale, expected, expectedAvg) => {
-      setFormatLocale(locale);
-      i18n.loadAndActivate({ locale, messages: await loadCatalog(locale) });
-      expect(
-        [1, 1.46].map((c) => formatCreditPerMessageValue(c, translate))
-      ).toEqual(expected);
-      expect(
-        [1, 1.46].map((c) => formatAvgCreditPerMessageValue(c, translate))
-      ).toEqual(expectedAvg);
-    }
-  );
+  ] as const)("pluralizes the whole label on the displayed value in %s", async (locale, expected, expectedAvg) => {
+    setFormatLocale(locale);
+    i18n.loadAndActivate({ locale, messages: await loadCatalog(locale) });
+    expect(
+      [1, 1.46].map((c) => formatCreditPerMessageValue(c, translate))
+    ).toEqual(expected);
+    expect(
+      [1, 1.46].map((c) => formatAvgCreditPerMessageValue(c, translate))
+    ).toEqual(expectedAvg);
+  });
 });
 
 describe("formatRelativeResetDay", () => {

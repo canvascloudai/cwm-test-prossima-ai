@@ -1,4 +1,4 @@
-import { DustFileSystem } from "@app/lib/api/file_system/dust_file_system";
+import { UdayFileSystem } from "@app/lib/api/file_system/uday_file_system";
 import { writeCanonicalFileContent } from "@app/lib/api/files/file_system_ops";
 import type { Authenticator } from "@app/lib/auth";
 import { fileStorageMock } from "@app/tests/utils/mocks/file_storage";
@@ -11,13 +11,13 @@ export async function writeUserFile(
   contentType = "text/markdown"
 ) {
   const path = `user-${auth.getNonNullableUser().sId}/${name}`;
-  const dustFs = await DustFileSystem.forUser(auth);
-  if (dustFs.isErr()) {
-    throw dustFs.error;
+  const udayFs = await UdayFileSystem.forUser(auth);
+  if (udayFs.isErr()) {
+    throw udayFs.error;
   }
   const written = await writeCanonicalFileContent(
     auth,
-    dustFs.value,
+    udayFs.value,
     path,
     new TextEncoder().encode(text),
     contentType

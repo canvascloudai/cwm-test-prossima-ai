@@ -13,7 +13,7 @@ import { useSendApiErrorNotification } from "@app/hooks/useNotification";
 import type { PodUiScopedPreferences } from "@app/hooks/useScopedUIPreferences";
 import type { PodTab } from "@app/hooks/useSpaceProjectTabs";
 import { useAuth, useWorkspace } from "@app/lib/auth/AuthContext";
-import type { DustError } from "@app/lib/error";
+import type { UdayError } from "@app/lib/error";
 import { useAppRouter } from "@app/lib/platform";
 import type { useSpaceInfo } from "@app/lib/swr/spaces";
 import { getConversationRoute } from "@app/lib/utils/router";
@@ -25,7 +25,7 @@ import type { PodFileTab } from "@app/types/pod_file_tab";
 import { makePodFileTabValue } from "@app/types/pod_file_tab";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
-import { NavTabPillContent } from "@dust-tt/sparkle";
+import { NavTabPillContent } from "@uday-tt/sparkle";
 import { useCallback, useState } from "react";
 
 type PodInfo = NonNullable<ReturnType<typeof useSpaceInfo>["spaceInfo"]>;
@@ -116,7 +116,7 @@ export function PodPageContent({
       selectedMCPServerViewIds?: string[],
       _selectedSpaceIds?: string[],
       modelSelection?: ModelSelectionType
-    ): Promise<Result<undefined, DustError>> => {
+    ): Promise<Result<undefined, UdayError>> => {
       if (isSubmitting) {
         return new Err({
           code: "internal_error",

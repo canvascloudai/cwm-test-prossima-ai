@@ -128,7 +128,7 @@ public enum SparkleIcon: String, CaseIterable {
     case inbox01 = "Inbox01"
     case infoCircle = "InfoCircle"
     case infoSquare = "InfoSquare"
-    case intersectDust = "IntersectDust"
+    case intersectUday = "IntersectUday"
     case italic01 = "Italic01"
     case key01 = "Key01"
     case layerSingle = "LayerSingle"

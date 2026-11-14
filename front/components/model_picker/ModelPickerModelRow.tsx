@@ -1,5 +1,6 @@
 import { DegradedInfoIcon } from "@app/components/model_picker/DegradedModelIcon";
 import { ModelPickerSelectionIndicator } from "@app/components/model_picker/ModelPickerSelectionIndicator";
+import { ModelTierChip } from "@app/components/model_picker/ModelTierChip";
 import type {
   EffortStop,
   ModelLockReason,
@@ -8,14 +9,13 @@ import {
   getDegradedModelTooltip,
   getModelLockTooltip,
 } from "@app/components/model_picker/modelPickerUtils";
-import { ModelTierChip } from "@app/components/model_picker/ModelTierChip";
 import { ReasoningEffortSlider } from "@app/components/model_picker/ReasoningEffortSlider";
 import type {
   ModelConfigurationType,
   ReasoningEffort,
 } from "@app/types/assistant/models/types";
-import { DropdownMenuItem, Icon, Lock01 } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { DropdownMenuItem, Icon, Lock01 } from "@uday-tt/sparkle";
 import type { ComponentType, ReactNode } from "react";
 import { useRef } from "react";
 

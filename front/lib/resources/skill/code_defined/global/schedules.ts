@@ -14,5 +14,5 @@ export const schedulesSkill = {
   version: 1,
   icon: "ActionTimeIcon",
   getAutoEnabledOrEquippedForAgentLoop: ({ agentConfiguration }) =>
-    agentConfiguration.sId === GLOBAL_AGENTS_SID.DUST ? "enabled" : undefined,
+    agentConfiguration.sId === GLOBAL_AGENTS_SID.UDAY ? "enabled" : undefined,
 } as const satisfies GlobalSkillDefinition;

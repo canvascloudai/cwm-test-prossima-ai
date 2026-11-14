@@ -1,5 +1,5 @@
-import type { DoubleIconProps } from "@dust-tt/sparkle";
-import { DoubleIcon, Icon, InfoCircle } from "@dust-tt/sparkle";
+import type { DoubleIconProps } from "@uday-tt/sparkle";
+import { DoubleIcon, Icon, InfoCircle } from "@uday-tt/sparkle";
 import type { ComponentType } from "react";
 
 // Surfaces the degradation badge is rendered on. Its glyph — and the halo the

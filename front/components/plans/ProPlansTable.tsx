@@ -6,8 +6,8 @@ import {
 import { classNames } from "@app/lib/utils";
 import type { BillingPeriod, PlanType } from "@app/types/plan";
 import type { WorkspaceType } from "@app/types/user";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@uday-tt/sparkle";
 
 export function ProPlansTable({
   owner,

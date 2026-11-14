@@ -42,7 +42,7 @@ const SandboxFunctionRunnerOutputSchema = z.discriminatedUnion("ok", [
     .strict(),
 ]);
 
-// Mirrors ResultEnvelope in cli/dust-sandbox/src/commands/function/envelope.rs.
+// Mirrors ResultEnvelope in cli/uday-sandbox/src/commands/function/envelope.rs.
 // Deliberately not `.strict()`: the wrapper is a forward-compatibility seam, so a field added by
 // a newer dsbx must not fail the parse. Inner outcome schemas stay `.strict()`.
 // `delivery` is optional and opaque until a consumer reads it.
@@ -58,13 +58,13 @@ const ProtocolVersionProbeSchema = z.object({
 });
 
 // The only file names a result-spill pointer may name: `<uuid>.json` directly in the runner's
-// scratch directory (cli/dust-sandbox/functions-runner/emit.ts RESULT_SPILL_DIR). The pointer
+// scratch directory (cli/uday-sandbox/functions-runner/emit.ts RESULT_SPILL_DIR). The pointer
 // rides the exec's stdout, which untrusted function code can also write to, so this keeps a forged
 // pointer from naming an arbitrary sandbox file.
 export const SANDBOX_FUNCTION_RESULT_SPILL_FILE_PATTERN =
-  /^\/tmp\/dust-fn-results\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.json$/;
+  /^\/tmp\/uday-fn-results\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.json$/;
 
-// Mirrors RESULT_HARD_CAP_BYTES in cli/dust-sandbox/functions-runner/emit.ts: the runner never
+// Mirrors RESULT_HARD_CAP_BYTES in cli/uday-sandbox/functions-runner/emit.ts: the runner never
 // spills a result larger than this, so front never buffers more when reading one back.
 export const SANDBOX_FUNCTION_RESULT_MAX_BYTES = 5 * 1024 * 1024;
 

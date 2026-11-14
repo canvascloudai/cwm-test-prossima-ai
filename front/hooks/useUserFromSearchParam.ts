@@ -37,7 +37,7 @@ export function useUserFromSearchParam(workspaceId: string) {
   }, [userId]);
 
   // Own the composer as soon as ?user= appears — do not wait on the member fetch,
-  // otherwise useAgentFromSearchParam can mirror a stale @dust selection into the URL.
+  // otherwise useAgentFromSearchParam can mirror a stale @Uday selection into the URL.
   useEffect(() => {
     if (!userId || clearedForUserIdRef.current === userId) {
       return;

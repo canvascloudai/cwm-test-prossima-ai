@@ -8,7 +8,7 @@ import {
   readCurrentDocumentSource,
   writeDocumentChange,
 } from "@app/lib/api/documents/read_write";
-import { DustFileSystem } from "@app/lib/api/file_system/dust_file_system";
+import { UdayFileSystem } from "@app/lib/api/file_system/uday_file_system";
 import {
   readCanonicalFileContent,
   writeCanonicalFileContent,
@@ -63,22 +63,22 @@ const appendLine = vi.fn(
 
 describe("writeDocumentChange and readCurrentDocumentSource", () => {
   let auth: Authenticator;
-  let dustFs: DustFileSystem;
+  let udayFs: UdayFileSystem;
   let path: string;
 
   beforeEach(async () => {
     vi.resetAllMocks();
     ({ authenticator: auth } = await createResourceTest({}));
-    const fileSystem = await DustFileSystem.forUser(auth);
+    const fileSystem = await UdayFileSystem.forUser(auth);
     if (fileSystem.isErr()) {
       throw fileSystem.error;
     }
-    dustFs = fileSystem.value;
+    udayFs = fileSystem.value;
     path = `user-${auth.getNonNullableUser().sId}/notes.md`;
     vi.mocked(readCanonicalFileContent).mockImplementation(async () =>
       stored(FILE_SOURCE, "7")
     );
-    vi.spyOn(DustFileSystem.prototype, "stat").mockResolvedValue(
+    vi.spyOn(UdayFileSystem.prototype, "stat").mockResolvedValue(
       new Ok({ contentType: "text/markdown", sizeBytes: FILE_SOURCE.length })
     );
   });
@@ -89,7 +89,7 @@ describe("writeDocumentChange and readCurrentDocumentSource", () => {
     );
     vi.mocked(writeCollabSource).mockResolvedValue(new Ok("written"));
 
-    const result = await writeDocumentChange(auth, dustFs, path, appendLine);
+    const result = await writeDocumentChange(auth, udayFs, path, appendLine);
 
     expect(result).toEqual(new Ok("done"));
     expect(appendLine.mock.calls[0][0]).toMatchObject({
@@ -105,25 +105,25 @@ describe("writeDocumentChange and readCurrentDocumentSource", () => {
     expect(writeCanonicalFileContent).not.toHaveBeenCalled();
   });
 
-  it.each(["changed", "busy"] as const)(
-    "starts over from the session's current source when the write answered %s",
-    async (answer) => {
-      vi.mocked(readCollabSource)
-        .mockResolvedValueOnce(new Ok({ open: true, source: LIVE_SOURCE }))
-        .mockResolvedValueOnce(new Ok({ open: true, source: HUMAN_SOURCE }));
-      vi.mocked(writeCollabSource)
-        .mockResolvedValueOnce(new Ok(answer))
-        .mockResolvedValueOnce(new Ok("written"));
+  it.each([
+    "changed",
+    "busy",
+  ] as const)("starts over from the session's current source when the write answered %s", async (answer) => {
+    vi.mocked(readCollabSource)
+      .mockResolvedValueOnce(new Ok({ open: true, source: LIVE_SOURCE }))
+      .mockResolvedValueOnce(new Ok({ open: true, source: HUMAN_SOURCE }));
+    vi.mocked(writeCollabSource)
+      .mockResolvedValueOnce(new Ok(answer))
+      .mockResolvedValueOnce(new Ok("written"));
 
-      const result = await writeDocumentChange(auth, dustFs, path, appendLine);
+    const result = await writeDocumentChange(auth, udayFs, path, appendLine);
 
-      expect(result).toEqual(new Ok("done"));
-      expect(vi.mocked(writeCollabSource).mock.calls[1][1].base).toBe(
-        HUMAN_SOURCE
-      );
-      expect(writeCanonicalFileContent).not.toHaveBeenCalled();
-    }
-  );
+    expect(result).toEqual(new Ok("done"));
+    expect(vi.mocked(writeCollabSource).mock.calls[1][1].base).toBe(
+      HUMAN_SOURCE
+    );
+    expect(writeCanonicalFileContent).not.toHaveBeenCalled();
+  });
 
   it("writes the file, conditional on its revision, once the session closed", async () => {
     vi.mocked(readCollabSource)
@@ -134,7 +134,7 @@ describe("writeDocumentChange and readCurrentDocumentSource", () => {
       new Ok({ created: false, revision: "8" })
     );
 
-    const result = await writeDocumentChange(auth, dustFs, path, appendLine);
+    const result = await writeDocumentChange(auth, udayFs, path, appendLine);
 
     expect(result).toEqual(new Ok("done"));
     const [, , , content, , revision] = vi.mocked(writeCanonicalFileContent)
@@ -151,20 +151,20 @@ describe("writeDocumentChange and readCurrentDocumentSource", () => {
     );
     vi.mocked(readCollabSource).mockResolvedValue(new Ok({ open: false }));
 
-    const result = await writeDocumentChange(auth, dustFs, path, appendLine);
+    const result = await writeDocumentChange(auth, udayFs, path, appendLine);
 
     expect(result.isErr() && result.error.code).toBe("refused");
     expect(writeCanonicalFileContent).not.toHaveBeenCalled();
   });
 
   it("refuses a file that does not exist, even while a session is open", async () => {
-    vi.mocked(DustFileSystem.prototype.stat).mockResolvedValue(new Ok(null));
+    vi.mocked(UdayFileSystem.prototype.stat).mockResolvedValue(new Ok(null));
     vi.mocked(readCollabSource).mockResolvedValue(
       new Ok({ open: true, source: LIVE_SOURCE })
     );
 
-    const written = await writeDocumentChange(auth, dustFs, path, appendLine);
-    const read = await readCurrentDocumentSource(auth, dustFs, path);
+    const written = await writeDocumentChange(auth, udayFs, path, appendLine);
+    const read = await readCurrentDocumentSource(auth, udayFs, path);
 
     expect(written.isErr() && written.error.code).toBe("not_found");
     expect(read.isErr() && read.error.code).toBe("not_found");
@@ -176,7 +176,7 @@ describe("writeDocumentChange and readCurrentDocumentSource", () => {
       new Err({ code: "unavailable", message: "Collab server error (500)." })
     );
 
-    const result = await writeDocumentChange(auth, dustFs, path, appendLine);
+    const result = await writeDocumentChange(auth, udayFs, path, appendLine);
 
     expect(result.isErr() && result.error.code).toBe("storage_failed");
     expect(appendLine).not.toHaveBeenCalled();
@@ -188,11 +188,11 @@ describe("writeDocumentChange and readCurrentDocumentSource", () => {
       .mockResolvedValueOnce(new Ok({ open: true, source: LIVE_SOURCE }))
       .mockResolvedValueOnce(new Ok({ open: false }));
 
-    expect(await readCurrentDocumentSource(auth, dustFs, path)).toEqual(
+    expect(await readCurrentDocumentSource(auth, udayFs, path)).toEqual(
       new Ok({ source: LIVE_SOURCE })
     );
     expect(readCanonicalFileContent).not.toHaveBeenCalled();
-    expect(await readCurrentDocumentSource(auth, dustFs, path)).toEqual(
+    expect(await readCurrentDocumentSource(auth, udayFs, path)).toEqual(
       new Ok({ source: FILE_SOURCE })
     );
   });

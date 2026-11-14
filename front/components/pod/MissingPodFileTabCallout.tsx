@@ -1,6 +1,6 @@
 import { getScopedRelativePath } from "@app/components/file_explorer/utils";
-import { AlertCircle, ContentMessage } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { AlertCircle, ContentMessage } from "@uday-tt/sparkle";
 
 interface MissingPodFileTabCalloutProps {
   path: string;

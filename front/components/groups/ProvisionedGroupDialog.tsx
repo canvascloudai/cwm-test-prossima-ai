@@ -7,6 +7,8 @@ import type {
 import { useGroup, useUpdateGroup } from "@app/lib/swr/groups";
 import type { GroupWithAllowedActions } from "@app/types/api/groups";
 import type { LightUserType, LightWorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
+import type { ColumnDef, PaginationState } from "@tanstack/react-table";
 import {
   Avatar,
   DataTable,
@@ -17,9 +19,7 @@ import {
   DialogHeader,
   DialogTitle,
   Spinner,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
-import type { ColumnDef, PaginationState } from "@tanstack/react-table";
+} from "@uday-tt/sparkle";
 import { useMemo, useState } from "react";
 
 const DEFAULT_PAGE_SIZE = 25;

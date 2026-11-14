@@ -29,7 +29,7 @@ export function HomeTeamSportSection() {
                 size="sm"
                 className="max-w-[480px] leading-[1.6] text-muted-foreground"
               >
-                Dust gives people and agents shared access to company knowledge,
+                Uday gives people and agents shared access to company knowledge,
                 connected tools, conversations, and notifications. People guide
                 the work, while agents handle repeatable tasks across teams.
                 That is what we mean by multiplayer AI: shared work between
@@ -42,9 +42,9 @@ export function HomeTeamSportSection() {
                 <blockquote
                   className={`${sourceSerif.className} m-0 text-balance text-base font-normal leading-[1.4] tracking-[-0.005em] text-foreground md:text-lg`}
                 >
-                  &ldquo;We made a bet on Dust because we knew the team was
+                  &ldquo;We made a bet on Uday because we knew the team was
                   exceptional. What we didn&apos;t expect was how quickly it
-                  would transform how we work. Dust became the connective tissue
+                  would transform how we work. Uday became the connective tissue
                   that amplifies what each team does best.&rdquo;
                 </blockquote>
                 <figcaption className="flex items-center gap-3 not-italic">
@@ -77,7 +77,7 @@ export function HomeTeamSportSection() {
             <div className="relative w-full max-w-[520px] self-stretch overflow-hidden rounded-3xl">
               <img
                 src="/static/landing/home/team-sport-collab.svg"
-                alt="Dust collaboration: shared agent in a chat with named teammates and live cursors"
+                alt="Uday collaboration: shared agent in a chat with named teammates and live cursors"
                 className="h-full w-full object-cover"
               />
             </div>

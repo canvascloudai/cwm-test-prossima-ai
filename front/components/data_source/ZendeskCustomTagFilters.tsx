@@ -8,6 +8,7 @@ import { useConnectorConfig } from "@app/lib/swr/connectors";
 import type { DataSourceType } from "@app/types/data_source";
 import { safeParseJSON } from "@app/types/shared/utils/json_utils";
 import type { WorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Chip,
@@ -15,8 +16,7 @@ import {
   Input,
   Tooltip,
   ZendeskLogo,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useCallback, useMemo, useState } from "react";
 
 interface CustomField {

@@ -271,8 +271,7 @@ export const ICON_SIZE_MAP: Record<ButtonSizeType, ButtonSizeType> = {
 
 export type RegularButtonSize = ButtonSizeType;
 export interface ButtonBaseProps
-  extends
-    Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "size">,
+  extends Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "size">,
     Omit<LinkWrapperProps, "children" | "className"> {
   /** Button size (`xs` / `sm` / `md`); legacy sizes (`icon`, `mini`, ...) are remapped. */
   size?: ButtonSizeType | LegacyButtonSizeType;

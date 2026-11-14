@@ -9,6 +9,8 @@ import {
 } from "@app/lib/swr/assistants";
 import type { PreviewInactiveAgentsResponseBody } from "@app/types/api/assistant/configuration";
 import type { LightWorkspaceType } from "@app/types/user";
+import { plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Dialog,
@@ -18,9 +20,7 @@ import {
   DialogHeader,
   DialogTitle,
   Input,
-} from "@dust-tt/sparkle";
-import { plural } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useState } from "react";
 
 // What the picker starts from when the workspace has set no threshold of its own.

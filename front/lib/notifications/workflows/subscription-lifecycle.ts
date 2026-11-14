@@ -28,7 +28,7 @@ import { msg, plural } from "@lingui/core/macro";
 import { workflow } from "@novu/framework";
 
 const CANCELLATION_FAQ_URL =
-  "https://docs.dust.tt/docs/subscriptions#what-happens-when-we-cancel-our-dust-subscription";
+  "https://uday.prossimatech.com/docs/subscriptions#what-happens-when-we-cancel-our-uday-subscription";
 
 function subscriptionUrl(workspaceId: string): string {
   return `${config.getAppUrl()}/w/${workspaceId}/subscription`;
@@ -44,7 +44,7 @@ export function buildSubscriptionCanceledEmailCopy(
     day: "numeric",
   });
   return {
-    subject: i18n._(msg`[Dust] Subscription canceled - important information`),
+    subject: i18n._(msg`[Uday] Subscription canceled - important information`),
     content: [
       i18n._(
         msg`You canceled the subscription of the ${workspaceName} workspace. It will end with your current billing period, on ${formattedEndDate}. You can reactivate it at any time before then.`
@@ -56,7 +56,7 @@ export function buildSubscriptionCanceledEmailCopy(
         msg`• All users will be removed from the workspace except for the most tenured admin.`
       ),
       i18n._(
-        msg`• Connections will be removed and their data deleted from Dust.`
+        msg`• Connections will be removed and their data deleted from Uday.`
       ),
       i18n._(
         msg`• Conversations, custom agents, and data sources will remain accessible, with the limits of the free plan.`
@@ -79,13 +79,13 @@ export function buildSubscriptionReactivatedEmailCopy(
   { workspaceName }: SubscriptionReactivatedPayloadType
 ): TransactionalEmailCopy {
   return {
-    subject: i18n._(msg`[Dust] Your subscription has been reactivated`),
+    subject: i18n._(msg`[Uday] Your subscription has been reactivated`),
     content: [
       i18n._(
         msg`The subscription of the ${workspaceName} workspace has been reactivated.`
       ),
       i18n._(
-        msg`It won't be canceled at the end of the billing period, no downgrade will happen, and you can keep using Dust as usual.`
+        msg`It won't be canceled at the end of the billing period, no downgrade will happen, and you can keep using Uday as usual.`
       ),
       i18n._(msg`Thank you for renewing your trust in us.`),
       contactSupportLine(i18n),
@@ -98,7 +98,7 @@ export function buildSubscriptionPaymentFailedEmailCopy(
   { workspaceId, workspaceName }: SubscriptionPaymentFailedPayloadType
 ): TransactionalEmailCopy {
   return {
-    subject: i18n._(msg`[Dust] Your payment has failed`),
+    subject: i18n._(msg`[Uday] Your payment has failed`),
     content: [
       i18n._(
         msg`The latest payment for the ${workspaceName} workspace has failed. Please update your payment information.`
@@ -128,36 +128,36 @@ export function buildWorkspaceDataDeletionEmailCopy(
   const subject = isLast
     ? i18n._(
         msg`${plural(remainingDays, {
-          one: "Last reminder: your Dust data will be deleted in # day",
-          other: "Last reminder: your Dust data will be deleted in # days",
+          one: "Last reminder: your Uday data will be deleted in # day",
+          other: "Last reminder: your Uday data will be deleted in # days",
         })}`
       )
     : i18n._(
         msg`${plural(remainingDays, {
-          one: "Your Dust data will be deleted in # day",
-          other: "Your Dust data will be deleted in # days",
+          one: "Your Uday data will be deleted in # day",
+          other: "Your Uday data will be deleted in # days",
         })}`
       );
 
   const lines = isTrialEnd
     ? [
         i18n._(
-          msg`You're receiving this as an admin of the Dust workspace ${workspaceName}. Your trial period has ended.`
+          msg`You're receiving this as an admin of the Uday workspace ${workspaceName}. Your trial period has ended.`
         ),
         i18n._(
           msg`${plural(remainingDays, {
-            one: "To keep using Dust and avoid losing your data, please subscribe within # day. After that, your data will be permanently deleted and you will no longer be able to access your workspace.",
+            one: "To keep using Uday and avoid losing your data, please subscribe within # day. After that, your data will be permanently deleted and you will no longer be able to access your workspace.",
             other:
-              "To keep using Dust and avoid losing your data, please subscribe within # days. After that, your data will be permanently deleted and you will no longer be able to access your workspace.",
+              "To keep using Uday and avoid losing your data, please subscribe within # days. After that, your data will be permanently deleted and you will no longer be able to access your workspace.",
           })}`
         ),
         i18n._(
-          msg`Subscribe now to keep your conversations, custom agents, and data sources, and keep using Dust without interruption.`
+          msg`Subscribe now to keep your conversations, custom agents, and data sources, and keep using Uday without interruption.`
         ),
       ]
     : [
         i18n._(
-          msg`You're receiving this as an admin of the Dust workspace ${workspaceName}. You recently canceled your Dust subscription.`
+          msg`You're receiving this as an admin of the Uday workspace ${workspaceName}. You recently canceled your Uday subscription.`
         ),
         i18n._(
           msg`${plural(remainingDays, {

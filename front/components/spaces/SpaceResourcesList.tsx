@@ -7,8 +7,8 @@ import type { DataSourceIntegration } from "@app/components/spaces/AddConnection
 import { AddConnectionMenu } from "@app/components/spaces/AddConnectionMenu";
 import { EditSpaceManagedDataSourcesViews } from "@app/components/spaces/EditSpaceManagedDatasourcesViews";
 import { EditSpaceStaticDatasourcesViews } from "@app/components/spaces/EditSpaceStaticDatasourcesViews";
-import { SpaceSearchContext } from "@app/components/spaces/search/SpaceSearchContext";
 import { ACTION_BUTTONS_CONTAINER_ID } from "@app/components/spaces/SpacePageHeaders";
+import { SpaceSearchContext } from "@app/components/spaces/search/SpaceSearchContext";
 import { UsedByButton } from "@app/components/spaces/UsedByButton";
 import { useTheme } from "@app/components/sparkle/ThemeContext";
 import { ViewFolderAPIModal } from "@app/components/ViewFolderAPIModal";
@@ -21,7 +21,7 @@ import {
 } from "@app/lib/connector_providers_ui";
 import {
   getDataSourceNameFromView,
-  isDustProjectDataSource,
+  isUdayProjectDataSource,
 } from "@app/lib/data_sources";
 import { useAppRouter } from "@app/lib/platform";
 import {
@@ -40,7 +40,11 @@ import type { PlanType } from "@app/types/plan";
 import { isString } from "@app/types/shared/utils/general";
 import type { SpaceType } from "@app/types/space";
 import type { UserType, WorkspaceType } from "@app/types/user";
-import type { MenuItem } from "@dust-tt/sparkle";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
+import type { ColumnDef, SortingState } from "@tanstack/react-table";
+import type { MenuItem } from "@uday-tt/sparkle";
 import {
   Button,
   Chip,
@@ -52,11 +56,7 @@ import {
   Settings01,
   Spinner,
   Trash01,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
-import type { ColumnDef, SortingState } from "@tanstack/react-table";
+} from "@uday-tt/sparkle";
 import type { ParsedUrlQuery } from "querystring";
 import type React from "react";
 import { useCallback, useContext, useEffect, useMemo, useState } from "react";
@@ -390,7 +390,7 @@ export const SpaceResourcesList = ({
         // These are managed separately in the Admin workspace settings page.
         return (
           !connectorConfig?.isHiddenAsDataSource &&
-          !isDustProjectDataSource(dataSourceView.dataSource)
+          !isUdayProjectDataSource(dataSourceView.dataSource)
         );
       })
       .map((dataSourceView) => {

@@ -9,6 +9,7 @@ import { isEnterprisePlanPrefix } from "@app/lib/plans/plan_codes";
 import { useAppRouter, usePathParams } from "@app/lib/platform";
 import { isPrivateSpacesLimitReached } from "@app/lib/spaces";
 import { useSpaceInfo, useSpacesAsAdmin } from "@app/lib/swr/spaces";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Chip,
   Dialog,
@@ -20,8 +21,7 @@ import {
   InfoCircle,
   Page,
   Spinner,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import type React from "react";
 import { useCallback, useMemo, useState } from "react";
 
@@ -145,7 +145,7 @@ export function SpaceLayout({ children }: SpaceLayoutProps) {
             <DialogContainer>
               {isEnterprise
                 ? t`We're going to make changes to data permissions spaces soon and are limiting the creation of spaces for that reason. Reach out to us to learn more.`
-                : t`The maximum number of spaces for this workspace has been reached. Please reach out at support@dust.tt to learn more.`}
+                : t`The maximum number of spaces for this workspace has been reached. Please reach out at ashish@prossimatech.com to learn more.`}
             </DialogContainer>
             <DialogFooter
               rightButtonProps={{

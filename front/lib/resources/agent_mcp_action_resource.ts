@@ -105,7 +105,8 @@ const SLOW_OUTPUT_PERSIST_MS = 10_000;
 
 // Attributes are marked as read-only to reflect the stateless nature of our Resource.
 // This design will be moved up to BaseResource once we transition away from Sequelize.
-export interface AgentMCPActionResource extends ReadonlyAttributesType<AgentMCPActionModel> {}
+export interface AgentMCPActionResource
+  extends ReadonlyAttributesType<AgentMCPActionModel> {}
 
 export class AgentMCPActionResource extends BaseResource<AgentMCPActionModel> {
   static model: ModelStaticWorkspaceAware<AgentMCPActionModel> =
@@ -1963,7 +1964,7 @@ export class AgentMCPActionResource extends BaseResource<AgentMCPActionModel> {
     );
   }
 
-  // The raw arguments string the model emitted, before Dust augments it with preconfigured values
+  // The raw arguments string the model emitted, before Uday augments it with preconfigured values
   // and secrets (those land in the serialized `params`). Kept off the serialized type so it stays
   // server-side, where consumption attribution reads it.
   get functionCallArguments(): string {

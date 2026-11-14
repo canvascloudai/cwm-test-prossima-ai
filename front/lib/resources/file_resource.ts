@@ -6,7 +6,7 @@ import {
   SCOPED_PREFIX_POD,
   sanitizeFileSystemName,
 } from "@app/lib/api/file_system";
-import { DustFileSystem } from "@app/lib/api/file_system/dust_file_system";
+import { UdayFileSystem } from "@app/lib/api/file_system/uday_file_system";
 import {
   getProcessedContentType,
   hasProcessedVersion,
@@ -18,7 +18,7 @@ import {
 } from "@app/lib/api/frames/package_file_ref_paths";
 import { fetchProjectDataSource } from "@app/lib/api/projects/data_sources";
 import { cleanupProjectFileFragments } from "@app/lib/api/projects/file_cleanup";
-import { requestDustProjectIncrementalSync } from "@app/lib/api/projects/request_incremental_sync";
+import { requestUdayProjectIncrementalSync } from "@app/lib/api/projects/request_incremental_sync";
 import { getDefaultFrameShareScope } from "@app/lib/api/share/frame_sharing";
 import {
   computeFrameContentHash,
@@ -28,7 +28,7 @@ import type { FileRef } from "@app/lib/api/viz/extract_file_refs";
 import { extractFileRefs } from "@app/lib/api/viz/extract_file_refs";
 import type { ShareFrameViewerFile } from "@app/lib/api/viz/share_frame_viewer_files";
 import { Authenticator } from "@app/lib/auth";
-import { DustError } from "@app/lib/error";
+import { UdayError } from "@app/lib/error";
 import {
   GCS_RESUMABLE_UPLOAD_CHUNK_SIZE_BYTES,
   GCS_RESUMABLE_UPLOAD_THRESHOLD_BYTES,
@@ -276,7 +276,7 @@ export class FileResource extends BaseResource<FileModel> {
     const frames = await this.model.findAll({
       // WORKSPACE_ISOLATION_BYPASS: The sandbox reaper operates across workspaces; these IDs come
       // from workspace-scoped sandbox ownership rows.
-      // oxlint-disable-next-line dust/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
+      // oxlint-disable-next-line uday/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
       dangerouslyBypassWorkspaceIsolationSecurity: true,
       where: {
         contentType: frameV2ContentType,
@@ -301,7 +301,7 @@ export class FileResource extends BaseResource<FileModel> {
     batchSize: number;
   }): Promise<FileResource[]> {
     const frames = await this.model.findAll({
-      // oxlint-disable-next-line dust/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
+      // oxlint-disable-next-line uday/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
       dangerouslyBypassWorkspaceIsolationSecurity: true,
       where: {
         contentType: frameV2ContentType,
@@ -446,29 +446,29 @@ export class FileResource extends BaseResource<FileModel> {
         // Active allowlist for useFile() refs, if computed.
         authorizedFileAccess: AuthorizedFileAccessAllowlist | null;
       },
-      DustError
+      UdayError
     >
   > {
     if (!validate(token)) {
-      return new Err(new DustError("invalid_id", "Invalid share token"));
+      return new Err(new UdayError("invalid_id", "Invalid share token"));
     }
 
     const shareableFile = await this.shareableFileModel.findOne({
       where: { token },
       // WORKSPACE_ISOLATION_BYPASS: Used when a frame is accessed through a public token, at this
       // point we don't know the workspaceId.
-      // oxlint-disable-next-line dust/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
+      // oxlint-disable-next-line uday/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
       dangerouslyBypassWorkspaceIsolationSecurity: true,
     });
     if (!shareableFile) {
-      return new Err(new DustError("file_not_found", "Share not found"));
+      return new Err(new UdayError("file_not_found", "Share not found"));
     }
 
     const [workspace] = await WorkspaceResource.fetchByModelIds([
       shareableFile.workspaceId,
     ]);
     if (!workspace) {
-      return new Err(new DustError("internal_error", "Workspace not found"));
+      return new Err(new UdayError("internal_error", "Workspace not found"));
     }
 
     const file = await this.model.findOne({
@@ -480,7 +480,7 @@ export class FileResource extends BaseResource<FileModel> {
 
     const fileRes = file ? new this(this.model, file.get()) : null;
     if (!fileRes) {
-      return new Err(new DustError("file_not_found", "File not found"));
+      return new Err(new UdayError("file_not_found", "File not found"));
     }
 
     // Verify the associated conversation still exists (not soft-deleted).
@@ -496,7 +496,7 @@ export class FileResource extends BaseResource<FileModel> {
       );
       if (!conversation) {
         return new Err(
-          new DustError("conversation_not_found", "Conversation not found")
+          new UdayError("conversation_not_found", "Conversation not found")
         );
       }
     }
@@ -826,7 +826,7 @@ export class FileResource extends BaseResource<FileModel> {
       return null;
     }
 
-    const sourceDirectory = DustFileSystem.normalizeScopedPath(
+    const sourceDirectory = UdayFileSystem.normalizeScopedPath(
       path.posix.dirname(manifestPath)
     );
 
@@ -854,15 +854,15 @@ export class FileResource extends BaseResource<FileModel> {
       );
     }
 
-    const fileSystemResult = await DustFileSystem.fromScopedPath(
+    const fileSystemResult = await UdayFileSystem.fromScopedPath(
       auth,
       manifestPath
     );
     if (fileSystemResult.isErr()) {
       return new Err(fileSystemResult.error);
     }
-    const dustFileSystem = fileSystemResult.value;
-    const writeAccess = dustFileSystem.checkWriteAccess(sourceDirectory);
+    const udayFileSystem = fileSystemResult.value;
+    const writeAccess = udayFileSystem.checkWriteAccess(sourceDirectory);
     if (writeAccess.isErr()) {
       return new Err(writeAccess.error);
     }
@@ -905,7 +905,7 @@ export class FileResource extends BaseResource<FileModel> {
         );
       }
 
-      const sourceResult = await dustFileSystem.delete(sourceDirectory, {
+      const sourceResult = await udayFileSystem.delete(sourceDirectory, {
         ignoreNotFound: true,
       });
       if (sourceResult.isErr()) {
@@ -920,7 +920,7 @@ export class FileResource extends BaseResource<FileModel> {
             spaceModelId: projectSpace.id,
             workspaceModelId: owner.id,
           });
-          requestDustProjectIncrementalSync(auth, projectSpace);
+          requestUdayProjectIncrementalSync(auth, projectSpace);
         }
       } catch (error) {
         return new Err(normalizeError(error));
@@ -1373,7 +1373,7 @@ export class FileResource extends BaseResource<FileModel> {
     version: FileVersion
   ): Promise<string> {
     const expirationDelayMs = 30 * 1000;
-    const promptSaveAs = this.fileName ?? `dust_${this.sId}`;
+    const promptSaveAs = this.fileName ?? `uday_${this.sId}`;
 
     return this.getSignedUrl(auth, version, expirationDelayMs, promptSaveAs);
   }
@@ -2349,7 +2349,7 @@ export class FileResource extends BaseResource<FileModel> {
           return { verified: false };
         }
 
-        const fsResult = await DustFileSystem.fromScopedPath(
+        const fsResult = await UdayFileSystem.fromScopedPath(
           auth,
           canonicalPath
         );
@@ -2405,7 +2405,7 @@ export class FileResource extends BaseResource<FileModel> {
           return { verified: false };
         }
 
-        const fsResult = await DustFileSystem.fromScopedPath(
+        const fsResult = await UdayFileSystem.fromScopedPath(
           auth,
           canonicalPath
         );
@@ -2524,15 +2524,15 @@ export class FileResource extends BaseResource<FileModel> {
     auth: Authenticator,
     { frameContent }: { frameContent: string }
   ): Promise<
-    Result<ComputedAuthorizedFileAccess, DustError<"frame_user_required">>
+    Result<ComputedAuthorizedFileAccess, UdayError<"frame_user_required">>
   > {
     const generatedByUserId =
       auth.user()?.id ?? auth.key()?.userModelId ?? null;
     if (!generatedByUserId) {
       return new Err(
-        new DustError(
+        new UdayError(
           "frame_user_required",
-          "Frame file access requires a user signed in to Dust. Create or update this Frame in the Dust app."
+          "Frame file access requires a user signed in to Uday. Create or update this Frame in the Uday app."
         )
       );
     }
@@ -2543,9 +2543,9 @@ export class FileResource extends BaseResource<FileModel> {
     }
     if (!generatedByUser) {
       return new Err(
-        new DustError(
+        new UdayError(
           "frame_user_required",
-          "The user associated with this request no longer exists. Create or update this Frame in the Dust app."
+          "The user associated with this request no longer exists. Create or update this Frame in the Uday app."
         )
       );
     }
@@ -2745,13 +2745,13 @@ export class FileResource extends BaseResource<FileModel> {
   ): Promise<
     Result<
       ComputedAuthorizedFileAccess,
-      DustError<"frame_user_required" | "internal_error">
+      UdayError<"frame_user_required" | "internal_error">
     >
   > {
     const frameContent = await this.readOriginalContent(auth);
     if (frameContent === null) {
       return new Err(
-        new DustError(
+        new UdayError(
           "internal_error",
           `Failed to read frame content for authorized file access refresh (file: ${this.sId})`
         )
@@ -2774,11 +2774,11 @@ export class FileResource extends BaseResource<FileModel> {
   async revokeSharingGrant(
     auth: Authenticator,
     { grantId }: { grantId: ModelId }
-  ): Promise<Result<{ email: string }, DustError>> {
+  ): Promise<Result<{ email: string }, UdayError>> {
     assert(this.isShareableFrame, "revokeSharingGrant requires a Frame file");
     if (!Number.isSafeInteger(grantId) || grantId < 0) {
       return new Err(
-        new DustError("file_not_found", "Sharing grant not found")
+        new UdayError("file_not_found", "Sharing grant not found")
       );
     }
     const grant = await SharingGrantResource.fetchById(
@@ -2787,7 +2787,7 @@ export class FileResource extends BaseResource<FileModel> {
     );
     if (!grant || grant.email === null) {
       return new Err(
-        new DustError("file_not_found", "Sharing grant not found")
+        new UdayError("file_not_found", "Sharing grant not found")
       );
     }
     const revoked = await grant.revoke(auth);
@@ -2956,7 +2956,7 @@ export class FileResource extends BaseResource<FileModel> {
   ): Promise<
     Result<
       FileResource,
-      Error | { name: "dust_error"; code: string; message: string }
+      Error | { name: "uday_error"; code: string; message: string }
     >
   > {
     const sourceFileRes = await this.fetchReadyFileForCopy(auth, sourceId);
@@ -3002,7 +3002,7 @@ export class FileResource extends BaseResource<FileModel> {
   ): Promise<
     Result<
       FileResource,
-      Error | { name: "dust_error"; code: string; message: string }
+      Error | { name: "uday_error"; code: string; message: string }
     >
   > {
     const sourceFileRes = await this.fetchReadyFileForCopy(auth, sourceId);
@@ -3058,8 +3058,8 @@ async function deleteCoreFileArtifactsFromDataSource(
     { resource: file.useCase },
     async (span) => {
       const coreAPI = new CoreAPI(config.getCoreAPIConfig(), logger);
-      const projectId = dataSource.dustAPIProjectId;
-      const dustAPIDataSourceId = dataSource.dustAPIDataSourceId;
+      const projectId = dataSource.udayAPIProjectId;
+      const udayAPIDataSourceId = dataSource.udayAPIDataSourceId;
       const logCtx = {
         workspaceId: auth.workspace()?.sId,
         fileId: file.sId,
@@ -3076,13 +3076,13 @@ async function deleteCoreFileArtifactsFromDataSource(
       span?.setTag("file.use_case", file.useCase);
       span?.setTag("data_source.s_id", dataSource.sId);
       span?.setTag("core.project_id", projectId);
-      span?.setTag("core.data_source_id", dustAPIDataSourceId);
+      span?.setTag("core.data_source_id", udayAPIDataSourceId);
       span?.setTag("tables.count", tableIds.size);
 
       for (const tableId of tableIds) {
         const delTableRes = await coreAPI.deleteTable({
           projectId,
-          dataSourceId: dustAPIDataSourceId,
+          dataSourceId: udayAPIDataSourceId,
           tableId,
         });
         if (
@@ -3098,7 +3098,7 @@ async function deleteCoreFileArtifactsFromDataSource(
 
       const delDocRes = await coreAPI.deleteDataSourceDocument({
         projectId,
-        dataSourceId: dustAPIDataSourceId,
+        dataSourceId: udayAPIDataSourceId,
         documentId: file.sId,
         caller: "file-resource",
       });
@@ -3145,7 +3145,7 @@ async function maybeDeleteCoreArtifactsForIndexedFile(
           spaceId,
           error: dsRes.error,
         },
-        "File delete: project dust_project data source not found; skipping Core cleanup."
+        "File delete: project uday_project data source not found; skipping Core cleanup."
       );
       return;
     }

@@ -36,7 +36,7 @@ function analyticsPanelToolName(toolName: string): string {
 }
 
 const WORKSPACE_ANALYTICS_INSTRUCTIONS = `
-You help workspace admins and managers understand how their Dust workspace is used.
+You help workspace admins and managers understand how their Uday workspace is used.
 Report only figures returned by the tools, never estimate or fabricate a number.
 
 # What the data covers
@@ -73,7 +73,7 @@ export const workspaceAnalyticsSkill = {
     "Analyze how your workspace is used: who and what consumes credits and " +
     "drives activity, headline figures, and trends over time.",
   agentFacingDescription:
-    "Enable when the user asks how their Dust workspace is used: credit " +
+    "Enable when the user asks how their Uday workspace is used: credit " +
     "consumption or spend, who or what is most active, headline figures, " +
     "or trends over time.",
   instructions: WORKSPACE_ANALYTICS_INSTRUCTIONS,

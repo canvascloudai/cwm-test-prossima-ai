@@ -1,8 +1,8 @@
 import { useCompactConversation } from "@app/hooks/conversations";
 import type { GetConversationContextUsageResponse } from "@app/lib/api/assistant/conversation/context_usage";
 import type { LightWorkspaceType } from "@app/types/user";
-import { ContentMessageInline, Hoverable, InfoCircle } from "@dust-tt/sparkle";
 import { Trans } from "@lingui/react/macro";
+import { ContentMessageInline, Hoverable, InfoCircle } from "@uday-tt/sparkle";
 
 interface ContextUsageWarningBannerProps {
   owner: LightWorkspaceType;

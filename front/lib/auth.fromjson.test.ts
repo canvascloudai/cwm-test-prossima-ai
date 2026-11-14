@@ -247,10 +247,10 @@ describe("Authenticator.fromJSON", () => {
     await SpaceFactory.defaults(adminAuth);
     const space = await SpaceFactory.regular(workspace);
 
-    // Cloudflare poke operator with no Dust user: reads every space via all workspace groups.
-    const auth = await Authenticator.fromDustSuperUser({
+    // Cloudflare poke operator with no Uday user: reads every space via all workspace groups.
+    const auth = await Authenticator.fromUdaySuperUser({
       wId: workspace.sId,
-      pokePrincipal: { email: "poke@dust.tt", name: "Poke" },
+      pokePrincipal: { email: "poke@prossimatech.com", name: "Poke" },
     });
     expect(auth.user()).toBeNull();
     expect(auth.can("read", space)).toBe(true);

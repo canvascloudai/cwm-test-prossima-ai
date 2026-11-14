@@ -6,10 +6,10 @@ import type { LLMTraceContext } from "@app/lib/api/llm/traces/types";
 import type { BatchResult } from "@app/lib/api/llm/types/batch";
 import { EventError } from "@app/lib/api/llm/types/events";
 import type { LLMStreamParameters } from "@app/lib/api/llm/types/options";
-import { DustOpenAIGptFiveDotFiveEuropeOpenAIResponsesBatch } from "@app/lib/llms/batch/endpoints/openai_gpt_five_dot_five_eu_openai_responses";
-import { DustNoopNoopGlobalNoopStream } from "@app/lib/llms/stream/endpoints/noop_noop_global_noop";
-import { DustOpenAIGptFiveDotFiveEuropeOpenAIResponsesStream } from "@app/lib/llms/stream/endpoints/openai_gpt_five_dot_five_eu_openai_responses";
-import { DustOpenAIGptFiveDotFiveGlobalOpenAIResponsesStream } from "@app/lib/llms/stream/endpoints/openai_gpt_five_dot_five_global_openai_responses";
+import { UdayOpenAIGptFiveDotFiveEuropeOpenAIResponsesBatch } from "@app/lib/llms/batch/endpoints/openai_gpt_five_dot_five_eu_openai_responses";
+import { UdayNoopNoopGlobalNoopStream } from "@app/lib/llms/stream/endpoints/noop_noop_global_noop";
+import { UdayOpenAIGptFiveDotFiveEuropeOpenAIResponsesStream } from "@app/lib/llms/stream/endpoints/openai_gpt_five_dot_five_eu_openai_responses";
+import { UdayOpenAIGptFiveDotFiveGlobalOpenAIResponsesStream } from "@app/lib/llms/stream/endpoints/openai_gpt_five_dot_five_global_openai_responses";
 import {
   USAGE_TYPE_FREE,
   USAGE_TYPE_PROGRAMMATIC,
@@ -32,7 +32,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-class ThrowingNoopStream extends DustNoopNoopGlobalNoopStream {
+class ThrowingNoopStream extends UdayNoopNoopGlobalNoopStream {
   override async *streamRaw(): AsyncGenerator<string> {
     throw Object.assign(new Error("Provider failed before reporting usage"), {
       status: 503,
@@ -40,7 +40,7 @@ class ThrowingNoopStream extends DustNoopNoopGlobalNoopStream {
   }
 }
 
-class IncompleteNoopStream extends DustNoopNoopGlobalNoopStream {
+class IncompleteNoopStream extends UdayNoopNoopGlobalNoopStream {
   override async *rawStreamOutputToEvents(): AsyncGenerator<ModelResponseEvent> {
     yield {
       type: "text_delta",
@@ -50,7 +50,7 @@ class IncompleteNoopStream extends DustNoopNoopGlobalNoopStream {
   }
 }
 
-class ImmediateProviderErrorStream extends DustNoopNoopGlobalNoopStream {
+class ImmediateProviderErrorStream extends UdayNoopNoopGlobalNoopStream {
   override async *rawStreamOutputToEvents(): AsyncGenerator<ModelResponseEvent> {
     yield buildErrorEvent({
       errorSource: "provider",
@@ -61,7 +61,7 @@ class ImmediateProviderErrorStream extends DustNoopNoopGlobalNoopStream {
   }
 }
 
-class PartialThenProviderErrorStream extends DustNoopNoopGlobalNoopStream {
+class PartialThenProviderErrorStream extends UdayNoopNoopGlobalNoopStream {
   override async *rawStreamOutputToEvents(): AsyncGenerator<ModelResponseEvent> {
     const metadata = this.metadata();
     yield { type: "text_delta", content: { value: "partial" }, metadata };
@@ -74,7 +74,7 @@ class PartialThenProviderErrorStream extends DustNoopNoopGlobalNoopStream {
   }
 }
 
-class ToolOnlySuccessStream extends DustNoopNoopGlobalNoopStream {
+class ToolOnlySuccessStream extends UdayNoopNoopGlobalNoopStream {
   override async *rawStreamOutputToEvents(): AsyncGenerator<ModelResponseEvent> {
     const metadata = this.metadata();
     const toolCall = {
@@ -82,7 +82,7 @@ class ToolOnlySuccessStream extends DustNoopNoopGlobalNoopStream {
       content: {
         id: "call_1",
         name: "search",
-        arguments: { query: "dust" },
+        arguments: { query: "uday" },
       },
       metadata,
     };
@@ -154,7 +154,7 @@ async function consumeStream(
   }
 }
 
-class TokenUsageNoopStream extends DustNoopNoopGlobalNoopStream {
+class TokenUsageNoopStream extends UdayNoopNoopGlobalNoopStream {
   override async *rawStreamOutputToEvents(
     raw: AsyncGenerator<string>
   ): AsyncGenerator<ModelResponseEvent> {
@@ -196,7 +196,7 @@ function makeStreamParameters(content = "hello"): LLMStreamParameters {
 
 function makeNoopLLM(
   auth: Awaited<ReturnType<typeof createResourceTest>>["authenticator"],
-  endpoint: typeof DustNoopNoopGlobalNoopStream = DustNoopNoopGlobalNoopStream,
+  endpoint: typeof UdayNoopNoopGlobalNoopStream = UdayNoopNoopGlobalNoopStream,
   context?: LLMTraceContext
 ) {
   const llm = getStreamLLM(auth, {
@@ -223,7 +223,7 @@ function makeLifecycleParameters(): Parameters<
   typeof LLMRunLifecycle.start
 >[1] {
   return {
-    dustRunId: createLLMTraceId(generateRandomModelSId()),
+    udayRunId: createLLMTraceId(generateRandomModelSId()),
     inferenceProvider: "openai-responses",
     modelId: GPT_5_MINI_MODEL_CONFIG.modelId,
     providerId: GPT_5_MINI_MODEL_CONFIG.providerId,
@@ -240,8 +240,8 @@ describe("LLMRunLifecycle", () => {
 
     const lifecycle = await LLMRunLifecycle.start(auth, parameters);
 
-    const run = await RunResource.fetchByDustRunId(auth, {
-      dustRunId: parameters.dustRunId,
+    const run = await RunResource.fetchByUdayRunId(auth, {
+      udayRunId: parameters.udayRunId,
     });
     if (!run) {
       throw new Error("Expected the LLM run to exist");
@@ -268,23 +268,23 @@ describe("LLMRunLifecycle", () => {
   it.each([
     { isByok: false, useWorkspaceCredentials: false },
     { isByok: true, useWorkspaceCredentials: true },
-  ])(
-    "records useWorkspaceCredentials=$useWorkspaceCredentials on the pending usage for a byok=$isByok workspace",
-    async ({ isByok, useWorkspaceCredentials }) => {
-      const { authenticator: auth } = await createResourceTest({ isByok });
-      const parameters = makeLifecycleParameters();
+  ])("records useWorkspaceCredentials=$useWorkspaceCredentials on the pending usage for a byok=$isByok workspace", async ({
+    isByok,
+    useWorkspaceCredentials,
+  }) => {
+    const { authenticator: auth } = await createResourceTest({ isByok });
+    const parameters = makeLifecycleParameters();
 
-      await LLMRunLifecycle.start(auth, parameters);
+    await LLMRunLifecycle.start(auth, parameters);
 
-      const run = await RunResource.fetchByDustRunId(auth, {
-        dustRunId: parameters.dustRunId,
-      });
-      assert(run, "Expected the LLM run to exist");
-      expect(await run.listRunUsageAttempts(auth)).toMatchObject([
-        { useWorkspaceCredentials },
-      ]);
-    }
-  );
+    const run = await RunResource.fetchByUdayRunId(auth, {
+      udayRunId: parameters.udayRunId,
+    });
+    assert(run, "Expected the LLM run to exist");
+    expect(await run.listRunUsageAttempts(auth)).toMatchObject([
+      { useWorkspaceCredentials },
+    ]);
+  });
 
   it("finalizes the pending attempt when the provider reports usage", async () => {
     const { authenticator: auth } = await createResourceTest({});
@@ -298,8 +298,8 @@ describe("LLMRunLifecycle", () => {
     });
     await lifecycle.close();
 
-    const run = await RunResource.fetchByDustRunId(auth, {
-      dustRunId: parameters.dustRunId,
+    const run = await RunResource.fetchByUdayRunId(auth, {
+      udayRunId: parameters.udayRunId,
     });
     if (!run) {
       throw new Error("Expected the LLM run to exist");
@@ -333,8 +333,8 @@ describe("LLMRunLifecycle", () => {
       cacheCreationTokens: 0,
     });
 
-    const run = await RunResource.fetchByDustRunId(auth, {
-      dustRunId: parameters.dustRunId,
+    const run = await RunResource.fetchByUdayRunId(auth, {
+      udayRunId: parameters.udayRunId,
     });
     expect(await run?.listRunUsages(auth)).toMatchObject([
       { costMicroUsd: 310 },
@@ -350,7 +350,7 @@ describe("endpoint billing metadata", () => {
     const streamLlm = getStreamLLM(auth, {
       credentials,
       modelInfo: {
-        endpoint: DustOpenAIGptFiveDotFiveEuropeOpenAIResponsesStream,
+        endpoint: UdayOpenAIGptFiveDotFiveEuropeOpenAIResponsesStream,
         temperature: 0,
       },
     });
@@ -361,7 +361,7 @@ describe("endpoint billing metadata", () => {
     const batchLlm = await getBatchLLM(auth, {
       credentials,
       modelInfo: {
-        endpoint: DustOpenAIGptFiveDotFiveEuropeOpenAIResponsesBatch,
+        endpoint: UdayOpenAIGptFiveDotFiveEuropeOpenAIResponsesBatch,
         temperature: 0,
       },
     });
@@ -384,7 +384,7 @@ describe("endpoint billing metadata", () => {
     const llm = getStreamLLM(auth, {
       credentials: { OPENAI_API_KEY: "test" },
       modelInfo: {
-        endpoint: DustOpenAIGptFiveDotFiveGlobalOpenAIResponsesStream,
+        endpoint: UdayOpenAIGptFiveDotFiveGlobalOpenAIResponsesStream,
         temperature: 0,
       },
     });
@@ -405,7 +405,7 @@ describe("non-batch LLM run persistence", () => {
     const increment = vi
       .spyOn(statsDMetrics, "increment")
       .mockImplementation(() => {});
-    const llm = makeNoopLLM(auth, DustNoopNoopGlobalNoopStream, {
+    const llm = makeNoopLLM(auth, UdayNoopNoopGlobalNoopStream, {
       operationType: "agent_conversation",
       conversationId: generateRandomModelSId(),
       userMessageOrigin: "web",
@@ -433,29 +433,29 @@ describe("non-batch LLM run persistence", () => {
   it.each([
     { origin: "web" as const, usageType: USAGE_TYPE_USER },
     { origin: "api" as const, usageType: USAGE_TYPE_PROGRAMMATIC },
-  ])(
-    "classifies $origin agent usage as $usageType when creating the run",
-    async ({ origin, usageType }) => {
-      const { authenticator: auth } = await createResourceTest({});
-      const llm = makeNoopLLM(auth, DustNoopNoopGlobalNoopStream, {
-        operationType: "agent_conversation",
-        userMessageOrigin: origin,
-      });
+  ])("classifies $origin agent usage as $usageType when creating the run", async ({
+    origin,
+    usageType,
+  }) => {
+    const { authenticator: auth } = await createResourceTest({});
+    const llm = makeNoopLLM(auth, UdayNoopNoopGlobalNoopStream, {
+      operationType: "agent_conversation",
+      userMessageOrigin: origin,
+    });
 
-      for await (const _event of llm.stream(
-        makeStreamParameters("consume $1.25")
-      )) {
-        // Consume the stream fully so the noop request completes.
-      }
-
-      const run = await RunResource.fetchByDustRunId(auth, {
-        dustRunId: llm.getTraceId(),
-      });
-      expect(await run?.listRunUsageAttempts(auth)).toMatchObject([
-        { usageState: "reported", usageType },
-      ]);
+    for await (const _event of llm.stream(
+      makeStreamParameters("consume $1.25")
+    )) {
+      // Consume the stream fully so the noop request completes.
     }
-  );
+
+    const run = await RunResource.fetchByUdayRunId(auth, {
+      udayRunId: llm.getTraceId(),
+    });
+    expect(await run?.listRunUsageAttempts(auth)).toMatchObject([
+      { usageState: "reported", usageType },
+    ]);
+  });
 
   it("finalizes usage from the provider stream", async () => {
     const { authenticator: auth } = await createResourceTest({});
@@ -465,8 +465,8 @@ describe("non-batch LLM run persistence", () => {
       // Consume the stream fully so the provider reports usage.
     }
 
-    const run = await RunResource.fetchByDustRunId(auth, {
-      dustRunId: llm.getTraceId(),
+    const run = await RunResource.fetchByUdayRunId(auth, {
+      udayRunId: llm.getTraceId(),
     });
     if (!run) {
       throw new Error("Expected a run for the successful provider call");
@@ -493,8 +493,8 @@ describe("non-batch LLM run persistence", () => {
       // Consume the stream fully so the noop request completes.
     }
 
-    const run = await RunResource.fetchByDustRunId(auth, {
-      dustRunId: llm.getTraceId(),
+    const run = await RunResource.fetchByUdayRunId(auth, {
+      udayRunId: llm.getTraceId(),
     });
     if (!run) {
       throw new Error("Expected a run for the successful provider call");
@@ -519,8 +519,8 @@ describe("non-batch LLM run persistence", () => {
     }
     expect(events.at(-1)?.type).toBe("error");
 
-    const run = await RunResource.fetchByDustRunId(auth, {
-      dustRunId: llm.getTraceId(),
+    const run = await RunResource.fetchByUdayRunId(auth, {
+      udayRunId: llm.getTraceId(),
     });
     if (!run) {
       throw new Error("Expected a run for the failed provider call");
@@ -539,8 +539,8 @@ describe("non-batch LLM run persistence", () => {
     expect((await stream.next()).done).toBe(false);
     await stream.return(undefined);
 
-    const run = await RunResource.fetchByDustRunId(auth, {
-      dustRunId: llm.getTraceId(),
+    const run = await RunResource.fetchByUdayRunId(auth, {
+      udayRunId: llm.getTraceId(),
     });
     if (!run) {
       throw new Error("Expected a run for the cancelled provider call");
@@ -780,7 +780,7 @@ describe("LLM stream telemetry", () => {
     const { increment, distribution, warn } = spyTelemetry();
     const llm = makeNoopLLM(
       auth,
-      DustNoopNoopGlobalNoopStream,
+      UdayNoopNoopGlobalNoopStream,
       makeTraceContext(auth)
     );
 
@@ -841,7 +841,7 @@ describe("LLM stream telemetry", () => {
     const { increment, distribution } = spyTelemetry();
     const llm = makeNoopLLM(
       auth,
-      DustNoopNoopGlobalNoopStream,
+      UdayNoopNoopGlobalNoopStream,
       makeTraceContext(auth)
     );
     const stream = llm.stream(makeStreamParameters());
@@ -870,7 +870,7 @@ describe("LLM stream telemetry", () => {
 });
 
 describe("LLM served service tier telemetry", () => {
-  class FlexServedNoopStream extends DustNoopNoopGlobalNoopStream {
+  class FlexServedNoopStream extends UdayNoopNoopGlobalNoopStream {
     override async *rawStreamOutputToEvents(
       raw: AsyncGenerator<string>
     ): AsyncGenerator<ModelResponseEvent> {
@@ -964,7 +964,7 @@ describe("LLM batch telemetry", () => {
     const { increment, distribution } = spyTelemetry();
     const llm = makeNoopLLM(
       auth,
-      DustNoopNoopGlobalNoopStream,
+      UdayNoopNoopGlobalNoopStream,
       makeTraceContext(auth)
     );
     stubBatchResults(
@@ -1002,7 +1002,7 @@ describe("LLM batch telemetry", () => {
     const { increment, distribution, error } = spyTelemetry();
     const llm = makeNoopLLM(
       auth,
-      DustNoopNoopGlobalNoopStream,
+      UdayNoopNoopGlobalNoopStream,
       makeTraceContext(auth)
     );
     stubBatchResults(

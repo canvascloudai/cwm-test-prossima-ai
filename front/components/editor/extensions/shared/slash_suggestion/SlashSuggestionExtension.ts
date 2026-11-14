@@ -1,6 +1,5 @@
 import type { SlashCommandDropdownRef } from "@app/components/editor/extensions/shared/slash_suggestion/SlashCommandDropdown";
 import { hasSlashCharacterAtPosition } from "@app/components/editor/extensions/shared/slash_suggestion/slashSuggestionUtils";
-import { cn } from "@dust-tt/sparkle";
 import type { Editor, Range } from "@tiptap/core";
 import { Extension } from "@tiptap/core";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
@@ -9,6 +8,7 @@ import type { EditorView } from "@tiptap/pm/view";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { ReactRenderer } from "@tiptap/react";
 import { exitSuggestion, Suggestion } from "@tiptap/suggestion";
+import { cn } from "@uday-tt/sparkle";
 import type { ComponentType } from "react";
 
 interface SlashSuggestionBaseStorage {

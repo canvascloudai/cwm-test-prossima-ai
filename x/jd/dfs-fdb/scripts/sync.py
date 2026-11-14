@@ -15,7 +15,7 @@ with tarfile.open(archive, 'w:gz') as tar:
         if (root / name).exists():
             tar.add(root / name, arcname=name)
 prefix = {'original': 'dfs-rawkv-jd-20261005', 'isolated': 'dfs-fdb-independent-20261006', 'smart-cache': 'dfs-fdb-cache-20261006'}[args.fleet]
-machine = json.loads(subprocess.check_output(['gcloud', 'compute', 'instances', 'describe', f'{prefix}-{args.node}', '--project', 'dust-dev', '--zone', 'us-central1-' + ('a' if args.node == 'client' else args.node), '--format=json']))
+machine = json.loads(subprocess.check_output(['gcloud', 'compute', 'instances', 'describe', f'{prefix}-{args.node}', '--project', 'uday-dev', '--zone', 'us-central1-' + ('a' if args.node == 'client' else args.node), '--format=json']))
 address = machine['networkInterfaces'][0]['accessConfigs'][0]['natIP']
 with archive.open('rb') as stream:
     subprocess.run(['ssh', '-i', str(root.parent / 'dfs/cloud/ssh-key'), '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=accept-new', '-o', f'UserKnownHostsFile={root / "runtime/known_hosts"}', f'dfs@{address}', 'mkdir -p /home/dfs/dfs-fdb && tar -xz -C /home/dfs/dfs-fdb'], stdin=stream, check=True)

@@ -19,7 +19,7 @@ import {
 } from "@app/types/assistant/conversation";
 import { frameContentType } from "@app/types/files";
 import { DEFAULT_POD_FILE_TAB_ICON } from "@app/types/pod_file_tab";
-import { INTERNAL_MIME_TYPES } from "@dust-tt/client";
+import { INTERNAL_MIME_TYPES } from "@uday-tt/client";
 import assert from "assert";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -194,9 +194,9 @@ describe("pod_manager move_conversation", () => {
     const result = await getTool(tools, "move_conversation").handler(
       {
         destination: "pod",
-        dustPod: {
+        udayPod: {
           uri: makePodConfigurationURI(workspace.sId, targetPod.sId),
-          mimeType: INTERNAL_MIME_TYPES.TOOL_INPUT.DUST_POD,
+          mimeType: INTERNAL_MIME_TYPES.TOOL_INPUT.UDAY_POD,
         },
       },
       extra
@@ -265,9 +265,9 @@ describe("pod_manager move_conversation", () => {
       {
         destination: "pod",
         conversationId: otherConversation.sId,
-        dustPod: {
+        udayPod: {
           uri: makePodConfigurationURI(workspace.sId, targetPod.sId),
-          mimeType: INTERNAL_MIME_TYPES.TOOL_INPUT.DUST_POD,
+          mimeType: INTERNAL_MIME_TYPES.TOOL_INPUT.UDAY_POD,
         },
       },
       extra
@@ -309,7 +309,7 @@ describe("pod_manager set_file_tabs / get_information file tabs", () => {
     assert(path);
 
     const tools = createProjectManagerTools(auth);
-    // set_file_tabs / get_information resolve the Pod via dustPod and do not read
+    // set_file_tabs / get_information resolve the Pod via udayPod and do not read
     // runContext; cast through unknown like other tool-handler fixtures that omit it.
     const extra = {
       auth,
@@ -328,15 +328,15 @@ describe("pod_manager set_file_tabs / get_information file tabs", () => {
     const { auth, extra, path, pod, tools, workspace } =
       await setupPodWithPreviewableFile();
 
-    const dustPod = {
+    const udayPod = {
       uri: makePodConfigurationURI(workspace.sId, pod.sId),
-      mimeType: INTERNAL_MIME_TYPES.TOOL_INPUT.DUST_POD,
+      mimeType: INTERNAL_MIME_TYPES.TOOL_INPUT.UDAY_POD,
     };
 
     const setResult = await getTool(tools, "set_file_tabs").handler(
       {
         fileTabs: [{ path, title: "Ops board" }],
-        dustPod,
+        udayPod,
       },
       extra
     );
@@ -377,7 +377,7 @@ describe("pod_manager set_file_tabs / get_information file tabs", () => {
     ]);
 
     const getResult = await getTool(tools, "get_information").handler(
-      { dustPod },
+      { udayPod },
       extra
     );
     assert(getResult.isOk());
@@ -415,15 +415,15 @@ describe("pod_manager set_file_tabs / get_information file tabs", () => {
     const { auth, extra, path, pod, tools, workspace } =
       await setupPodWithPreviewableFile();
 
-    const dustPod = {
+    const udayPod = {
       uri: makePodConfigurationURI(workspace.sId, pod.sId),
-      mimeType: INTERNAL_MIME_TYPES.TOOL_INPUT.DUST_POD,
+      mimeType: INTERNAL_MIME_TYPES.TOOL_INPUT.UDAY_POD,
     };
 
     const setResult = await getTool(tools, "set_file_tabs").handler(
       {
         fileTabs: [{ path }],
-        dustPod,
+        udayPod,
       },
       extra
     );
@@ -432,7 +432,7 @@ describe("pod_manager set_file_tabs / get_information file tabs", () => {
     const clearResult = await getTool(tools, "set_file_tabs").handler(
       {
         fileTabs: [],
-        dustPod,
+        udayPod,
       },
       extra
     );
@@ -449,9 +449,9 @@ describe("pod_manager set_file_tabs / get_information file tabs", () => {
     const result = await getTool(tools, "set_file_tabs").handler(
       {
         fileTabs: [{ path, icon: "NotARealIcon" }],
-        dustPod: {
+        udayPod: {
           uri: makePodConfigurationURI(workspace.sId, pod.sId),
-          mimeType: INTERNAL_MIME_TYPES.TOOL_INPUT.DUST_POD,
+          mimeType: INTERNAL_MIME_TYPES.TOOL_INPUT.UDAY_POD,
         },
       },
       extra

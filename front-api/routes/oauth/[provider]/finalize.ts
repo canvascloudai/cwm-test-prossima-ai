@@ -104,7 +104,7 @@ app.get(
     }
 
     // Consume the nonce cookie so a stolen callback URL cannot be replayed
-    // from another browser that somehow obtained the same Dust session.
+    // from another browser that somehow obtained the same Uday session.
     if (connectionId) {
       deleteCookie(
         ctx,

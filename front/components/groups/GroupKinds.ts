@@ -1,9 +1,9 @@
 import type { GroupKind } from "@app/types/groups";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
-import type { Chip } from "@dust-tt/sparkle";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import type { Chip } from "@uday-tt/sparkle";
 import type React from "react";
 import { useCallback } from "react";
 

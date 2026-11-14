@@ -19,8 +19,8 @@ const CELLS: Record<CellType, CellInfo> = Object.fromEntries(
             // production cell public URLs are configured in the environment.
             url: isDevelopment()
               ? "http://localhost:3000"
-              : (EnvironmentConfig.getOptionalEnvVariable("DUST_US_URL") ??
-                "https://dust.tt"),
+              : (EnvironmentConfig.getOptionalEnvVariable("UDAY_US_URL") ??
+                "https://uday.prossimatech.com"),
           },
         ];
       // EU Global
@@ -32,8 +32,8 @@ const CELLS: Record<CellType, CellInfo> = Object.fromEntries(
             region: "europe-west1",
             url: isDevelopment()
               ? "http://localhost:3000"
-              : (EnvironmentConfig.getOptionalEnvVariable("DUST_EU_URL") ??
-                "https://eu.dust.tt"),
+              : (EnvironmentConfig.getOptionalEnvVariable("UDAY_EU_URL") ??
+                "https://uday.prossimatech.com"),
           },
         ];
       // EU 2
@@ -46,8 +46,8 @@ const CELLS: Record<CellType, CellInfo> = Object.fromEntries(
             url: isDevelopment()
               ? "http://localhost:3000"
               : (EnvironmentConfig.getOptionalEnvVariable(
-                  "DUST_CELL_00002_URL"
-                ) ?? "https://eu2.dust.tt"),
+                  "UDAY_CELL_00002_URL"
+                ) ?? "https://eu2.uday.prossimatech.com"),
           },
         ];
       default:
@@ -86,12 +86,12 @@ export const config = {
     const currentCell = this.getCurrentCell();
     return this.getAllCells().filter((cell) => cell.name !== currentCell.name);
   },
-  getDustCellSyncEnabled: (): boolean => {
+  getUdayCellSyncEnabled: (): boolean => {
     return (
       EnvironmentConfig.getEnvVariable("CELL") !== MAIN_CELL || isDevelopment()
     );
   },
-  getDustCellSyncMasterUrl: (): string => {
+  getUdayCellSyncMasterUrl: (): string => {
     return CELLS[MAIN_CELL].url;
   },
 };

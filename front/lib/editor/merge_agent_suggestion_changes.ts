@@ -1,6 +1,6 @@
 import type { MarkdownPipeline } from "@app/lib/editor/skill_instructions_html";
 import { applyInstructionEditsToHtml } from "@app/lib/editor/skill_instructions_html";
-import { DustError } from "@app/lib/error";
+import { UdayError } from "@app/lib/error";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
@@ -31,10 +31,10 @@ export interface AgentEdits {
   subAgents?: SubAgentSuggestionType[];
 }
 
-export type AgentEditsError = DustError<"agent_suggestion_not_supported">;
+export type AgentEditsError = UdayError<"agent_suggestion_not_supported">;
 
 export type InstructionsEditsError =
-  DustError<"agent_suggestion_not_applicable">;
+  UdayError<"agent_suggestion_not_applicable">;
 
 type AgentSuggestionChangeInput = Pick<
   AgentSuggestionType,
@@ -50,7 +50,7 @@ function fieldEditsForSuggestion(
   });
   if (!parsed.success) {
     return new Err(
-      new DustError(
+      new UdayError(
         "agent_suggestion_not_supported",
         "Unsupported agent suggestion."
       )
@@ -99,7 +99,7 @@ function fieldEditsForSuggestion(
 
     case "knowledge":
       return new Err(
-        new DustError(
+        new UdayError(
           "agent_suggestion_not_supported",
           `Suggestions of kind "${data.kind}" cannot be applied server-side yet.`
         )
@@ -108,7 +108,7 @@ function fieldEditsForSuggestion(
     default:
       assertNeverAndIgnore(data);
       return new Err(
-        new DustError(
+        new UdayError(
           "agent_suggestion_not_supported",
           "Unsupported agent suggestion."
         )
@@ -202,7 +202,7 @@ export function resolveInstructionsEdits(
 
   if (!agent.instructionsHtml) {
     return new Err(
-      new DustError(
+      new UdayError(
         "agent_suggestion_not_applicable",
         "The agent this suggestion targets has no block-structured instructions."
       )
@@ -217,7 +217,7 @@ export function resolveInstructionsEdits(
   if (applied.isErr()) {
     // The edits no longer match the agent's current instructions (e.g. a target block is gone).
     return new Err(
-      new DustError("agent_suggestion_not_applicable", applied.error.message)
+      new UdayError("agent_suggestion_not_applicable", applied.error.message)
     );
   }
 

@@ -6,17 +6,17 @@ import { useRequiredPathParam, useSearchParam } from "@app/lib/platform";
 import type { GetJoinResponseBody } from "@app/lib/signup";
 import { useJoinData } from "@app/lib/swr/workspaces";
 import { DEFAULT_LOCALE } from "@app/types/locale";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   AlertCircle,
   Button,
-  DustLogoSquare,
   Hoverable,
   Icon,
   LogIn01,
   Page,
   Spinner,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+  UdayLogoSquare,
+} from "@uday-tt/sparkle";
 import { useEffect } from "react";
 
 export function JoinPage() {
@@ -135,7 +135,7 @@ function JoinContent({ joinData }: JoinContentProps) {
   return (
     <OnboardingLayout owner={workspace}>
       <div className="flex h-full flex-col gap-8 pt-4 md:justify-center md:pt-0">
-        <DustLogoSquare className="-ml-11 h-10 w-32" />
+        <UdayLogoSquare className="-ml-11 h-10 w-32" />
         <Page.Header title={t`Hello there!`} />
         <div className="flex flex-col gap-4">
           <div className="flex flex-col gap-1">
@@ -153,7 +153,7 @@ function JoinContent({ joinData }: JoinContentProps) {
               <p>
                 <Trans>
                   You've been invited to join{" "}
-                  <strong>{workspaceName}'s workspace on Dust</strong>.
+                  <strong>{workspaceName}'s workspace on Uday</strong>.
                 </Trans>
               </p>
             )}
@@ -161,11 +161,11 @@ function JoinContent({ joinData }: JoinContentProps) {
 
           <p>
             <Trans>
-              Dust is a platform giving you access to the best AI agents. It's
+              Uday is a platform giving you access to the best AI agents. It's
               easy to use and it's a great place for teams to collaborate. Learn
-              more about Dust on{" "}
+              more about Uday on{" "}
               <Hoverable
-                href="https://dust.tt"
+                href="https://uday.prossimatech.com"
                 variant="highlight"
                 target="_blank"
               >
@@ -188,9 +188,9 @@ function JoinContent({ joinData }: JoinContentProps) {
         <div className="flex flex-col gap-3 pb-20">
           <p>
             <Trans>
-              By signing up, you accept Dust's{" "}
+              By signing up, you accept Uday's{" "}
               <Hoverable
-                href="https://dust.tt/terms"
+                href="https://uday.prossimatech.com/terms"
                 variant="highlight"
                 target="_blank"
               >

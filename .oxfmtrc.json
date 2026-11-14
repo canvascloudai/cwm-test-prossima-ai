@@ -27,7 +27,7 @@
     "**/package-lock.json",
     "extension/shared/lib/swr.ts",
     "extension/packages/**",
-    "cli/dust-sandbox/functions-runner/runner.js"
+    "cli/uday-sandbox/functions-runner/runner.js"
   ],
   "overrides": [
     {
@@ -35,15 +35,15 @@
         "sdks/js/**",
         "viz/**",
         "extension/**",
-        "cli/dust-cli/**",
+        "cli/uday-cli/**",
         "firebase-functions/**",
         "sparkle/**",
         "connectors/**",
         "front-spa/**",
         "front/**",
         "front-api/**",
-        "cli/dust-sandbox/functions-runner/**",
-        "cli/dust-sandbox/pod/**"
+        "cli/uday-sandbox/functions-runner/**",
+        "cli/uday-sandbox/pod/**"
       ],
       "excludeFiles": [
         "front/migrations/**",

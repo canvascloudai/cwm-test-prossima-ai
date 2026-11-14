@@ -11,10 +11,11 @@ import type { SensitivityLabelsController } from "@app/components/shared/labels/
 import { getMcpServerViewDisplayName } from "@app/lib/actions/mcp_helper";
 import { getAvatar } from "@app/lib/actions/mcp_icons";
 import type { MCPServerViewType } from "@app/lib/api/mcp";
-import { getMcpServerViewDisplayDescription } from "@app/lib/dust_provided_descriptions";
 import { useDeleteMCPServer } from "@app/lib/swr/mcp_servers";
+import { getMcpServerViewDisplayDescription } from "@app/lib/uday_provided_descriptions";
 import type { SpaceType } from "@app/types/space";
 import type { WorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Sheet,
@@ -28,8 +29,7 @@ import {
   TabsList,
   TabsTrigger,
   Trash01,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useContext, useEffect, useMemo, useState } from "react";
 import { useFormContext } from "react-hook-form";
 

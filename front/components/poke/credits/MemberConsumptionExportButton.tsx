@@ -1,6 +1,6 @@
 import { useDownloadCsv } from "@app/hooks/useDownloadCsv";
 import type { WorkspaceType } from "@app/types/user";
-import { Button, Download01 } from "@dust-tt/sparkle";
+import { Button, Download01 } from "@uday-tt/sparkle";
 
 interface MemberConsumptionExportButtonProps {
   owner: WorkspaceType;
@@ -17,7 +17,7 @@ export function MemberConsumptionExportButton({
 }: MemberConsumptionExportButtonProps) {
   const { isDownloading, handleDownload } = useDownloadCsv({
     url: `/api/poke/workspaces/${owner.sId}/credits/consumption-export?userId=${userId}`,
-    filename: `dust_consumption_${owner.sId}_${userId}.zip`,
+    filename: `uday_consumption_${owner.sId}_${userId}.zip`,
   });
 
   return (

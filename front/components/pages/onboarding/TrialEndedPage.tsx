@@ -9,8 +9,8 @@ import { useRedirectAwayFromCheckoutIfAlreadyPaid } from "@app/lib/client/subscr
 import { useSubmitFunction } from "@app/lib/client/utils";
 import { useAppRouter } from "@app/lib/platform";
 import type { BillingPeriod } from "@app/types/plan";
-import { Card, ContentMessage, DustLogo } from "@dust-tt/sparkle";
 import { Trans } from "@lingui/react/macro";
+import { Card, ContentMessage, UdayLogo } from "@uday-tt/sparkle";
 import { useState } from "react";
 
 export function TrialEndedPage() {
@@ -42,7 +42,7 @@ export function TrialEndedPage() {
     <main className="flex min-h-screen flex-col items-center justify-center px-4 py-8">
       {/* Logo and headline */}
       <div className="mb-12 flex flex-col items-center">
-        <DustLogo className="h-8 w-32" />
+        <UdayLogo className="h-8 w-32" />
         <h1 className="mt-4 text-xl font-medium text-foreground">
           <Trans>Your free trial has ended</Trans>
         </h1>

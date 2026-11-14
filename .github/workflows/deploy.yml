@@ -116,7 +116,7 @@ jobs:
             /.github/actions/slack-check-deployment-blocked/
           sparse-checkout-cone-mode: false
 
-      # Reads dust-infra's versions files for what each cell runs today.
+      # Reads uday-infra's versions files for what each cell runs today.
       - name: Generate infra token
         id: infra-token
         uses: actions/create-github-app-token@1b10c78c7865c340bc4f6099eb2f838309f1e8c3 # v3.1.1
@@ -124,7 +124,7 @@ jobs:
           client-id: ${{ secrets.INFRA_DISPATCH_APP_ID }}
           private-key: ${{ secrets.INFRA_DISPATCH_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
-          repositories: dust-infra
+          repositories: uday-infra
 
       - name: Post the deployment card
         id: card
@@ -190,8 +190,8 @@ jobs:
           depot_region: ${{ inputs.depot_region }}
           depot_us_project_id: ${{ secrets.DEPOT_PROJECT_ID }}
           depot_us_token: ${{ secrets.DEPOT_PROJECT_TOKEN }}
-          # Global registry, lives in the dust-infra project next to the helm charts.
-          project_id: dust-infra
+          # Global registry, lives in the uday-infra project next to the helm charts.
+          project_id: uday-infra
           region: us-central1
           virtuoso_license_key: ${{ secrets.VIRTUOSO_LICENSE_KEY }}
           contentful_space_id: ${{ secrets.CONTENTFUL_SPACE_ID }}
@@ -270,9 +270,9 @@ jobs:
           client-id: ${{ secrets.INFRA_DISPATCH_APP_ID }}
           private-key: ${{ secrets.INFRA_DISPATCH_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
-          repositories: dust-infra
+          repositories: uday-infra
 
-      - name: Trigger dust-infra workflow
+      - name: Trigger uday-infra workflow
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           OWNER: ${{ github.repository_owner }}
@@ -306,7 +306,7 @@ jobs:
               playwright_sha: process.env.PLAYWRIGHT_SHA,
             };
 
-            // When deploying front (production) with SPA enabled, tell dust-infra to dispatch back
+            // When deploying front (production) with SPA enabled, tell uday-infra to dispatch back
             // after a successful rollout so the SPA is deployed to production only once the API
             // is live.
             if (isFront && (deploySpaApp || deploySpaAppPoke)) {
@@ -315,7 +315,7 @@ jobs:
 
               payload.on_success_dispatch = JSON.stringify({
                 owner: process.env.OWNER,
-                repo: 'dust',
+                repo: 'uday',
                 event_type: 'deploy-spa-production',
                 payload: {
                   app,
@@ -331,7 +331,7 @@ jobs:
 
             await github.rest.repos.createDispatchEvent({
               owner: process.env.OWNER,
-              repo: 'dust-infra',
+              repo: 'uday-infra',
               event_type: 'trigger-component-deploy',
               client_payload: payload,
             });

@@ -2,6 +2,7 @@ import { GovernanceSettingRowLayout } from "@app/components/pages/workspace/gove
 import { useWorkspaceLocale } from "@app/hooks/useWorkspaceLocale";
 import { LOCALE_LABELS, SUPPORTED_LOCALES } from "@app/types/locale";
 import type { WorkspaceType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import {
   Button,
   DropdownMenu,
@@ -9,8 +10,7 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 
 interface WorkspaceLocalePickerProps {
   owner: WorkspaceType;
@@ -24,7 +24,7 @@ export function WorkspaceLocalePicker({ owner }: WorkspaceLocalePickerProps) {
   return (
     <GovernanceSettingRowLayout
       label={t`Language`}
-      description={t`The default language of Dust for members who have not chosen their own`}
+      description={t`The default language of Uday for members who have not chosen their own`}
       action={
         <DropdownMenu>
           <DropdownMenuTrigger asChild>

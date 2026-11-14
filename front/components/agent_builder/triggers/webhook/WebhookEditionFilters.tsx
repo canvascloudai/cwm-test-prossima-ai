@@ -12,6 +12,7 @@ import type {
   WebhookPresetMetadata,
 } from "@app/types/triggers/webhooks_source_preset";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   ContentMessage,
@@ -20,8 +21,7 @@ import {
   LinkWrapper,
   Spinner,
   TextArea,
-} from "@dust-tt/sparkle";
-import { Plural, Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useMemo, useState } from "react";
 import { useController, useFormContext, useWatch } from "react-hook-form";
 
@@ -173,7 +173,7 @@ export function WebhookEditionFilters({
           </p>
           <TextArea
             id="webhook-filter-description"
-            placeholder={t`Describe the conditions (e.g "Pull requests by John on dust repository")`}
+            placeholder={t`Describe the conditions (e.g "Pull requests by John on uday repository")`}
             rows={3}
             value={naturalDescriptionValue ?? ""}
             disabled={!isEditor}
@@ -210,7 +210,7 @@ export function WebhookEditionFilters({
           >
             <Trans>
               This trigger uses a custom webhook without an integrated provider.
-              As a result, Dust is unable to automatically generate a payload
+              As a result, Uday is unable to automatically generate a payload
               filter. You can manually write a filter expression using our
               syntax to specify conditions on your webhook's payload.
             </Trans>
@@ -218,7 +218,7 @@ export function WebhookEditionFilters({
             <Trans>
               See documentation on{" "}
               <LinkWrapper
-                href="https://docs.dust.tt/docs/filter-webhooks-payload#/"
+                href="https://uday.prossimatech.com/docs/filter-webhooks-payload#/"
                 target="_blank"
                 rel="noreferrer"
                 className="underline"

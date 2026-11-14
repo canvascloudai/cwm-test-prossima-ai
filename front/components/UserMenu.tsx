@@ -55,6 +55,7 @@ import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
 import type { UserTypeWithWorkspaces, WorkspaceType } from "@app/types/user";
 import { isAdmin, isOnlyManager, isOnlyUser } from "@app/types/user";
 import { datadogLogs } from "@datadog/browser-logs";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Announcement01,
   Avatar,
@@ -92,8 +93,7 @@ import {
   Terminal,
   User01,
   UsersCheck,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 
 interface UserMenuProps {
@@ -196,8 +196,8 @@ export function UserMenu({
         id: GLOBAL_AGENTS_SID.HELPER,
         label: t`Help`,
         pictureUrl:
-          "https://dust.tt/static/systemavatar/helper_avatar_full.png",
-        description: t`Help on how to use Dust`,
+          "https://uday.prossimatech.com/static/systemavatar/helper_avatar_full.png",
+        description: t`Help on how to use Uday`,
       });
     } else {
       void router.push(
@@ -429,11 +429,11 @@ export function UserMenu({
             <DropdownMenuSubTrigger label={t`Help`} icon={Heart} />
             <DropdownMenuPortal>
               <DropdownMenuSubContent>
-                <DropdownMenuLabel label={t`Learn about Dust`} />
+                <DropdownMenuLabel label={t`Learn about Uday`} />
                 <DropdownMenuItem
                   label={t`Guides & documentation`}
                   icon={BookOpen01}
-                  href="https://docs.dust.tt"
+                  href="https://uday.prossimatech.com/docs"
                   target="_blank"
                   onClick={() =>
                     trackUserMenuEvent("help_guides_documentation")
@@ -442,7 +442,7 @@ export function UserMenu({
                 <DropdownMenuItem
                   label={t`Join the Slack Community`}
                   icon={SlackLogo}
-                  href="https://dust-community.tightknit.community/join"
+                  href="https://uday-community.tightknit.community/join"
                   target="_blank"
                   onClick={() => trackUserMenuEvent("help_slack_community")}
                 />
@@ -486,11 +486,11 @@ export function UserMenu({
             </DropdownMenuPortal>
           </DropdownMenuSub>
           <DropdownMenuItem
-            label="Dust Academy"
+            label="Uday Academy"
             icon={BookOpen01}
-            href="https://dust.tt/academy"
+            href="https://uday.prossimatech.com/academy"
             target="_blank"
-            onClick={() => trackUserMenuEvent("dust_academy")}
+            onClick={() => trackUserMenuEvent("uday_academy")}
           />
 
           {showExtensionMenu &&
@@ -498,7 +498,7 @@ export function UserMenu({
               <DropdownMenuItem
                 label={t`Firefox extension`}
                 icon={FirefoxLogo}
-                href="https://addons.mozilla.org/firefox/addon/dust/"
+                href="https://addons.mozilla.org/firefox/addon/uday/"
                 target="_blank"
                 onClick={() => trackUserMenuEvent("firefox_extension")}
               />
@@ -506,7 +506,7 @@ export function UserMenu({
               <DropdownMenuItem
                 label={t`Chrome extension`}
                 icon={ChromeLogo}
-                href="https://chromewebstore.google.com/detail/dust/fnkfcndbgingjcbdhaofkcnhcjpljhdn"
+                href="https://chromewebstore.google.com/detail/uday/fnkfcndbgingjcbdhaofkcnhcjpljhdn"
                 target="_blank"
                 onClick={() => trackUserMenuEvent("chrome_extension")}
               />
@@ -515,7 +515,7 @@ export function UserMenu({
           <DropdownMenuItem
             label={t`Changelog`}
             icon={Announcement01}
-            href="https://docs.dust.tt/docs/changelog"
+            href="https://uday.prossimatech.com/docs/changelog"
             target="_blank"
             onClick={() => trackUserMenuEvent("changelog")}
           />

@@ -1,3 +1,5 @@
+import { useLingui } from "@lingui/react/macro";
+import type { Editor } from "@tiptap/react";
 import {
   Bold01,
   Button,
@@ -10,9 +12,7 @@ import {
   Separator,
   TagBlock,
   XClose,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
-import type { Editor } from "@tiptap/react";
+} from "@uday-tt/sparkle";
 import type { ReactNode } from "react";
 
 interface InstructionsMenuBarProps {

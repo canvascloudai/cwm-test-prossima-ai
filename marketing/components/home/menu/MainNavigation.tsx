@@ -1,4 +1,4 @@
-import { ChevronDown } from "@dust-tt/sparkle";
+import { ChevronDown } from "@uday-tt/sparkle";
 import { menuConfig } from "@marketing/components/home/menu/config";
 import { classNames } from "@marketing/lib/utils";
 import Link from "next/link";

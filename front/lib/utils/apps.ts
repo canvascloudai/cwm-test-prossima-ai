@@ -1,4 +1,4 @@
-// We use the public API to call the Dust Apps, it's okay here.
+// We use the public API to call the Uday Apps, it's okay here.
 
 import { default as config } from "@app/lib/api/config";
 import { getDatasetHash, getDatasets } from "@app/lib/api/datasets";
@@ -14,8 +14,8 @@ import { CoreAPI } from "@app/types/core/core_api";
 import type { DatasetType } from "@app/types/dataset";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
-// oxlint-disable-next-line dust/enforceClientTypesInPublicApi -- existing usage
-import type { ApiAppImportType, ApiAppType } from "@dust-tt/client";
+// oxlint-disable-next-line uday/enforceClientTypesInPublicApi -- existing usage
+import type { ApiAppImportType, ApiAppType } from "@uday-tt/client";
 import isEqual from "lodash/isEqual";
 import omit from "lodash/omit";
 
@@ -71,7 +71,7 @@ async function updateOrCreateApp(
     if (p.isErr()) {
       return p;
     }
-    const dustAPIProject = p.value.project;
+    const udayAPIProject = p.value.project;
 
     const owner = auth.getNonNullableWorkspace();
     const newApp = await AppResource.makeNew(
@@ -81,7 +81,7 @@ async function updateOrCreateApp(
         name: appToImport.name,
         description: appToImport.description,
         visibility: "private",
-        dustAPIProjectId: dustAPIProject.project_id.toString(),
+        udayAPIProjectId: udayAPIProject.project_id.toString(),
         workspaceId: owner.id,
       },
       space
@@ -116,7 +116,7 @@ async function updateDatasets(
     for (const datasetToImport of datasetsToImport) {
       // First, create or update the dataset in core
       const coreDataset = await coreAPI.createDataset({
-        projectId: app.dustAPIProjectId,
+        projectId: app.udayAPIProjectId,
         datasetId: datasetToImport.name,
         data: datasetToImport.data || [],
       });
@@ -189,7 +189,7 @@ async function updateAppSpecifications(
 
   if (coreSpecifications) {
     const existingHashes = await coreAPI.getSpecificationHashes({
-      projectId: app.dustAPIProjectId,
+      projectId: app.udayAPIProjectId,
     });
     if (existingHashes.isOk()) {
       // Remove hashes that already exist in core
@@ -213,7 +213,7 @@ async function updateAppSpecifications(
         Object.values(coreSpecifications),
         async (specification) => {
           await coreAPI.saveSpecification({
-            projectId: app.dustAPIProjectId,
+            projectId: app.udayAPIProjectId,
             specification: specification,
           });
         },
@@ -407,7 +407,7 @@ export async function exportApps(
 
     async (app) => {
       const specsToFetch = await getSpecificationsHashesFromCore(
-        app.dustAPIProjectId
+        app.udayAPIProjectId
       );
 
       const dataSetsToFetch = (await getDatasets(auth, app.toJSON())).map(
@@ -419,7 +419,7 @@ export async function exportApps(
       if (specsToFetch) {
         for (const hash of specsToFetch) {
           const coreSpecification = await getSpecificationFromCore(
-            app.dustAPIProjectId,
+            app.udayAPIProjectId,
             hash
           );
           if (coreSpecification) {
@@ -457,11 +457,11 @@ export async function exportApps(
   return new Ok(enhancedApps);
 }
 
-async function getSpecificationsHashesFromCore(dustAPIProjectId: string) {
+async function getSpecificationsHashesFromCore(udayAPIProjectId: string) {
   const coreAPI = new CoreAPI(config.getCoreAPIConfig(), logger);
 
   const coreSpec = await coreAPI.getSpecificationHashes({
-    projectId: dustAPIProjectId,
+    projectId: udayAPIProjectId,
   });
 
   if (coreSpec.isErr()) {
@@ -472,13 +472,13 @@ async function getSpecificationsHashesFromCore(dustAPIProjectId: string) {
 }
 
 async function getSpecificationFromCore(
-  dustAPIProjectId: string,
+  udayAPIProjectId: string,
   hash: string
 ) {
   const coreAPI = new CoreAPI(config.getCoreAPIConfig(), logger);
 
   const coreSpec = await coreAPI.getSpecification({
-    projectId: dustAPIProjectId,
+    projectId: udayAPIProjectId,
     specificationHash: hash,
   });
 

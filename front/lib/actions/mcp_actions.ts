@@ -56,13 +56,13 @@ import type {
 import {
   connectToMCPServer,
   extractMetadataFromTools,
-  getDustToolMeta,
+  getUdayToolMeta,
   isConnectViaClientSideMCPServer,
   isConnectViaMCPServerId,
 } from "@app/lib/actions/mcp_metadata";
 import {
-  MCPOAuthProviderError,
   decideMCPAuthFailureAction,
+  MCPOAuthProviderError,
 } from "@app/lib/actions/mcp_oauth_provider";
 import {
   classifyToolAbortSignal,
@@ -125,8 +125,6 @@ import { assertNever } from "@app/types/shared/utils/assert_never";
 import { normalizeError } from "@app/types/shared/utils/error_utils";
 import { isRecord } from "@app/types/shared/utils/general";
 import { slugify } from "@app/types/shared/utils/string_utils";
-// oxlint-disable-next-line dust/enforceClientTypesInPublicApi -- existing usage
-import { INTERNAL_MIME_TYPES } from "@dust-tt/client";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import {
@@ -134,6 +132,8 @@ import {
   ProgressNotificationSchema,
 } from "@modelcontextprotocol/sdk/types.js";
 import { Context } from "@temporalio/activity";
+// oxlint-disable-next-line uday/enforceClientTypesInPublicApi -- existing usage
+import { INTERNAL_MIME_TYPES } from "@uday-tt/client";
 import assert from "assert";
 import tracer from "dd-trace";
 import EventEmitter from "events";
@@ -154,7 +154,7 @@ const MAX_PROGRESS_NOTIFICATION_TOTAL_BYTES = 5 * 1024 * 1024; // 5 MB
 const SLOW_MCP_TOOLS_LIST_THRESHOLD_MS = 5_000;
 const TOOL_EXECUTION_CANCELLED_MESSAGE = "The tool execution was cancelled.";
 const TOOL_EXECUTION_INTERRUPTED_MESSAGE =
-  "A tool was interrupted before Dust could confirm the result. Please check whether it completed, then retry.";
+  "A tool was interrupted before Uday could confirm the result. Please check whether it completed, then retry.";
 
 const EMPTY_INPUT_SCHEMA: JSONSchema = {
   properties: {},
@@ -274,9 +274,9 @@ export function makeServerSideMCPToolConfigurations(
     toolServerId: tool.toolServerId,
     originalName: tool.name,
     mcpServerName: config.name,
-    dustAppConfiguration: config.dustAppConfiguration,
+    udayAppConfiguration: config.udayAppConfiguration,
     secretName: config.secretName,
-    dustProject: config.dustProject,
+    udayProject: config.udayProject,
     ...(tool.timeoutMs && { timeoutMs: tool.timeoutMs }),
     ...(tool.displayLabels && { displayLabels: tool.displayLabels }),
     ...(tool.eager && { eager: true }),
@@ -1231,7 +1231,7 @@ export async function tryListMCPTools(
     ACTIVATION_NUDGE_ORIGIN;
 
   // An admin scoping a server to `personal_actions` decided it runs on each
-  // person's own credentials. A message nobody wrote (posted by Dust on the
+  // person's own credentials. A message nobody wrote (posted by Uday on the
   // user's behalf) has no person to run as, so those servers are left out of the
   // tool list entirely: running them on the workspace connection instead would
   // quietly override that decision.
@@ -1437,20 +1437,20 @@ async function listToolsForClientSideMCPServer(
     });
 
     nextPageCursor = nextCursor;
-    const dustMetaByTool = new Map(
-      tools.map((t) => [t.name, getDustToolMeta(t._meta)])
+    const udayMetaByTool = new Map(
+      tools.map((t) => [t.name, getUdayToolMeta(t._meta)])
     );
     allTools = [
       ...allTools,
       ...extractMetadataFromTools(tools).map((tool) => {
-        const dustMeta = dustMetaByTool.get(tool.name);
+        const udayMeta = udayMetaByTool.get(tool.name);
         return {
           ...tool,
           availability: "manual" as const,
           stakeLevel:
-            dustMeta?.stake ?? DEFAULT_CLIENT_SIDE_MCP_TOOL_STAKE_LEVEL,
-          argumentsRequiringApproval: dustMeta?.argumentsRequiringApproval,
-          ...(dustMeta?.timeoutMs && { timeoutMs: dustMeta.timeoutMs }),
+            udayMeta?.stake ?? DEFAULT_CLIENT_SIDE_MCP_TOOL_STAKE_LEVEL,
+          argumentsRequiringApproval: udayMeta?.argumentsRequiringApproval,
+          ...(udayMeta?.timeoutMs && { timeoutMs: udayMeta.timeoutMs }),
         };
       }),
     ];

@@ -1,7 +1,7 @@
 import { AGENT_MESSAGE_COMPLETED_EVENT } from "@app/lib/notifications/events";
 import { useTrialMessageUsage } from "@app/lib/swr/trial_message_usage";
-import { Button, cn, LinkWrapper, ProgressBar } from "@dust-tt/sparkle";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { Button, cn, LinkWrapper, ProgressBar } from "@uday-tt/sparkle";
 import { useEffect } from "react";
 
 const MESSAGE_USAGE_CRITICAL_THRESHOLD = 0.9;
@@ -87,7 +87,7 @@ export function TrialMessageUsage({
             href={`/w/${workspaceId}/subscription`}
             className="no-underline"
           >
-            <Button label={t`Subscribe to Dust`} variant="primary" />
+            <Button label={t`Subscribe to Uday`} variant="primary" />
           </LinkWrapper>
         </div>
       )}

@@ -100,7 +100,7 @@ async fn run() -> Result<()> {
     let key = read_key(&config.server_key_file).context("read server key")?;
     let (store, identity): (Arc<dyn ObjectStore>, String) = match config.bucket {
         Some(bucket) => {
-            // Ignore unrelated SERVICE_ACCOUNT settings inherited from other Dust services.
+            // Ignore unrelated SERVICE_ACCOUNT settings inherited from other Uday services.
             let mut builder = GoogleCloudStorageBuilder::new().with_bucket_name(&bucket);
             if let Some(path) = &config.application_credentials {
                 builder = builder.with_application_credentials(path);

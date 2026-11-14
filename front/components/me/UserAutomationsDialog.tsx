@@ -1,6 +1,7 @@
 import { UserAutomationsTable } from "@app/components/me/UserAutomationsTable";
 import { UserWakeUpsTable } from "@app/components/me/UserWakeUpsTable";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Dialog,
   DialogContainer,
@@ -11,8 +12,7 @@ import {
   TabsContent,
   TabsList,
   TabsTrigger,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useCallback } from "react";
 
 interface UserAutomationsDialogProps {

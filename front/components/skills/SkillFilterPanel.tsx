@@ -1,6 +1,6 @@
 import { clearFilterCategory } from "@app/components/shared/filter_panel/filterState";
-import type { SearchFilterOption } from "@app/components/shared/filter_panel/searchFilter";
 import { SearchFilterPanel } from "@app/components/shared/filter_panel/SearchFilterPanel";
+import type { SearchFilterOption } from "@app/components/shared/filter_panel/searchFilter";
 import { useFilterPanel } from "@app/components/shared/filter_panel/useFilterPanel";
 import type {
   SkillFilter,
@@ -18,8 +18,8 @@ import type {
   SkillSearchPermissionFiltering,
 } from "@app/types/api/skills";
 import type { LightWorkspaceType } from "@app/types/user";
-import { Checkbox, InfoCircle, Label, Tooltip } from "@dust-tt/sparkle";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { Checkbox, InfoCircle, Label, Tooltip } from "@uday-tt/sparkle";
 import { useState } from "react";
 
 // The skill search endpoint accepts at most 100 MCP server view IDs.

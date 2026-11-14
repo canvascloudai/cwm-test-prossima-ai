@@ -256,7 +256,7 @@ app.patch(
     const { cId } = ctx.req.valid("param");
 
     const conversationRes =
-      // oxlint-disable-next-line dust/noExpensiveConversationFetch -- need unread + actionRequired
+      // oxlint-disable-next-line uday/noExpensiveConversationFetch -- need unread + actionRequired
       await ConversationResource.fetchConversationWithParticipantState(
         auth,
         cId

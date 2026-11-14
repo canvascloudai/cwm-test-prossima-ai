@@ -12,15 +12,15 @@ import { formatCredits } from "@app/lib/client/credits";
 import { useGroups } from "@app/lib/swr/groups";
 import { CAP_ELIGIBLE_GROUP_KINDS } from "@app/types/groups";
 import type { LightWorkspaceType } from "@app/types/user";
-import type { DataTableSkeletonCellProps } from "@dust-tt/sparkle";
+import { Trans, useLingui } from "@lingui/react/macro";
+import type { CellContext, ColumnDef } from "@tanstack/react-table";
+import type { DataTableSkeletonCellProps } from "@uday-tt/sparkle";
 import {
   DataTable,
   DataTableSkeleton,
   LoadingBlock,
   Users01,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
-import type { CellContext, ColumnDef } from "@tanstack/react-table";
+} from "@uday-tt/sparkle";
 import { useMemo, useState } from "react";
 
 interface GroupsUsageTableProps {
@@ -206,7 +206,7 @@ export function GroupsUsageTable({
                     }
                     labels={{
                       elevated: t`Consuming the group budget ahead of the billing cycle's pace`,
-                      critical: t`At this rate, this group will use its whole budget before the cycle ends and its members will lose access to Dust until it resets.`,
+                      critical: t`At this rate, this group will use its whole budget before the cycle ends and its members will lose access to Uday until it resets.`,
                     }}
                   />
                 </DataTable.CellContent>

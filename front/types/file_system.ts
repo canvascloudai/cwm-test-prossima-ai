@@ -1,5 +1,5 @@
 /**
- * Shared types for the DustFileSystem abstraction.
+ * Shared types for the UdayFileSystem abstraction.
  *
  * Scoped path: the agent/API-visible path format, e.g. `conversation-{cId}/report.pdf`,
  * `pod-{pId}/data.csv`, or `user-{uId}/memory.md`. Every public interface accepts and
@@ -79,7 +79,7 @@ export type SandboxOnlyMount = SandboxOnlyMountConfig &
     | { kind: "frame_persistent_files"; frameId: string }
   );
 
-export type DustFileSystemErrorCode =
+export type UdayFileSystemErrorCode =
   | "unauthorized"
   | "not_found"
   | "invalid_path"
@@ -89,22 +89,22 @@ export type DustFileSystemErrorCode =
   | "frame_manifest_move"
   | "internal";
 
-export class DustFileSystemError extends Error {
+export class UdayFileSystemError extends Error {
   constructor(
-    readonly code: DustFileSystemErrorCode,
+    readonly code: UdayFileSystemErrorCode,
     message: string
   ) {
     super(message);
-    this.name = "DustFileSystemError";
+    this.name = "UdayFileSystemError";
   }
 }
 
-export function isDustFileSystemError(
+export function isUdayFileSystemError(
   err: unknown,
-  code?: DustFileSystemErrorCode
-): err is DustFileSystemError {
+  code?: UdayFileSystemErrorCode
+): err is UdayFileSystemError {
   return (
-    err instanceof DustFileSystemError &&
+    err instanceof UdayFileSystemError &&
     (code === undefined || err.code === code)
   );
 }

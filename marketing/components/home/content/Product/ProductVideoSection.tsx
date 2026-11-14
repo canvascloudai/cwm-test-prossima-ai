@@ -24,7 +24,7 @@ export function ProductVideoSection() {
             {/* 16:9 aspect ratio */}
             <iframe
               src={videoUrl.toString()}
-              title="Dust product overview"
+              title="Uday product overview"
               allow="autoplay; fullscreen"
               frameBorder="0"
               className="absolute inset-0 h-full w-full overflow-hidden rounded-2xl"

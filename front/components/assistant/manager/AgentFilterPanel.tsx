@@ -7,9 +7,9 @@ import {
   toAgentSearchFilters,
 } from "@app/components/assistant/manager/agentFilter";
 import { clearFilterCategory } from "@app/components/shared/filter_panel/filterState";
+import { SearchFilterPanel } from "@app/components/shared/filter_panel/SearchFilterPanel";
 import type { SearchFilterOption } from "@app/components/shared/filter_panel/searchFilter";
 import { getSearchFilterMcpServerViewIds } from "@app/components/shared/filter_panel/searchFilter";
-import { SearchFilterPanel } from "@app/components/shared/filter_panel/SearchFilterPanel";
 import { useFilterPanel } from "@app/components/shared/filter_panel/useFilterPanel";
 import { useSearchAgents } from "@app/hooks/useSearchAgents";
 import {
@@ -22,8 +22,8 @@ import type {
   AgentSearchPermissionFiltering,
 } from "@app/types/agent_search/agent_search";
 import type { LightWorkspaceType } from "@app/types/user";
-import { Checkbox, InfoCircle, Label, Tooltip } from "@dust-tt/sparkle";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { Checkbox, InfoCircle, Label, Tooltip } from "@uday-tt/sparkle";
 import { useState } from "react";
 
 // The agent search endpoint accepts at most 100 MCP server view IDs.

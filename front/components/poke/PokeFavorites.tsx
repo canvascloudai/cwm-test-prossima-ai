@@ -17,7 +17,7 @@ import {
   Star01,
   StarFilled,
   XClose,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import type { ComponentProps } from "react";
 import { useCallback, useEffect, useState } from "react";
 

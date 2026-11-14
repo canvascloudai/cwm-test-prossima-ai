@@ -2,6 +2,7 @@ import type { WebhookCreateFormComponentProps } from "@app/components/triggers/w
 import { useDebounce } from "@app/hooks/useDebounce";
 import { useWebhookServiceData } from "@app/lib/swr/useWebhookServiceData";
 import type { LinearTeam } from "@app/lib/triggers/built-in-webhooks/linear/types";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Chip,
@@ -13,8 +14,7 @@ import {
   Label,
   Plus,
   Spinner,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useEffect, useMemo, useState } from "react";
 
 export function CreateWebhookLinearConnection({

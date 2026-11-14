@@ -1,7 +1,7 @@
 import { AgentDetailsBody } from "@app/components/assistant/details/AgentDetailsBody";
 import type { UserType, WorkspaceType } from "@app/types/user";
-import { Sheet, SheetContent, SheetTitle } from "@dust-tt/sparkle";
 import { VisuallyHidden } from "@radix-ui/react-visually-hidden";
+import { Sheet, SheetContent, SheetTitle } from "@uday-tt/sparkle";
 
 export { SCOPE_INFO } from "@app/components/assistant/details/AgentDetailsBody";
 

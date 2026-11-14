@@ -5,7 +5,7 @@ import { CLAUDE_OPUS_5_5 } from "@app/lib/model_constructors/types/models";
 
 import { z } from "zod";
 
-// Real model spec. The Dust product cap (250k) is applied in the llms layer.
+// Real model spec. The Uday product cap (250k) is applied in the llms layer.
 // https://platform.claude.com/docs/en/models/opus-5-5/overview (2026-09-22).
 const CONTEXT_SIZE = 1_000_000;
 const MAX_OUTPUT_TOKENS = 128_000;
@@ -40,7 +40,7 @@ const DEFAULT_REASONING_EFFORT = "medium";
 //     unchanged from Opus 5.
 //   - Non-default `temperature`, `top_p` or `top_k` return a 400, unchanged
 //     from Opus 5. Hence `z.literal(1)`, defaulted so callers can omit it. The
-//     Dust layer strips it anyway via the `dropTemperature` config parser, but
+//     Uday layer strips it anyway via the `dropTemperature` config parser, but
 //     the endpoint schema mirrors the API rather than that policy.
 //
 // All five effort levels (low/medium/high/xhigh/max) are supported:
@@ -62,7 +62,9 @@ const configSchema = anthropicBaseConfigSchema.extend({
 export type ClaudeOpusFiveDotFive = z.infer<typeof configSchema>;
 
 export function WithAnthropicClaudeOpusFiveDotFiveConfig<
-  TBase extends abstract new (...args: any[]) => object,
+  TBase extends abstract new (
+    ...args: any[]
+  ) => object,
 >(Base: TBase) {
   abstract class AnthropicClaudeOpusFiveDotFive extends Base {
     declare ["constructor"]: BaseEndpointConfiguration<ClaudeOpusFiveDotFive>;
@@ -75,9 +77,9 @@ export function WithAnthropicClaudeOpusFiveDotFiveConfig<
       unknown
     > = configSchema;
 
-    // Typed as `number` (not the literal) so the Dust layer can cap it.
+    // Typed as `number` (not the literal) so the Uday layer can cap it.
     static readonly contextSize: number = CONTEXT_SIZE;
-    // Typed as `number` (not the literal) so the Dust layer can cap it.
+    // Typed as `number` (not the literal) so the Uday layer can cap it.
     static readonly maxOutputTokens: number = MAX_OUTPUT_TOKENS;
   }
 

@@ -9,7 +9,7 @@ import { createPrivateApiMockRequest } from "./generic_private_api_tests";
 
 const TEST_CF_ACCESS_TOKEN = "test-cf-access-jwt";
 const TEST_CF_ACCESS_CONFIG = {
-  teamDomain: "https://dust.cloudflareaccess.com",
+  teamDomain: "https://uday.cloudflareaccess.com",
   aud: "test-aud",
 };
 
@@ -40,7 +40,7 @@ import {
 /**
  * Sets up workspace fixtures and mocks Cloudflare Access for poke route tests.
  *
- * When `isSuperUser` is true, pokeAuth accepts requests as a Dust internal
+ * When `isSuperUser` is true, pokeAuth accepts requests as a Uday internal
  * Access identity with all poke roles. When false, Access token resolution
  * returns nothing so pokeAuth rejects with 401 (matching production behavior
  * outside development when CF Access is configured).

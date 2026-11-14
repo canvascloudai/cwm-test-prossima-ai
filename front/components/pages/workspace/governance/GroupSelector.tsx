@@ -2,6 +2,7 @@ import { GroupDialog } from "@app/components/groups/GroupDialog";
 import { useGroupKindChip } from "@app/components/groups/GroupKinds";
 import { useWorkspace } from "@app/lib/auth/AuthContext";
 import type { GroupType } from "@app/types/groups";
+import { useLingui } from "@lingui/react/macro";
 import {
   Button,
   Chip,
@@ -12,8 +13,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   Plus,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useState } from "react";
 
 interface GroupSelectorProps {

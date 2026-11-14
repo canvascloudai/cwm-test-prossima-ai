@@ -9,7 +9,7 @@ import { PokeConsumptionSummary } from "@app/components/poke/analytics/PokeConsu
 import { PokeUsageFilterPanel } from "@app/components/poke/analytics/PokeUsageFilterPanel";
 import { isNavigationLocked } from "@app/lib/navigation-lock";
 import type { WorkspaceType } from "@app/types/user";
-import { safeLazy } from "@dust-tt/sparkle";
+import { safeLazy } from "@uday-tt/sparkle";
 
 const canReload = () => !isNavigationLocked();
 

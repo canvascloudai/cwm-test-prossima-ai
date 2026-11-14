@@ -1,10 +1,10 @@
 import type { Model as HostModel } from "@anthropic-ai/sdk/resources/messages/messages";
-import type { DustStreamEndpointConstructor } from "@app/lib/llms/stream/dust_stream_endpoint";
-import { defineDustStreamEndpoint } from "@app/lib/llms/stream/dust_stream_endpoint";
 import {
   disableReasoningWhenForcingTool,
   dropTemperature,
 } from "@app/lib/llms/stream/types/configuration";
+import type { UdayStreamEndpointConstructor } from "@app/lib/llms/stream/uday_stream_endpoint";
+import { defineUdayStreamEndpoint } from "@app/lib/llms/stream/uday_stream_endpoint";
 import type { AnthropicInputConfig } from "@app/lib/model_constructors/providers/anthropic/inputConfig";
 import { anthropicBaseConfigSchema } from "@app/lib/model_constructors/providers/anthropic/inputConfig";
 import type { AnthropicSupportedNonNullReasoningEffort } from "@app/lib/model_constructors/providers/anthropic/reasoning_efforts";
@@ -36,7 +36,9 @@ type WithCustomModelConfigParams = CustomModelType & {
 // Mixin, like the per-model configs, so the config-built `configSchema` can replace the
 // base client's own without clashing with its static type.
 function WithCustomModelConfig<
-  TBase extends abstract new (...args: any[]) => object,
+  TBase extends abstract new (
+    ...args: any[]
+  ) => object,
 >(
   Base: TBase,
   {
@@ -154,7 +156,7 @@ function buildAnthropicConfigSchema({
 function createCustomAnthropicStreamEndpoint(
   { modelConfig, endpoint }: CustomModelType,
   model: Model
-): Result<DustStreamEndpointConstructor, string> {
+): Result<UdayStreamEndpointConstructor, string> {
   const parsed = parseAnthropicEndpoint(endpoint);
   if (parsed.isErr()) {
     return parsed;
@@ -189,7 +191,7 @@ function createCustomAnthropicStreamEndpoint(
     }
   }
 
-  return new Ok(defineDustStreamEndpoint(CustomAnthropicStream));
+  return new Ok(defineUdayStreamEndpoint(CustomAnthropicStream));
 }
 
 // ---------------------------------------------------------------------------
@@ -218,7 +220,7 @@ export function validateCustomModelEndpoint(
 // generated custom models file is inconsistent.
 export function createCustomStreamEndpoint(
   customModel: CustomModelType
-): DustStreamEndpointConstructor {
+): UdayStreamEndpointConstructor {
   const { modelId } = customModel.modelConfig;
   if (!isModel(modelId)) {
     throw new Error(`Custom model ${modelId}: missing from MODELS.`);

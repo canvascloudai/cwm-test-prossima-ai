@@ -3,10 +3,10 @@ export {
   hasOpenDocumentLayer,
 } from "@app/components/editor/document/DocumentEditor";
 export type {
+  CollabParticipant,
   DocumentCommentAvatarSize,
   DocumentEmbeddableFile,
   DocumentEmbeddableFiles,
   DocumentFilePreview,
-  CollabParticipant,
   DocumentProps,
 } from "@app/components/editor/document/types";

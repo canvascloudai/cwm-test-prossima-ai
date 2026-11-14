@@ -1,8 +1,8 @@
 import type { RegionType } from "@app/types/region";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
-import type { FlagSize } from "@dust-tt/sparkle";
-import { FlagIcon } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import type { FlagSize } from "@uday-tt/sparkle";
+import { FlagIcon } from "@uday-tt/sparkle";
 
 interface RegionalFlagProps {
   region: RegionType;

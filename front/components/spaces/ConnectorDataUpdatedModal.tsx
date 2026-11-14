@@ -1,5 +1,6 @@
 import { REMOTE_DATABASE_CONNECTOR_PROVIDERS } from "@app/lib/connector_providers";
 import type { ConnectorProvider } from "@app/types/data_source";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   ContentMessage,
@@ -10,8 +11,7 @@ import {
   SheetHeader,
   SheetTitle,
   Stars02,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 
 type DataSourceViewSelectionModalProps = {
   isOpen: boolean;
@@ -88,7 +88,10 @@ export const ConnectorDataUpdatedModal = ({
               <Hoverable
                 variant="highlight"
                 onClick={() => {
-                  window.open("https://docs.dust.tt/docs/data", "_blank");
+                  window.open(
+                    "https://uday.prossimatech.com/docs/data",
+                    "_blank"
+                  );
                 }}
               >
                 documentation

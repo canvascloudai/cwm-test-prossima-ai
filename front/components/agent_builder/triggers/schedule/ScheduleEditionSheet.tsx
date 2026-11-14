@@ -5,14 +5,14 @@ import { TriggerPoolSelector } from "@app/components/agent_builder/triggers/Trig
 import { TriggerStatusToggle } from "@app/components/agent_builder/triggers/TriggerStatusToggle";
 import type { TriggerViewsSheetFormValues } from "@app/components/agent_builder/triggers/triggerViewsSheetFormSchema";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   ContentMessage,
   Input,
   Label,
   Separator,
   TextArea,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useController, useFormContext } from "react-hook-form";
 
 interface ScheduleEditionNameInputProps {

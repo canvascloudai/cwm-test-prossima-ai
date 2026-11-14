@@ -1,7 +1,7 @@
 import { getSkillIcon } from "@app/lib/skill";
-import { AlertCircle, Chip, Tooltip } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
 import { NodeViewWrapper } from "@tiptap/react";
+import { AlertCircle, Chip, Tooltip } from "@uday-tt/sparkle";
 
 interface SkillNodeComponentProps {
   node: {

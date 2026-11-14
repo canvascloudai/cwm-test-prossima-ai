@@ -16,7 +16,7 @@ parser.add_argument('--output', type=pathlib.Path, required=True)
 args = parser.parse_args()
 request = urllib.request.Request('http://metadata.google.internal/computeMetadata/v1/project/project-id',
                                  headers={'Metadata-Flavor': 'Google'})
-assert urllib.request.urlopen(request, timeout=5).read() == b'dust-dev'
+assert urllib.request.urlopen(request, timeout=5).read() == b'uday-dev'
 args.bin = args.bin.resolve()
 args.output = args.output.resolve()
 args.output.mkdir(parents=True, exist_ok=False)

@@ -12,7 +12,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
   Spinner,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import type { ComponentProps } from "react";
 
 type ChipColor = NonNullable<ComponentProps<typeof Chip>["color"]>;

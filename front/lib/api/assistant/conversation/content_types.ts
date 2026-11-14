@@ -4,16 +4,16 @@ import type { SupportedContentFragmentType } from "@app/types/content_fragment";
 import { isSupportedDelimitedTextContentType } from "@app/types/files";
 import {
   CONTENT_NODE_MIME_TYPES,
-  isDustMimeType,
   isIncludableInternalMimeType,
   isSupportedImageContentType,
-  // oxlint-disable-next-line dust/enforceClientTypesInPublicApi -- existing usage
-} from "@dust-tt/client";
+  isUdayMimeType,
+  // oxlint-disable-next-line uday/enforceClientTypesInPublicApi -- existing usage
+} from "@uday-tt/client";
 
 export function isConversationIncludableFileContentType(
   contentType: SupportedContentFragmentType
 ): boolean {
-  if (isDustMimeType(contentType)) {
+  if (isUdayMimeType(contentType)) {
     return isIncludableInternalMimeType(contentType);
   }
   return true;

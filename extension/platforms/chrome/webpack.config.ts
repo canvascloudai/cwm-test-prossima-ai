@@ -199,7 +199,7 @@ export const getConfig = async ({
         ),
       }),
       new WebpackBar({
-        name: `DustExt [${env}]`,
+        name: `UdayExt [${env}]`,
         color: "#3B82F6",
       }),
       new webpack.EnvironmentPlugin({
@@ -207,11 +207,11 @@ export const getConfig = async ({
         COMMIT_HASH: process.env.COMMIT_HASH || getCommitHash(),
         DATADOG_CLIENT_TOKEN: process.env.DATADOG_CLIENT_TOKEN || "",
         DATADOG_ENV: isDevelopment ? "dev" : "prod",
-        DUST_EXTENSION_VERSION: `chrome-${version}`,
-        NEXT_PUBLIC_DUST_APP_URL: process.env.NEXT_PUBLIC_DUST_APP_URL || "",
-        NEXT_PUBLIC_DUST_API_URL: process.env.NEXT_PUBLIC_DUST_API_URL || "",
-        NEXT_PUBLIC_DUST_STATIC_WEBSITE_URL:
-          process.env.NEXT_PUBLIC_DUST_STATIC_WEBSITE_URL || "",
+        UDAY_EXTENSION_VERSION: `chrome-${version}`,
+        NEXT_PUBLIC_UDAY_APP_URL: process.env.NEXT_PUBLIC_UDAY_APP_URL || "",
+        NEXT_PUBLIC_UDAY_API_URL: process.env.NEXT_PUBLIC_UDAY_API_URL || "",
+        NEXT_PUBLIC_UDAY_STATIC_WEBSITE_URL:
+          process.env.NEXT_PUBLIC_UDAY_STATIC_WEBSITE_URL || "",
         NEXT_PUBLIC_VIRTUOSO_LICENSE_KEY:
           process.env.NEXT_PUBLIC_VIRTUOSO_LICENSE_KEY || "",
         VIZ_PUBLIC_URL: process.env.VIZ_PUBLIC_URL || "",
@@ -271,7 +271,7 @@ export const getConfig = async ({
       packageDirPath
         ? new ZipPlugin({
             path: packageDirPath,
-            filename: `Dust_Extension_Chrome.${env}.v${version}.zip`,
+            filename: `Uday_Extension_Chrome.${env}.v${version}.zip`,
           })
         : null,
       isDevelopment

@@ -27,10 +27,10 @@ import {
 } from "@app/lib/client/credits";
 import { getActiveLocale } from "@app/lib/i18n/active_locale";
 import type { ConsumptionScopeFilter } from "@app/types/api/analytics/consumption";
-import { ButtonsSwitch, ButtonsSwitchList, cn } from "@dust-tt/sparkle";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg, plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { ButtonsSwitch, ButtonsSwitchList, cn } from "@uday-tt/sparkle";
 import type { ReactNode } from "react";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
@@ -47,8 +47,8 @@ import {
 import type { Props as RechartsLabelProps } from "recharts/types/component/Label";
 import type { TooltipContentProps } from "recharts/types/component/Tooltip";
 import { ConsumptionBurnUpChart } from "./ConsumptionBurnUpChart";
-import type { ConsumptionDimension } from "./consumptionDimensions";
 import { CONSUMPTION_GRANULARITY_MESSAGES } from "./ConsumptionPeriodSelector";
+import type { ConsumptionDimension } from "./consumptionDimensions";
 
 const PARTIAL_BUCKET_LABELS: Record<ConsumptionGranularity, MessageDescriptor> =
   {
@@ -197,10 +197,8 @@ function isConsumptionTimeseriesPoint(
   );
 }
 
-interface ConsumptionDailyTooltipProps extends TooltipContentProps<
-  number,
-  string
-> {
+interface ConsumptionDailyTooltipProps
+  extends TooltipContentProps<number, string> {
   groups: ConsumptionTimeseriesGroup[];
   colorByGroupKey: Map<string, string>;
   partialTimestamp: number | undefined;
@@ -630,10 +628,8 @@ function WorkspaceConsumptionDailyChart({
   );
 }
 
-interface WorkspaceConsumptionBurnUpChartProps extends Omit<
-  ConsumptionChartProps,
-  "dimension"
-> {}
+interface WorkspaceConsumptionBurnUpChartProps
+  extends Omit<ConsumptionChartProps, "dimension"> {}
 
 function WorkspaceConsumptionBurnUpChart({
   workspaceId,

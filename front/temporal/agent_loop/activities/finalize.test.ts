@@ -13,7 +13,7 @@ describe("creditStopMessage", () => {
       role: "admin",
     });
     expect(creditStopMessage(admin, "credits_exhausted")).toBe(
-      "Your workspace has run out of credits. Please purchase more credits to continue using Dust."
+      "Your workspace has run out of credits. Please purchase more credits to continue using Uday."
     );
   });
 

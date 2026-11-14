@@ -41,7 +41,7 @@ export const agentManagementSuite: TestSuite = {
       scenarioId: "delete-agent",
       workspaceSeed: WORKSPACE,
       userMessage:
-        "We don't do meeting recaps with Dust anymore, please delete the MeetingRecap agent.",
+        "We don't do meeting recaps with Uday anymore, please delete the MeetingRecap agent.",
       expectedFinalToolCall: {
         type: "suggestAgentDeletion",
         agentKey: MEETING_RECAP_AGENT_KEY,

@@ -207,7 +207,7 @@ msgid "Choose how to authenticate to the MCP server: Automatic discovery, Bearer
 msgstr ""
 
 #: front/components/actions/mcp/create/RemoteMCPServerConfigurationSection.tsx
-msgid "Dust will automatically discover if OAuth authentication is required. If OAuth is not needed, the server will be accessed without authentication. Otherwise, Dust will try to use dynamic client registration to get the OAuth credentials."
+msgid "Uday will automatically discover if OAuth authentication is required. If OAuth is not needed, the server will be accessed without authentication. Otherwise, Uday will try to use dynamic client registration to get the OAuth credentials."
 msgstr ""
 
 #: front/components/actions/mcp/create/RemoteMCPServerConfigurationSection.tsx

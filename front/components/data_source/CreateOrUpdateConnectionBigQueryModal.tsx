@@ -21,8 +21,9 @@ import type {
 } from "@app/types/oauth/lib";
 import { CheckBigQueryCredentialsSchema } from "@app/types/oauth/lib";
 import type { WorkspaceType } from "@app/types/user";
-// oxlint-disable-next-line dust/enforceClientTypesInPublicApi -- existing usage
-import { isConnectorsAPIError } from "@dust-tt/client";
+import { Plural, Trans, useLingui } from "@lingui/react/macro";
+// oxlint-disable-next-line uday/enforceClientTypesInPublicApi -- existing usage
+import { isConnectorsAPIError } from "@uday-tt/client";
 import {
   BookOpen01,
   Button,
@@ -41,8 +42,7 @@ import {
   SheetTitle,
   TextArea,
   Tooltip,
-} from "@dust-tt/sparkle";
-import { Plural, Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useEffect, useMemo, useState } from "react";
 
 type CreateOrUpdateConnectionBigQueryModalProps = {

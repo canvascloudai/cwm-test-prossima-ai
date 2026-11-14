@@ -12,7 +12,7 @@ export function CreateSkillPage() {
   const { user } = useAuth();
   const { hasPermission } = useWorkspacePermissions();
 
-  useDocumentTitle(t`Dust - New skill`);
+  useDocumentTitle(t`Uday - New skill`);
 
   if (!hasPermission("create", "skill")) {
     return <Custom404 />;

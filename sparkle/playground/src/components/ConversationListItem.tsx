@@ -1,4 +1,4 @@
-import { AnimatedText, cn, Icon, ListItem } from "@dust-tt/sparkle";
+import { AnimatedText, cn, Icon, ListItem } from "@uday-tt/sparkle";
 import React, { type ReactNode } from "react";
 
 import type { RowBadge } from "../data/rowBadges";

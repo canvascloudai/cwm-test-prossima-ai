@@ -185,11 +185,11 @@ export async function seedConversationalBuilding(
     ? await seedCreatedSubAgentsBatch(ctx, references.teamAssistant)
     : null;
 
-  // 6. The Dust conversations embedding the suggestions as `:skill_suggestion[]` and
+  // 6. The Uday conversations embedding the suggestions as `:skill_suggestion[]` and
   // `:batch_edit[]` directives.
   logger.info("Seeding conversations...");
   const agents = new Map<string, CreatedAgent>([
-    ["Dust", { sId: GLOBAL_AGENTS_SID.DUST, name: "Dust" }],
+    ["Uday", { sId: GLOBAL_AGENTS_SID.UDAY, name: "Uday" }],
   ]);
   const suggestionSId = (id: string) =>
     createdSkillSuggestions.get(id)?.sId ?? "";
@@ -366,7 +366,8 @@ async function seedReferencesBatch(ctx: SeedContext): Promise<{
     name: "TeamAssistant",
     description: "Answers the team's day-to-day questions.",
     instructions: "Help the team with their day-to-day questions.",
-    pictureUrl: "https://dust.tt/static/droidavatar/Droid_Indigo_1.jpg",
+    pictureUrl:
+      "https://uday.prossimatech.com/static/droidavatar/Droid_Indigo_1.jpg",
   });
   if (!ctx.execute || !teamAssistant) {
     return null;

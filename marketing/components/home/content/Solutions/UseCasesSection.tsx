@@ -1,4 +1,4 @@
-import { Div3D, Hover3D } from "@dust-tt/sparkle";
+import { Div3D, Hover3D } from "@uday-tt/sparkle";
 import { ImgBlock } from "@marketing/components/home/ContentBlocks";
 import { H2, P } from "@marketing/components/home/ContentComponents";
 

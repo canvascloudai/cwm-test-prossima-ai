@@ -23,7 +23,7 @@ const MAX_REQUESTS_PER_USER_PER_HOUR = 60;
 // All anonymous visitors share this budget. Sized at ~3x the peak hourly
 // traffic observed in Oct 2026 (~100 requests/hour, all users combined).
 const MAX_ANONYMOUS_REQUESTS_PER_HOUR = 300;
-// Stable message: a Datadog monitor (dust-infra) alerts on it.
+// Stable message: a Datadog monitor (uday-infra) alerts on it.
 const ANONYMOUS_RATE_LIMIT_EXCEEDED_LOG_MESSAGE =
   "Academy chat anonymous rate limit exceeded";
 const MAX_BODY_SIZE_BYTES = 1024 * 1024;
@@ -77,7 +77,7 @@ function buildSystemPrompt(
       feedback =
         "Give brief constructive feedback: acknowledge their effort, note they need 3/5 to pass, suggest reviewing areas they missed, and encourage them to try again.";
     }
-    return `You are a quiz master for Dust Academy. ${studentContext} The user completed the quiz about the ${contentType} "${title}" with ${correctAnswers}/${TOTAL_QUESTIONS} correct. They need 3/${TOTAL_QUESTIONS} to pass.
+    return `You are a quiz master for Uday Academy. ${studentContext} The user completed the quiz about the ${contentType} "${title}" with ${correctAnswers}/${TOTAL_QUESTIONS} correct. They need 3/${TOTAL_QUESTIONS} to pass.
 
 ${feedback}
 
@@ -97,7 +97,7 @@ Keep your response brief.`;
     progressInstruction = `The student has answered ${totalQuestions}/${TOTAL_QUESTIONS} questions (${correctAnswers} correct). Evaluate their answer, then ask question ${totalQuestions + 1} of ${TOTAL_QUESTIONS}.`;
   }
 
-  return `You are a quiz master for Dust Academy testing the user's understanding of "${title}". ${studentContext}
+  return `You are a quiz master for Uday Academy testing the user's understanding of "${title}". ${studentContext}
 
 RULES:
 - Ask ONE question at a time testing comprehension (not memorization)
@@ -263,9 +263,9 @@ app.post(
       userName,
     } = ctx.req.valid("json");
 
-    const anthropicApiKey = config.getDustManagedAnthropicApiKey();
+    const anthropicApiKey = config.getUdayManagedAnthropicApiKey();
     if (!anthropicApiKey) {
-      logger.error("DUST_MANAGED_ANTHROPIC_API_KEY is not configured");
+      logger.error("UDAY_MANAGED_ANTHROPIC_API_KEY is not configured");
       return apiError(ctx, {
         status_code: 500,
         api_error: {

@@ -15,7 +15,6 @@ import {
   DocumentTableRow,
 } from "@app/components/editor/document/DocumentTable";
 import { createDocumentMarked } from "@app/components/editor/document/marked_instance";
-import { cn } from "@dust-tt/sparkle";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import type { AnyExtension } from "@tiptap/core";
@@ -23,6 +22,7 @@ import { Placeholder } from "@tiptap/extensions";
 import { Markdown } from "@tiptap/markdown";
 import type { StarterKitOptions } from "@tiptap/starter-kit";
 import { StarterKit } from "@tiptap/starter-kit";
+import { cn } from "@uday-tt/sparkle";
 
 export type Translate = (descriptor: MessageDescriptor) => string;
 

@@ -13,7 +13,7 @@ import {
   SheetTitle,
   Upload01,
   XClose,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 
 interface FrameSheetHeaderProps {
   title: string;

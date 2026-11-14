@@ -1,5 +1,6 @@
 import { getModelMakerDisplayName } from "@app/types/assistant/models/providers";
 import type { WhitelistableModelMakerIdType } from "@app/types/assistant/models/types";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Dialog,
   DialogContainer,
@@ -8,8 +9,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 
 interface DisableProviderDialogProps {
   providerId: WhitelistableModelMakerIdType | null;

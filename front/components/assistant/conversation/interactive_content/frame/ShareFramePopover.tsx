@@ -1,11 +1,11 @@
 import { FrameSharingFiles } from "@app/components/assistant/conversation/interactive_content/frame/FrameSharingFiles";
 import { FrameSharingGrants } from "@app/components/assistant/conversation/interactive_content/frame/FrameSharingGrants";
 import { FrameSharingViewers } from "@app/components/assistant/conversation/interactive_content/frame/FrameSharingViewers";
+import { Section } from "@app/components/assistant/conversation/interactive_content/frame/ShareFrameSection";
 import {
   getAvailableScopeOptions,
   SHARE_SCOPE_ICONS,
 } from "@app/components/assistant/conversation/interactive_content/frame/shareFrameScopeOptions";
-import { Section } from "@app/components/assistant/conversation/interactive_content/frame/ShareFrameSection";
 import {
   useShareInteractiveContentFile,
   useSharingGrants,
@@ -14,6 +14,7 @@ import { useWorkspacePermissions } from "@app/lib/swr/permissions";
 import { useIsMobile } from "@app/lib/swr/useIsMobile";
 import type { FileShareScope } from "@app/types/files";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Check,
@@ -28,8 +29,7 @@ import {
   Spinner,
   Upload01,
   useCopyToClipboard,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useId, useState } from "react";
 
 interface ShareFramePopoverProps {

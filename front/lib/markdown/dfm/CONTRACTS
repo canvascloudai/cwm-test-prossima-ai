@@ -5,7 +5,7 @@ browser inside the editor host and on the server inside agent tools, and both mu
 code. `*.test.ts` and `*.test_utils.ts` files are exempt.
 
 @cc [owner:PopDaph,label:coding] dfm-grammar-once
-Each Dust directive's pattern, attribute schema and builder MUST be defined exactly once, in
+Each Uday directive's pattern, attribute schema and builder MUST be defined exactly once, in
 the module that parses it: `anchors.ts` for the body markers, `annotations.ts` for the block
 directives. The fences, the directive-line pattern and the attribute tokenizer live in
 `grammar.ts`; plain Markdown questions are asked of the parser in `parser.ts`. No other

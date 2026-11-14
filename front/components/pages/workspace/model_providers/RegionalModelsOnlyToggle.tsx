@@ -4,10 +4,10 @@ import { useCellContext } from "@app/lib/auth/CellContext";
 import { useUpdateWorkspaceRegionalModelsOnly } from "@app/lib/swr/workspaces";
 import type { RegionType } from "@app/types/region";
 import type { LightWorkspaceType } from "@app/types/user";
-import { SettingsList, SliderToggle } from "@dust-tt/sparkle";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import { SettingsList, SliderToggle } from "@uday-tt/sparkle";
 
 interface RegionalModelsOnlyToggleConfig {
   label: MessageDescriptor;

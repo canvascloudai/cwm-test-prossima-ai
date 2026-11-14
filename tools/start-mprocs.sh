@@ -19,12 +19,12 @@ if ! "$SCRIPT_DIR"/install-fdb-client.sh --check; then
 fi
 
 # Source and install the correct node version using nvm.
-# If DUST_NODE_VERSION is set (e.g. via `source scripts/try-node24.sh`), use that version
+# If UDAY_NODE_VERSION is set (e.g. via `source scripts/try-node24.sh`), use that version
 # instead of the .nvmrc default.
 source ~/.nvm/nvm.sh
-if [ -n "${DUST_NODE_VERSION:-}" ]; then
-  nvm install "$DUST_NODE_VERSION"
-  nvm use "$DUST_NODE_VERSION"
+if [ -n "${UDAY_NODE_VERSION:-}" ]; then
+  nvm install "$UDAY_NODE_VERSION"
+  nvm use "$UDAY_NODE_VERSION"
 else
   nvm install
 fi
@@ -45,5 +45,5 @@ cd "$SCRIPT_DIR"/../ && npm install
 cd $SCRIPT_DIR
 
 # Start the dev environment using mprocs
-export DUST_USE_START_MPROCS=1
+export UDAY_USE_START_MPROCS=1
 mprocs

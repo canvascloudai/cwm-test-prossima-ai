@@ -13,6 +13,7 @@ import type {
   ConversationConsumptionModelDetails,
   ConversationConsumptionToolDetails,
 } from "@app/types/assistant/conversation_consumption";
+import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import {
   Avatar,
   Chip,
@@ -20,7 +21,6 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
   CpuChip01,
-  DustLogoSquare,
   Icon,
   Robot,
   ShapesPlus,
@@ -28,8 +28,8 @@ import {
   TabsContent,
   TabsList,
   TabsTrigger,
-} from "@dust-tt/sparkle";
-import { Plural, Trans, useLingui } from "@lingui/react/macro";
+  UdayLogoSquare,
+} from "@uday-tt/sparkle";
 import type { ComponentType } from "react";
 import { useState } from "react";
 
@@ -147,7 +147,7 @@ function ModelRow({ isDark, model }: ModelRowProps) {
     <div className="flex min-w-0 items-center justify-between gap-3 rounded-xl border border-border bg-background p-2">
       <div className="flex min-w-0 items-center gap-2">
         <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted-background">
-          <Icon visual={modelIcon ?? DustLogoSquare} size="xs" />
+          <Icon visual={modelIcon ?? UdayLogoSquare} size="xs" />
         </div>
         <span className="truncate text-base font-medium text-foreground">
           {model.displayName}

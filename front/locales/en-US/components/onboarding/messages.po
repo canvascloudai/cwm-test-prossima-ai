@@ -14,8 +14,8 @@ msgstr ""
 "Plural-Forms: \n"
 
 #: front/components/onboarding/ProfileOnboardingDialog.tsx
-msgid "Welcome to Dust"
-msgstr "Welcome to Dust"
+msgid "Welcome to Uday"
+msgstr "Welcome to Uday"
 
 #: front/components/onboarding/ProfileOnboardingSteps.tsx
 msgid "Customer Success"
@@ -156,5 +156,5 @@ msgid "What are your favorite platforms?"
 msgstr "What are your favorite platforms?"
 
 #: front/components/onboarding/ProfileOnboardingSteps.tsx
-msgid "Dust works at full potential when it can play with your knowledge and help with your tools. Do you recognize some of these?"
-msgstr "Dust works at full potential when it can play with your knowledge and help with your tools. Do you recognize some of these?"
+msgid "Uday works at full potential when it can play with your knowledge and help with your tools. Do you recognize some of these?"
+msgstr "Uday works at full potential when it can play with your knowledge and help with your tools. Do you recognize some of these?"

@@ -1,13 +1,13 @@
 import { DomainBadge } from "@app/components/sandbox/DomainBadge";
 import { DomainInputForm } from "@app/components/sandbox/DomainInputForm";
+import { useLingui } from "@lingui/react/macro";
 import {
   Button,
   Chip,
   ContentMessage,
   Trash01,
   XClose,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 
 interface EgressDomainListEditorProps {
   allowedDomains: string[];

@@ -35,8 +35,8 @@ import type {
   ContentFragmentType as ContentFragmentPublicType,
   ConversationPublicType,
   ConversationWithoutContentPublicType,
-  // oxlint-disable-next-line dust/enforceClientTypesInPublicApi -- existing usage
-} from "@dust-tt/client";
+  // oxlint-disable-next-line uday/enforceClientTypesInPublicApi -- existing usage
+} from "@uday-tt/client";
 
 /**
  * Normalizes deprecated visibility values to their current equivalents.

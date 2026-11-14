@@ -3,6 +3,7 @@ import type {
   MentionDropdownProps,
 } from "@app/components/editor/input_bar/types";
 import { useMentionSuggestions } from "@app/lib/swr/mentions";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Avatar,
   Chip,
@@ -14,8 +15,7 @@ import {
   Icon,
   Spinner,
   StarFilled,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import type React from "react";
 import {
   forwardRef,

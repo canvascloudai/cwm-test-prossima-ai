@@ -1,6 +1,6 @@
-# dust-dev FoundationDB experiment
+# uday-dev FoundationDB experiment
 
-The VMs and network are created manually in `dust-dev`. Setup scripts only install software on the
+The VMs and network are created manually in `uday-dev`. Setup scripts only install software on the
 allowlisted fixture; resource creation scripts are explicitly user-run. Run commands from `x/spolu/dfs`.
 Setup findings, validation, and retained-corpus benchmarks are recorded in [RESULTS.md](RESULTS.md).
 
@@ -71,7 +71,7 @@ nodes are not. Elasticsearch is deliberately not replicated in this FDB-focused 
 The workload VM has a native FUSE mount at `/mnt/dfs`, owned by its SSH user `spolu`:
 
 ```sh
-gcloud compute ssh dfs-v2-spolu-workload --project=dust-dev \
+gcloud compute ssh dfs-v2-spolu-workload --project=uday-dev \
   --zone=us-central1-a --tunnel-through-iap
 cd /mnt/dfs/work/play
 ```
@@ -93,7 +93,7 @@ Stop both services before a timed benchmark: `sudo systemctl stop dfs-play-mount
 
 ### Commands
 
-The `run` helper always uses explicit `--project=dust-dev`, an allowlisted VM, and IAP SSH. It forwards
+The `run` helper always uses explicit `--project=uday-dev`, an allowlisted VM, and IAP SSH. It forwards
 arguments literally; use an explicit `bash -c` only when shell syntax is needed.
 
 ```sh

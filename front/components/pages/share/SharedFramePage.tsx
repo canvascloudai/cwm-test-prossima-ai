@@ -5,21 +5,21 @@ import { EmailVerificationFlow } from "@app/components/pages/share/EmailVerifica
 import { ThemeProvider } from "@app/components/sparkle/ThemeContext";
 import { useDocumentTitle } from "@app/hooks/useDocumentTitle";
 import config from "@app/lib/api/config";
-import { DUST_HAS_SESSION, hasSessionIndicator } from "@app/lib/cookies";
+import { hasSessionIndicator, UDAY_HAS_SESSION } from "@app/lib/cookies";
 import { usePathParam } from "@app/lib/platform";
 import { usePublicFrame } from "@app/lib/swr/frames";
 import { useShareFrameMetadata } from "@app/lib/swr/share";
 import { useUser } from "@app/lib/swr/user";
 import { getFaviconPath } from "@app/lib/utils";
-import { LogIn01, Spinner } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { LogIn01, Spinner } from "@uday-tt/sparkle";
 import { usePostHog } from "posthog-js/react";
 import { useEffect, useMemo, useState } from "react";
 import { useCookies } from "react-cookie";
 
 // Origins from which the share frame is considered as embedded.
 // We hide the header for embedded origins.
-const EMBEDDED_ORIGINS = ["https://dust.tt/blog/"];
+const EMBEDDED_ORIGINS = ["https://uday.prossimatech.com/blog/"];
 
 function buildLoginUrl() {
   const returnTo = `${window.location.pathname}${window.location.search}${window.location.hash}`;
@@ -37,8 +37,8 @@ export function SharedFramePage() {
   const posthog = usePostHog();
 
   const [isVerified, setIsVerified] = useState(false);
-  const [cookies] = useCookies([DUST_HAS_SESSION]);
-  const hasSession = hasSessionIndicator(cookies[DUST_HAS_SESSION]);
+  const [cookies] = useCookies([UDAY_HAS_SESSION]);
+  const hasSession = hasSessionIndicator(cookies[UDAY_HAS_SESSION]);
   const {
     user,
     isUserLoading,
@@ -93,7 +93,7 @@ export function SharedFramePage() {
   const humanFriendlyTitle = shareMetadata?.title ?? "";
 
   useDocumentTitle(
-    humanFriendlyTitle ? t`${humanFriendlyTitle} - Powered by Dust` : "Dust"
+    humanFriendlyTitle ? t`${humanFriendlyTitle} - Powered by Uday` : "Uday"
   );
 
   // Set favicon and meta tags for sharing/SEO.
@@ -145,9 +145,11 @@ export function SharedFramePage() {
     addMeta({ property: "og:image:width", content: "1200" });
     addMeta({
       property: "og:image",
-      content: shareMetadata.ogImageUrl ?? "https://dust.tt/static/og/ic.png",
+      content:
+        shareMetadata.ogImageUrl ??
+        "https://uday.prossimatech.com/static/og/ic.png",
     });
-    addMeta({ property: "og:site_name", content: "Dust" });
+    addMeta({ property: "og:site_name", content: "Uday" });
     addMeta({ property: "og:url", content: shareMetadata.shareUrl });
     addMeta({
       property: "og:image:alt",

@@ -1,8 +1,8 @@
 import { formatCredits } from "@app/lib/client/credits";
 import { getActiveLocale } from "@app/lib/i18n/active_locale";
 import { formatDate, formatNumber } from "@app/lib/i18n/format";
-import { CoinsStacked01, cn, ProgressBar, Tooltip } from "@dust-tt/sparkle";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { CoinsStacked01, cn, ProgressBar, Tooltip } from "@uday-tt/sparkle";
 import type { ReactNode } from "react";
 
 export type CreditUsageTone = "on_target" | "elevated" | "critical";

@@ -7,7 +7,7 @@ import type {
   Text,
 } from "@contentful/rich-text-types";
 import { BLOCKS, INLINES, MARKS } from "@contentful/rich-text-types";
-import { LegacyButton as Button, cn } from "@dust-tt/sparkle";
+import { LegacyButton as Button, cn } from "@uday-tt/sparkle";
 import { LessonLink } from "@marketing/components/academy/LessonLink";
 import {
   A,
@@ -28,8 +28,8 @@ import Image from "next/image";
 import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
 
-const DUST_FRAME_SHARE_URL_REGEXP = new RegExp(
-  `^(https?://(?:[a-z0-9-]+\\.)?(?:dust\\.tt${isDevelopment() ? "|localhost:3011" : ""})/share/frame/[a-f0-9-]+)`
+const UDAY_FRAME_SHARE_URL_REGEXP = new RegExp(
+  `^(https?://(?:[a-z0-9-]+\\.)?(?:uday\\.tt${isDevelopment() ? "|localhost:3011" : ""})/share/frame/[a-f0-9-]+)`
 );
 
 function getYouTubeVideoId(text: string): string | null {
@@ -53,9 +53,9 @@ function getYouTubeVideoId(text: string): string | null {
   return null;
 }
 
-function getDustFrameUrl(text: string): string | null {
+function getUdayFrameUrl(text: string): string | null {
   const normalizedText = text.trim();
-  const match = normalizedText.match(DUST_FRAME_SHARE_URL_REGEXP);
+  const match = normalizedText.match(UDAY_FRAME_SHARE_URL_REGEXP);
   return match ? match[1] : null;
 }
 
@@ -77,11 +77,11 @@ function YouTubeEmbed({ videoId }: { videoId: string }) {
   );
 }
 
-interface DustFrameEmbedProps {
+interface UdayFrameEmbedProps {
   frameUrl: string;
 }
 
-function DustFrameEmbed({ frameUrl }: DustFrameEmbedProps) {
+function UdayFrameEmbed({ frameUrl }: UdayFrameEmbedProps) {
   return (
     <div
       style={{ maxWidth: "1000px" }}
@@ -90,7 +90,7 @@ function DustFrameEmbed({ frameUrl }: DustFrameEmbedProps) {
       <div className="relative aspect-video w-full">
         <iframe
           src={frameUrl}
-          title="Dust Frame"
+          title="Uday Frame"
           className="absolute inset-0 h-full w-full border-none"
           allowFullScreen
         />
@@ -278,10 +278,10 @@ const renderOptions: Options = {
         return <YouTubeEmbed videoId={youtubeId} />;
       }
 
-      // Check if the paragraph contains only a Dust Frame URL.
-      const frameUrl = getDustFrameUrl(text);
+      // Check if the paragraph contains only a Uday Frame URL.
+      const frameUrl = getUdayFrameUrl(text);
       if (frameUrl) {
-        return <DustFrameEmbed frameUrl={frameUrl} />;
+        return <UdayFrameEmbed frameUrl={frameUrl} />;
       }
 
       return (
@@ -413,10 +413,10 @@ const renderOptions: Options = {
         return <YouTubeEmbed videoId={youtubeId} />;
       }
 
-      // Check if it's a Dust Frame URL and embed it.
-      const frameUrl = getDustFrameUrl(url);
+      // Check if it's a Uday Frame URL and embed it.
+      const frameUrl = getUdayFrameUrl(url);
       if (frameUrl) {
-        return <DustFrameEmbed frameUrl={frameUrl} />;
+        return <UdayFrameEmbed frameUrl={frameUrl} />;
       }
 
       const isExternal = url.startsWith("http");

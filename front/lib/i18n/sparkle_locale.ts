@@ -3,7 +3,7 @@ import {
   DEFAULT_LOCALE,
   isSupportedLocale,
 } from "@app/types/locale";
-import type { SparkleCatalogLocale } from "@dust-tt/sparkle/i18n";
+import type { SparkleCatalogLocale } from "@uday-tt/sparkle/i18n";
 
 export function getSparkleLocale(locale: string): SparkleCatalogLocale {
   return CATALOG_LOCALE_BY_LOCALE[

@@ -265,8 +265,8 @@ export async function searchAgents(
 /**
  * @cc [owner:tdraier,label:product;security] agent-name-resolution
  * Resolves a user- or model-supplied agent name to the sId of an active agent the caller can
- * `read`, or null when none matches or the name is blank. "dust" and "dust agent" (trimmed,
- * case-insensitive) resolve to the Dust global agent; any other name MUST match an agent's name
+ * `read`, or null when none matches or the name is blank. "uday" and "uday agent" (trimmed,
+ * case-insensitive) resolve to the Uday global agent; any other name MUST match an agent's name
  * exactly, ignoring case (see `agent-fetch-by-name`): a partial or approximate name resolves to
  * nothing, never to a guess.
  */
@@ -281,8 +281,8 @@ export async function resolveAgentIdByName(
 
   const normalizedName = trimmedName.toLowerCase();
   const agent =
-    normalizedName === "dust" || normalizedName === "dust agent"
-      ? await AgentResource.fetchById(auth, GLOBAL_AGENTS_SID.DUST)
+    normalizedName === "uday" || normalizedName === "uday agent"
+      ? await AgentResource.fetchById(auth, GLOBAL_AGENTS_SID.UDAY)
       : await AgentResource.fetchByName(auth, trimmedName);
 
   return agent && agent.status === "active" && auth.can("read", agent)

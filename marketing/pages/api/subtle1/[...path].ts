@@ -31,7 +31,7 @@ function toWebStream(readable: Readable): ReadableStream<Uint8Array> {
   });
 }
 
-// oxlint-disable-next-line dust/nextjsPageComponentNaming -- API route
+// oxlint-disable-next-line uday/nextjsPageComponentNaming -- API route
 export default async function handler(
   req: NextApiRequest,
   res: NextApiResponse

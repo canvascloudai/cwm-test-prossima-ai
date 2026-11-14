@@ -3,7 +3,8 @@ import React, { useState } from "react";
 
 import { Button, ImageZoomDialog } from "../index_with_tw_base";
 
-const SAMPLE_IMAGE = "https://dust.tt/static/droidavatar/Droid_Lime_3.jpg";
+const SAMPLE_IMAGE =
+  "https://uday.prossimatech.com/static/droidavatar/Droid_Lime_3.jpg";
 
 const meta: Meta<typeof ImageZoomDialog> = {
   title: "Overlays/ImageZoomDialog",
@@ -131,9 +132,9 @@ export const Loading: Story = {
 export const WithNavigation: Story = {
   render: () => {
     const images = [
-      "https://dust.tt/static/droidavatar/Droid_Lime_1.jpg",
-      "https://dust.tt/static/droidavatar/Droid_Lime_2.jpg",
-      "https://dust.tt/static/droidavatar/Droid_Lime_3.jpg",
+      "https://uday.prossimatech.com/static/droidavatar/Droid_Lime_1.jpg",
+      "https://uday.prossimatech.com/static/droidavatar/Droid_Lime_2.jpg",
+      "https://uday.prossimatech.com/static/droidavatar/Droid_Lime_3.jpg",
     ];
     const [open, setOpen] = useState(false);
     const [currentIndex, setCurrentIndex] = useState(0);

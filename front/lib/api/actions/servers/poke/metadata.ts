@@ -60,7 +60,7 @@ export const POKE_TOOLS_METADATA = [
   {
     name: GET_WORKSPACE_METADATA_TOOL_NAME,
     description:
-      "Fetch metadata for a target Dust workspace. Requires Dust super user privileges.",
+      "Fetch metadata for a target Uday workspace. Requires Uday super user privileges.",
     schema: {
       workspace_id: z
         .string()
@@ -411,7 +411,7 @@ export const POKE_TOOLS_METADATA = [
   {
     name: LIST_GLOBAL_AGENT_FEEDBACKS_TOOL_NAME,
     description:
-      "List end-user feedback (thumbs up/down and free-text comments) on Dust global agents " +
+      "List end-user feedback (thumbs up/down and free-text comments) on Uday global agents " +
       "across all workspaces. Most recent first.",
     schema: {
       since: z
@@ -430,7 +430,7 @@ export const POKE_TOOLS_METADATA = [
         .string()
         .optional()
         .describe(
-          "Restrict to a single global agent id (e.g. 'dust'). Omit for all global agents."
+          "Restrict to a single global agent id (e.g. 'uday'). Omit for all global agents."
         ),
       direction: z
         .enum(["up", "down"])
@@ -472,7 +472,7 @@ export const POKE_SERVER = {
     name: "poke",
     version: "1.0.0",
     description:
-      "Dust-internal tools for cross-workspace data access (poke). Requires super user privileges.",
+      "Uday-internal tools for cross-workspace data access (poke). Requires super user privileges.",
     authorization: null,
     icon: "ActionLightbulbIcon",
     documentationUrl: null,

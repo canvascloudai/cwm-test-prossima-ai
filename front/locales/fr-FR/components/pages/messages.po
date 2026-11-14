@@ -63,8 +63,8 @@ msgid "We're currently performing maintenance on this workspace.<0/>Please check
 msgstr "Nous effectuons actuellement une maintenance sur ce workspace.<0/>Revenez dans quelques minutes."
 
 #: front/components/pages/MaintenancePage.tsx
-msgid "If this persists for an extended period,<0/>please contact us at support@dust.tt"
-msgstr "Si le problème persiste,<0/>contactez-nous à support@dust.tt"
+msgid "If this persists for an extended period,<0/>please contact us at ashish@prossimatech.com"
+msgstr "Si le problème persiste,<0/>contactez-nous à ashish@prossimatech.com"
 
 #: front/components/pages/SsoEnforcedPage.tsx
 msgid "<0>Secure AI agent</0> <1/>with your company's knowledge"

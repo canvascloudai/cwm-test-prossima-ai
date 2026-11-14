@@ -19,16 +19,16 @@ import { SuggestionInstructionsDiffBlock } from "@app/components/shared/Suggesti
 import { SuggestionNewInstructionsBlock } from "@app/components/shared/SuggestionNewInstructionsBlock";
 import { useTheme } from "@app/components/sparkle/ThemeContext";
 import { getMcpServerViewDisplayName } from "@app/lib/actions/mcp_helper";
-import {
-  getAgentDisplayDescription,
-  getMcpServerViewDisplayDescription,
-  getSkillDisplayDescription,
-} from "@app/lib/dust_provided_descriptions";
 import { getSkillAvatarIcon } from "@app/lib/skill";
 import { useAgentConfiguration } from "@app/lib/swr/assistants";
 import { useMCPServerView } from "@app/lib/swr/mcp_servers";
 import { useSkill } from "@app/lib/swr/skill_configurations";
 import { useTags } from "@app/lib/swr/tags";
+import {
+  getAgentDisplayDescription,
+  getMcpServerViewDisplayDescription,
+  getSkillDisplayDescription,
+} from "@app/lib/uday_provided_descriptions";
 import type {
   AgentConfigurationScope,
   AgentConfigurationType,
@@ -38,8 +38,8 @@ import type { ReasoningEffort } from "@app/types/assistant/models/types";
 import { formatResponseFormat } from "@app/types/assistant/models/utils";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
 import type { LightWorkspaceType } from "@app/types/user";
-import { Avatar, DiffBlock, Eye, EyeOff, Tag01 } from "@dust-tt/sparkle";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { Avatar, DiffBlock, Eye, EyeOff, Tag01 } from "@uday-tt/sparkle";
 import { diffLines } from "diff";
 import type { ReactNode } from "react";
 import { useMemo } from "react";

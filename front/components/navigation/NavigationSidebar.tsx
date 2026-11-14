@@ -17,6 +17,7 @@ import { hasGroupManagementScope } from "@app/types/api/auth_context";
 import type { SubscriptionType } from "@app/types/plan";
 import type { UserTypeWithWorkspaces, WorkspaceType } from "@app/types/user";
 import { isAdmin } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import {
   CollapseButton,
   cn,
@@ -29,8 +30,7 @@ import {
   NavTabPillList,
   NavTabPillTrigger,
   XClose,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import React, { useCallback, useContext, useMemo } from "react";
 
 interface NavigationSidebarProps {

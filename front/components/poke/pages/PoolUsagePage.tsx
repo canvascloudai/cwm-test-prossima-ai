@@ -40,6 +40,7 @@ import {
   isCreditPricedPlan,
   isSubscriptionMetronomeBilled,
 } from "@app/types/plan";
+import type { PaginationState, SortingState } from "@tanstack/react-table";
 import {
   AlertCircle,
   Button,
@@ -57,8 +58,7 @@ import {
   TabsContent,
   TabsList,
   TabsTrigger,
-} from "@dust-tt/sparkle";
-import type { PaginationState, SortingState } from "@tanstack/react-table";
+} from "@uday-tt/sparkle";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 const DEFAULT_PAGE_SIZE = 25;

@@ -3,8 +3,8 @@ import { MESSAGING_APP_METADATA } from "@app/components/workspace/settings/setti
 import { useBotDataSources } from "@app/lib/swr/data_sources";
 import { useSystemSpace } from "@app/lib/swr/spaces";
 import type { WorkspaceType } from "@app/types/user";
-import { Spinner } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { Spinner } from "@uday-tt/sparkle";
 
 interface MessagingAppTogglesProps {
   owner: WorkspaceType;
@@ -38,7 +38,7 @@ export function MessagingAppToggles({ owner }: MessagingAppTogglesProps) {
         oauth={{ provider: "slack", useCase: "bot", extraConfig: {} }}
         connectorProvider="slack_bot"
         name={t`Slack bot`}
-        description={t`Whether the Dust bot can be used in Slack`}
+        description={t`Whether the Uday bot can be used in Slack`}
         documentationUrl={MESSAGING_APP_METADATA.slack_bot.documentationUrl}
       />
       <BotToggle
@@ -52,7 +52,7 @@ export function MessagingAppToggles({ owner }: MessagingAppTogglesProps) {
         }}
         connectorProvider="microsoft_bot"
         name={t`Microsoft Teams bot`}
-        description={t`Whether the Dust bot can be used in Microsoft Teams`}
+        description={t`Whether the Uday bot can be used in Microsoft Teams`}
         documentationUrl={MESSAGING_APP_METADATA.microsoft_bot.documentationUrl}
       />
     </>

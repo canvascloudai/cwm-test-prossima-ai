@@ -4,7 +4,10 @@ import { GLOBAL_AGENTS_SID } from "@app/types/assistant/assistant";
 import type { RichAgentMentionCandidate } from "@app/types/assistant/mentions";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
 import type { LightWorkspaceType } from "@app/types/user";
-import type { DropdownMenuItemProps } from "@dust-tt/sparkle";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
+import type { DropdownMenuItemProps } from "@uday-tt/sparkle";
 import {
   Avatar,
   Button,
@@ -22,10 +25,7 @@ import {
   Robot,
   TextArea,
   Tooltip,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import type React from "react";
 import { useEffect, useMemo, useState } from "react";
 
@@ -120,7 +120,7 @@ export function PodTaskStartWorkingDropdown({
       const defaultAgent =
         (defaultAgentId &&
           activeAgents.find((a) => a.sId === defaultAgentId)) ||
-        activeAgents.find((a) => a.sId === GLOBAL_AGENTS_SID.DUST) ||
+        activeAgents.find((a) => a.sId === GLOBAL_AGENTS_SID.UDAY) ||
         activeAgents[0] ||
         null;
       setSelectedStartAgent(defaultAgent);
@@ -148,7 +148,7 @@ export function PodTaskStartWorkingDropdown({
   const isDefaultAgentUnavailable =
     !agentsLoading &&
     !!defaultAgentId &&
-    defaultAgentId !== GLOBAL_AGENTS_SID.DUST &&
+    defaultAgentId !== GLOBAL_AGENTS_SID.UDAY &&
     !activeAgents.some((a) => a.sId === defaultAgentId);
 
   const redirectMenuLabels = startRedirectMenuLabels(context);
@@ -295,7 +295,7 @@ export function PodTaskStartWorkingDropdown({
                             <Icon visual={InfoCircle} size="xs" />
                           </span>
                         }
-                        label={t`This Pod's default agent isn't available to you, so Dust is used instead. Discuss with your Pod editors if you think this is an error.`}
+                        label={t`This Pod's default agent isn't available to you, so Uday is used instead. Discuss with your Pod editors if you think this is an error.`}
                       />
                     )}
                     <Icon

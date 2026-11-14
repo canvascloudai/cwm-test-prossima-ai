@@ -17,7 +17,7 @@ import {
   SliderToggle,
   Tooltip,
   Zap,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import type { ColumnDef, SortingState } from "@tanstack/react-table";
 import {
   flexRender,

@@ -9,8 +9,8 @@ vi.mock("@app/lib/lock", () => ({
 import { createDataSourceAndConnectorForProject } from "@app/lib/api/projects/connector";
 import { Authenticator, getOrCreateSystemApiKey } from "@app/lib/auth";
 import { ConversationFactory } from "@app/tests/utils/ConversationFactory";
-import { createPrivateApiMockRequest } from "@app/tests/utils/generic_private_api_tests";
 import type { GroupFactory } from "@app/tests/utils/GroupFactory";
+import { createPrivateApiMockRequest } from "@app/tests/utils/generic_private_api_tests";
 import { KeyFactory } from "@app/tests/utils/KeyFactory";
 import { SpaceFactory } from "@app/tests/utils/SpaceFactory";
 import { GLOBAL_AGENTS_SID } from "@app/types/assistant/assistant";
@@ -130,7 +130,7 @@ async function setupDataSourceMocks(
   vi.spyOn(ConnectorsAPI.prototype, "createConnector").mockResolvedValue(
     new Ok({
       id: mockConnectorId,
-      type: "dust_project",
+      type: "uday_project",
       workspaceId: workspace.sId,
       dataSourceId: "test-data-source-id",
       connectionId: "test-space-id",
@@ -143,7 +143,7 @@ async function setupDataSourceMocks(
   vi.spyOn(ConnectorsAPI.prototype, "getConnector").mockResolvedValue(
     new Ok({
       id: mockConnectorId,
-      type: "dust_project",
+      type: "uday_project",
       workspaceId: workspace.sId,
       dataSourceId: "test-data-source-id",
       connectionId: "test-space-id",
@@ -204,17 +204,17 @@ describe("GET /api/w/:wId/spaces/:spaceId/search_conversations", () => {
     await createDataSourceAndConnectorForProject(auth, projectSpace);
 
     const conv1 = await ConversationFactory.create(auth, {
-      agentConfigurationId: GLOBAL_AGENTS_SID.DUST,
+      agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
       messagesCreatedAt: [new Date()],
       spaceId: projectSpace.id,
     });
     const conv2 = await ConversationFactory.create(auth, {
-      agentConfigurationId: GLOBAL_AGENTS_SID.DUST,
+      agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
       messagesCreatedAt: [new Date()],
       spaceId: projectSpace.id,
     });
     const conv3 = await ConversationFactory.create(auth, {
-      agentConfigurationId: GLOBAL_AGENTS_SID.DUST,
+      agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
       messagesCreatedAt: [new Date()],
       spaceId: projectSpace.id,
     });
@@ -298,12 +298,12 @@ describe("GET /api/w/:wId/spaces/:spaceId/search_conversations", () => {
     await createDataSourceAndConnectorForProject(auth, projectSpace);
 
     const rootConv = await ConversationFactory.create(auth, {
-      agentConfigurationId: GLOBAL_AGENTS_SID.DUST,
+      agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
       messagesCreatedAt: [new Date()],
       spaceId: projectSpace.id,
     });
     const subConv = await ConversationFactory.create(auth, {
-      agentConfigurationId: GLOBAL_AGENTS_SID.DUST,
+      agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
       messagesCreatedAt: [new Date()],
       spaceId: projectSpace.id,
       depth: 1,
@@ -434,12 +434,12 @@ describe("GET /api/w/:wId/spaces/:spaceId/search_conversations", () => {
     await createDataSourceAndConnectorForProject(auth, projectSpace);
 
     const conv1 = await ConversationFactory.create(auth, {
-      agentConfigurationId: GLOBAL_AGENTS_SID.DUST,
+      agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
       messagesCreatedAt: [new Date()],
       spaceId: projectSpace.id,
     });
     const conv2 = await ConversationFactory.create(auth, {
-      agentConfigurationId: GLOBAL_AGENTS_SID.DUST,
+      agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
       messagesCreatedAt: [new Date()],
       spaceId: projectSpace.id,
     });
@@ -511,7 +511,7 @@ describe("GET /api/w/:wId/spaces/:spaceId/search_conversations", () => {
     await createDataSourceAndConnectorForProject(auth, projectSpace);
 
     const conv1 = await ConversationFactory.create(auth, {
-      agentConfigurationId: GLOBAL_AGENTS_SID.DUST,
+      agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
       messagesCreatedAt: [new Date()],
       spaceId: projectSpace.id,
     });
@@ -672,7 +672,7 @@ describe("GET /api/w/:wId/spaces/:spaceId/search_conversations", () => {
     await createDataSourceAndConnectorForProject(auth, projectSpace);
 
     const conv1 = await ConversationFactory.create(auth, {
-      agentConfigurationId: GLOBAL_AGENTS_SID.DUST,
+      agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
       messagesCreatedAt: [new Date()],
       spaceId: projectSpace.id,
     });

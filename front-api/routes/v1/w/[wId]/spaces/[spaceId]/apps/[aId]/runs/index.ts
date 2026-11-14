@@ -1,7 +1,7 @@
 import apiConfig from "@app/lib/api/config";
-import { getDustAppSecrets } from "@app/lib/api/dust_app_secrets";
 import { getLlmCredentials } from "@app/lib/api/provider_credentials";
 import { consumeRunStream } from "@app/lib/api/run";
+import { getUdayAppSecrets } from "@app/lib/api/uday_app_secrets";
 import { getFeatureFlags } from "@app/lib/auth";
 import { AppResource } from "@app/lib/resources/app_resource";
 import { ProviderModel } from "@app/lib/resources/storage/models/apps";
@@ -9,7 +9,7 @@ import { rateLimiter } from "@app/lib/utils/rate_limiter";
 import logger from "@app/logger/logger";
 import {
   credentialsFromProviders,
-  dustManagedServiceCredentials,
+  udayManagedServiceCredentials,
 } from "@app/types/api/credentials";
 import { CoreAPI } from "@app/types/core/core_api";
 import type { CredentialsType } from "@app/types/provider";
@@ -169,7 +169,7 @@ app.post(
           workspaceId: owner.id,
         },
       }),
-      getDustAppSecrets(auth, true),
+      getUdayAppSecrets(auth, true),
     ]);
 
     if (!appResource || appResource.space.sId !== space.sId) {
@@ -192,11 +192,11 @@ app.post(
       });
     }
 
-    // This variable defines whether to use the dust managed credentials or the workspace credentials.
-    // Dust managed credentials can only be used with a system API key.
-    // The `use_workspace_credentials` query parameter is used in the context of the DustAppRun action, to
+    // This variable defines whether to use the uday managed credentials or the workspace credentials.
+    // Uday managed credentials can only be used with a system API key.
+    // The `use_workspace_credentials` query parameter is used in the context of the UdayAppRun action, to
     // use the workspace credentials even though we use a system API key.
-    const useDustCredentials =
+    const useUdayCredentials =
       auth.isSystemKey() && useWorkspaceCredentials !== "true";
 
     const coreAPI = new CoreAPI(apiConfig.getCoreAPIConfig(), logger);
@@ -221,12 +221,12 @@ app.post(
     const keyWorkspaceFlags = await getFeatureFlags(auth);
 
     let credentials: CredentialsType | null = null;
-    if (useDustCredentials) {
+    if (useUdayCredentials) {
       const llmCredentials = await getLlmCredentials(auth);
-      // Dust managed credentials: system API key (packaged apps).
+      // Uday managed credentials: system API key (packaged apps).
       credentials = {
         ...llmCredentials,
-        ...dustManagedServiceCredentials(),
+        ...udayManagedServiceCredentials(),
       };
     } else {
       credentials = credentialsFromProviders(providers);
@@ -267,7 +267,7 @@ app.post(
     );
 
     const runRes = await coreAPI.createRunStream(owner, keyWorkspaceFlags, {
-      projectId: appResource.dustAPIProjectId,
+      projectId: appResource.udayAPIProjectId,
       runType: "deploy",
       specificationHash: specificationHash,
       config: { blocks: config },
@@ -292,7 +292,7 @@ app.post(
       auth,
       appModelId: appResource.id,
       workspaceModelId: owner.id,
-      useDustCredentials,
+      useUdayCredentials,
       blocksConfig: config,
       runStream: runRes.value,
     };
@@ -311,29 +311,29 @@ app.post(
               },
             });
           } catch (err) {
-            logger.error({ error: err }, "Error streaming from Dust API");
+            logger.error({ error: err }, "Error streaming from Uday API");
           }
         });
       }
 
       case "blocking": {
         let traces;
-        let dustRunId: string;
+        let udayRunId: string;
         try {
           const result = await consumeRunStream({
             ...runStreamArgs,
             collectTraces: true,
           });
           traces = result.traces;
-          dustRunId = result.dustRunId;
+          udayRunId = result.udayRunId;
         } catch (err) {
-          logger.error({ error: err }, "Error streaming from Dust API");
+          logger.error({ error: err }, "Error streaming from Uday API");
           throw err;
         }
 
         const statusRunRes = await coreAPI.getRunStatus({
-          projectId: appResource.dustAPIProjectId,
-          runId: dustRunId,
+          projectId: appResource.udayAPIProjectId,
+          runId: udayRunId,
         });
 
         if (statusRunRes.isErr()) {
@@ -376,9 +376,9 @@ app.post(
       case "non-blocking": {
         // Get the runId so we can return the status, then kick off the background
         // stream consumption (which records run usage) without awaiting.
-        let dustRunId: string;
+        let udayRunId: string;
         try {
-          dustRunId = await runRes.value.dustRunId;
+          udayRunId = await runRes.value.udayRunId;
         } catch (err) {
           return apiError(
             ctx,
@@ -394,8 +394,8 @@ app.post(
         }
 
         const statusRunRes = await coreAPI.getRunStatus({
-          projectId: appResource.dustAPIProjectId,
-          runId: dustRunId,
+          projectId: appResource.udayAPIProjectId,
+          runId: udayRunId,
         });
 
         if (statusRunRes.isErr()) {
@@ -424,7 +424,7 @@ app.post(
               collectTraces: false,
             });
           } catch (err) {
-            logger.error({ error: err }, "Error streaming from Dust API");
+            logger.error({ error: err }, "Error streaming from Uday API");
           }
         })();
 

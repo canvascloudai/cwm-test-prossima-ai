@@ -28,7 +28,7 @@ import {
   TabsTrigger,
   Users01,
   XClose,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import { type ComponentType, useRef, useState } from "react";
 
 import type { Agent } from "../data/types";
@@ -56,7 +56,7 @@ function hashId(id: string): number {
     .reduce((acc, char, i) => acc + char.charCodeAt(0) * (i + 1), 0);
 }
 
-const isDustProvided = (item: CatalogItem) => hashId(item.id) % 3 === 0;
+const isUdayProvided = (item: CatalogItem) => hashId(item.id) % 3 === 0;
 const isFavorite = (item: CatalogItem) => hashId(item.id) % 4 === 1;
 const isMine = (item: CatalogItem) => hashId(item.id) % 5 === 2;
 const getMessageCount = (item: CatalogItem) => (hashId(item.id) % 4800) + 48;
@@ -125,7 +125,7 @@ const USE_CASES: UseCase[] = [
     label: "Catch me up on the most important news in my industry",
     icon: Globe01,
   },
-  { id: "usage", label: "Show me how my team is using Dust", icon: BarChart12 },
+  { id: "usage", label: "Show me how my team is using Uday", icon: BarChart12 },
   {
     id: "meeting",
     label: "Get me ready for my next customer meeting",
@@ -265,11 +265,11 @@ function ItemAvatar({ item, size }: { item: CatalogItem; size: "md" | "lg" }) {
 }
 
 function ItemAuthor({ item }: { item: CatalogItem }) {
-  if (isDustProvided(item)) {
+  if (isUdayProvided(item)) {
     return (
       <span className="flex shrink-0 items-center gap-1 text-highlight">
         <Icon visual={CheckVerified01} size="xs" />
-        Dust
+        Uday
       </span>
     );
   }

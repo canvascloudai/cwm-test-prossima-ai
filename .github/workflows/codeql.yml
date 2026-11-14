@@ -30,7 +30,7 @@ jobs:
           filters: |
             rust:
               - 'core/**'
-              - 'cli/dust-sandbox/**'
+              - 'cli/uday-sandbox/**'
               - 'egress-proxy/**'
               - '.github/workflows/codeql.yml'
 
@@ -97,7 +97,7 @@ jobs:
     name: Analyze (rust)
     needs: detect-rust-changes
     # Runs on the weekly schedule regardless (nothing to diff against), and on
-    # push/PR only when a Rust project changed - see dust-tt/decisions#1003.
+    # push/PR only when a Rust project changed - see uday-tt/decisions#1003.
     if: |
       always() &&
       (github.event_name == 'schedule' || needs.detect-rust-changes.outputs.rust == 'true')

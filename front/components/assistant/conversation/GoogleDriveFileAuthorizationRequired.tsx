@@ -13,6 +13,7 @@ import { clientFetch } from "@app/lib/egress/client";
 import { useResolveAuthentication } from "@app/lib/swr/tool_actions";
 import type { PickerTokenResponseType } from "@app/types/api/google_drive";
 import type { LightWorkspaceType, UserType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   CheckCircle,
@@ -20,8 +21,7 @@ import {
   File04,
   LinkExternal01,
   XClose,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 interface GoogleDriveFileAuthorizationRequiredProps {

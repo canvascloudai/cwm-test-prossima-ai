@@ -61,7 +61,7 @@ async function setupFrame({
 }> {
   const { authenticator, workspace } = await createResourceTest({});
   const conversation = await ConversationFactory.create(authenticator, {
-    agentConfigurationId: GLOBAL_AGENTS_SID.DUST,
+    agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
     messagesCreatedAt: [new Date()],
   });
   const frame = await FileFactory.create(authenticator, null, {
@@ -419,25 +419,26 @@ describe("storeFramePublication", () => {
       sourceFiles: sourceFilesWithFunction,
       functionArtifacts: [...functionArtifacts, ...functionArtifacts],
     },
-  ])(
-    "rejects $name function artifacts before writing",
-    async ({ manifest, sourceFiles, functionArtifacts }) => {
-      const { auth, frame } = await setupFrame();
+  ])("rejects $name function artifacts before writing", async ({
+    manifest,
+    sourceFiles,
+    functionArtifacts,
+  }) => {
+    const { auth, frame } = await setupFrame();
 
-      const result = await storeFramePublication(auth, {
-        frame,
-        functionArtifacts,
-        manifest,
-        sourceFiles,
-        uiBundleCode,
-      });
+    const result = await storeFramePublication(auth, {
+      frame,
+      functionArtifacts,
+      manifest,
+      sourceFiles,
+      uiBundleCode,
+    });
 
-      expect(result.isErr() && result.error.code).toBe(
-        "invalid_function_artifact"
-      );
-      expect(fileStorageMock.saveFileCalls).toHaveLength(0);
-    }
-  );
+    expect(result.isErr() && result.error.code).toBe(
+      "invalid_function_artifact"
+    );
+    expect(fileStorageMock.saveFileCalls).toHaveLength(0);
+  });
 
   it.each([
     ["an invalid path", [{ ...sourceFiles[0], relativePath: "../index.tsx" }]],
@@ -531,7 +532,7 @@ describe("storeFramePublication", () => {
         {
           relativePath: "functions/add_task.ts",
           content: Buffer.from(`
-            import { tools } from "@dust/pod";
+            import { tools } from "@Uday/pod";
             export default {
               async fetch() {
                 await tools.call("gmail", "get_messages", {});
@@ -574,7 +575,7 @@ describe("storeFramePublication", () => {
         {
           relativePath: "functions/add_task.ts",
           content: Buffer.from(`
-            import { tools } from "@dust/pod";
+            import { tools } from "@Uday/pod";
             export default {
               async fetch() {
                 await tools.call("gmail", "get_messages", {});
@@ -1311,7 +1312,7 @@ describe("frame_publications rows", () => {
         {
           relativePath: "functions/add_task.ts",
           content: Buffer.from(`
-            import { tools } from "@dust/pod";
+            import { tools } from "@Uday/pod";
             export default {
               async fetch() {
                 await tools.call("slack", "search", {});

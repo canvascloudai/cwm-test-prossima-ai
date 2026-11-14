@@ -13,13 +13,13 @@ import {
   ShapesPlus,
   TextArea,
   XCircle,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import { cn } from "@sparkle/lib/utils";
 import { useMemo, useState } from "react";
 
 import type { PodTabCustomization } from "./podSettingsShared";
 import {
-  DUST_DEFAULT_AGENT,
+  UDAY_DEFAULT_AGENT,
   mockAgents,
   mockSkills,
   POD_AGENTS_MD_FILENAME,
@@ -60,11 +60,11 @@ export function PodSettingsCustomizationTab({
     instructionsDraft.length > POD_AGENTS_MD_MAX_CHARACTER_COUNT;
 
   // ── Default agent ───────────────────────────────────────────────────────
-  const agents = useMemo(() => [DUST_DEFAULT_AGENT, ...mockAgents], []);
+  const agents = useMemo(() => [UDAY_DEFAULT_AGENT, ...mockAgents], []);
   const [isAgentPickerOpen, setIsAgentPickerOpen] = useState(false);
   const [agentSearchText, setAgentSearchText] = useState("");
   const defaultAgent =
-    agents.find((agent) => agent.id === defaultAgentId) ?? DUST_DEFAULT_AGENT;
+    agents.find((agent) => agent.id === defaultAgentId) ?? UDAY_DEFAULT_AGENT;
   const normalizedAgentSearch = agentSearchText.trim().toLowerCase();
   const pickableAgents = agents
     .filter(

@@ -50,9 +50,9 @@ app.patch(
       return apiError(ctx, {
         status_code: 400,
         api_error: {
-          type: "trigger_status_managed_by_dust",
+          type: "trigger_status_managed_by_uday",
           message:
-            "This trigger's status is managed by Dust and cannot be changed.",
+            "This trigger's status is managed by Uday and cannot be changed.",
         },
       });
     }

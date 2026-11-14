@@ -1,9 +1,9 @@
 import type { FileShareScope } from "@app/types/files";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
 import type { WorkspaceSharingPolicy } from "@app/types/user";
-import { Globe01, Lock01, Users01 } from "@dust-tt/sparkle";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
+import { Globe01, Lock01, Users01 } from "@uday-tt/sparkle";
 
 interface ScopeOption {
   icon: typeof Lock01;

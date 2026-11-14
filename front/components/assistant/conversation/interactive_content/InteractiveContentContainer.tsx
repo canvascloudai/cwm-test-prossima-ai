@@ -12,8 +12,8 @@ import {
   frameV2ContentType,
 } from "@app/types/files";
 import type { LightWorkspaceType } from "@app/types/user";
-import { Spinner } from "@dust-tt/sparkle";
 import { Trans } from "@lingui/react/macro";
+import { Spinner } from "@uday-tt/sparkle";
 import { useMemo } from "react";
 
 interface InteractiveContentContainerProps {

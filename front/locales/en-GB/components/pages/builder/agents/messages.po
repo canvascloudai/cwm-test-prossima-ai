@@ -22,7 +22,7 @@ msgid "Start with a template"
 msgstr ""
 
 #: front/components/pages/builder/agents/CreateAgentPage.tsx
-msgid "Explore different ways to use Dust. Find a setup that works for you and make it your own."
+msgid "Explore different ways to use Uday. Find a setup that works for you and make it your own."
 msgstr ""
 
 #: front/components/pages/builder/agents/CreateAgentPage.tsx
@@ -46,7 +46,7 @@ msgid "No agents to show."
 msgstr ""
 
 #: front/components/pages/builder/agents/ManageAgentsPage.tsx
-msgid "Dust - Manage agents"
+msgid "Uday - Manage agents"
 msgstr ""
 
 #: front/components/pages/builder/agents/ManageAgentsPage.tsx

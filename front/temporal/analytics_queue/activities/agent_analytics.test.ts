@@ -409,7 +409,7 @@ describe("storeAgentAnalyticsActivity - reasoning tokens", () => {
 
     const run = await RunResource.makeNew({
       appId: null,
-      dustRunId: generateRandomModelSId(),
+      udayRunId: generateRandomModelSId(),
       runType: "deploy",
       useWorkspaceCredentials: false,
       workspaceId: workspace.id,
@@ -430,7 +430,7 @@ describe("storeAgentAnalyticsActivity - reasoning tokens", () => {
       }
     );
     await AgentMessageModel.update(
-      { runIds: [run.dustRunId] },
+      { runIds: [run.udayRunId] },
       {
         where: {
           id: message.agentMessageId,

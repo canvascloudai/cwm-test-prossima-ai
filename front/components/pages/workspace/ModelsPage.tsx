@@ -5,8 +5,8 @@ import { ModelProvidersPageContent } from "@app/components/pages/workspace/model
 import { GroupModelTierPickerDropdown } from "@app/components/workspace/GroupModelTierPickerDropdown";
 import { GroupsUsageTable } from "@app/components/workspace/GroupsUsageTable";
 import { MembersUsageTable } from "@app/components/workspace/MembersUsageTable";
-import { ModelTiersSettingsCard } from "@app/components/workspace/usage/ModelTiersSettingsCard";
 import { UsageMembersSection } from "@app/components/workspace/UsageMembersSection";
+import { ModelTiersSettingsCard } from "@app/components/workspace/usage/ModelTiersSettingsCard";
 import { useAdminPageTab } from "@app/hooks/useAdminPageTab";
 import { useProvidersSelection } from "@app/hooks/useProvidersSelection";
 import { ADMIN_SECTION_IDS } from "@app/lib/admin/adminSectionIds";
@@ -34,6 +34,8 @@ import { CAP_ELIGIBLE_GROUP_KINDS } from "@app/types/groups";
 import type { PlanType } from "@app/types/plan";
 
 import { isAdmin } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
+import type { PaginationState, SortingState } from "@tanstack/react-table";
 import {
   Page,
   Spinner,
@@ -41,9 +43,7 @@ import {
   TabsContent,
   TabsList,
   TabsTrigger,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
-import type { PaginationState, SortingState } from "@tanstack/react-table";
+} from "@uday-tt/sparkle";
 import { useCallback, useMemo, useState } from "react";
 
 const MODELS_TABS = [
@@ -81,7 +81,7 @@ export function ModelsPage() {
   const owner = useWorkspace();
   const { hasFeature } = useFeatureFlags();
   const isWorkspaceAdmin = isAdmin(owner);
-  const showApps = hasFeature("legacy_dust_apps");
+  const showApps = hasFeature("legacy_uday_apps");
   // Member/group override editors require workspace admin; the Settings tab
   // (workspace ceiling + Published agents) is visible to admins via route auth.
   const showMemberGroupTier = isWorkspaceAdmin;

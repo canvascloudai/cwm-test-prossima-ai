@@ -13,7 +13,7 @@ import {
   ReplySection,
   SearchInput,
   XClose,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import { Fragment, useMemo, useState } from "react";
 
 import type { Conversation, WakeUp } from "../data/types";

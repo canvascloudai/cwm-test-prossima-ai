@@ -14,7 +14,7 @@ parser.add_argument('--attempt', default='accepted')
 args = parser.parse_args()
 base = Path(__file__).resolve().parents[1]
 project = subprocess.check_output(['curl', '-fsS', '-H', 'Metadata-Flavor: Google', 'http://metadata.google.internal/computeMetadata/v1/project/project-id'], text=True).strip()
-assert project == 'dust-dev'
+assert project == 'uday-dev'
 root = base if args.backend == 'fdb' else base.parent / 'dfs-tikv'
 output = base / 'results/smart-cache' / args.attempt / args.backend
 output.mkdir(parents=True, exist_ok=False)

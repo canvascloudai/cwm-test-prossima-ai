@@ -12,6 +12,7 @@ import {
 } from "@app/lib/swr/groups";
 import type { GroupType } from "@app/types/groups";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Chip,
@@ -23,11 +24,10 @@ import {
   Plus,
   Spinner,
   Tooltip,
-} from "@dust-tt/sparkle";
-import { Plural, Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useMemo, useState } from "react";
 
-// Only manually-managed groups can be assigned from Dust: provisioned group membership is owned
+// Only manually-managed groups can be assigned from Uday: provisioned group membership is owned
 // by the identity provider.
 const ADDABLE_GROUP_KINDS = ["regular_manual"] as const;
 

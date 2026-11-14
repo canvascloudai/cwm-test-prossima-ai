@@ -312,7 +312,7 @@ interface StyledMermaidGraphProps {
 }
 
 /**
- * Renders its string children as a Mermaid diagram with the Dust theme,
+ * Renders its string children as a Mermaid diagram with the Uday theme,
  * without the code/diagram toggle of CodeBlockWithExtendedSupport. Used when
  * a chart should always display as a diagram.
  * @summary Standalone themed Mermaid diagram.
@@ -367,7 +367,7 @@ export const CodeBlockWithExtendedSupport = memo(
       (language === "csv" || language === "json")
         ? async () => ({
             content: validChildrenContent,
-            filename: `dust_output_${Date.now()}`,
+            filename: `uday_output_${Date.now()}`,
             type: language === "csv" ? "text/csv" : "application/json",
           })
         : undefined;

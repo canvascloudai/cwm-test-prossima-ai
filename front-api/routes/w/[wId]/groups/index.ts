@@ -26,10 +26,9 @@ import { workspaceApp } from "@front-api/middlewares/ctx";
 import { ensureIsManager } from "@front-api/middlewares/ensure_role";
 import { apiError, type HandlerResult } from "@front-api/middlewares/utils";
 import { validate } from "@front-api/middlewares/validator";
+import sharedUsageLimitPriorities from "@front-api/routes/w/[wId]/groups/shared_usage_limit_priorities";
 import assert from "assert";
 import { z } from "zod";
-
-import sharedUsageLimitPriorities from "@front-api/routes/w/[wId]/groups/shared_usage_limit_priorities";
 import groupDetail from "./[groupId]";
 import grantedRole from "./[groupId]/granted_role";
 import grantedSeatType from "./[groupId]/granted_seat_type";

@@ -37,7 +37,6 @@ import { isMobile } from "@app/lib/utils";
 import type { RichMention } from "@app/types/assistant/mentions";
 import type { DataSourceViewContentNode } from "@app/types/data_source_view";
 import type { WorkspaceType } from "@app/types/user";
-import { markdownStyles } from "@dust-tt/sparkle";
 import type { MessageDescriptor } from "@lingui/core";
 import { useLingui } from "@lingui/react/macro";
 import { Placeholder } from "@tiptap/extensions";
@@ -45,6 +44,7 @@ import { Markdown } from "@tiptap/markdown";
 import type { Editor } from "@tiptap/react";
 import { useEditor } from "@tiptap/react";
 import { StarterKit } from "@tiptap/starter-kit";
+import { markdownStyles } from "@uday-tt/sparkle";
 import { useReducedMotion } from "framer-motion";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 

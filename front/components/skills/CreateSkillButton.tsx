@@ -3,6 +3,7 @@ import { getCreateFromConversationRoute } from "@app/lib/skills/conversational_b
 import { TRACKING_AREAS, withTracking } from "@app/lib/tracking";
 import { getSkillBuilderRoute } from "@app/lib/utils/router";
 import type { LightWorkspaceType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import {
   Button,
   DropdownMenu,
@@ -12,8 +13,7 @@ import {
   FolderOpen,
   MessageChatCircle,
   Plus,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 
 interface CreateSkillButtonProps {
   owner: LightWorkspaceType;

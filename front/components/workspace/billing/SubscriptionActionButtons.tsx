@@ -1,6 +1,7 @@
 import { useSubscriptionContext } from "@app/components/workspace/billing/SubscriptionContext";
 import { isCreditPricedFreePlan } from "@app/lib/plans/plan_codes";
 import { TRACKING_AREAS, withTracking } from "@app/lib/tracking";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   ContentMessage,
@@ -12,8 +13,7 @@ import {
   DialogHeader,
   DialogTitle,
   Spinner,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 
 function CancelMetronomeSubscriptionDialog() {
   const { t } = useLingui();

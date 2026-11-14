@@ -107,7 +107,7 @@ export const ConfluenceCheckPageExistsResponseSchema = t.union([
   t.type({
     exists: t.literal(true),
     ancestors: t.array(ConfluenceAncestorSchema),
-    existsInDust: t.boolean,
+    existsInUday: t.boolean,
     hasChildren: t.boolean,
     hasReadRestrictions: t.boolean,
     status: t.string,

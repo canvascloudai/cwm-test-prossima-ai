@@ -3,7 +3,7 @@ import { getApprovalArgsLabel } from "@app/lib/actions/tool_approval_labels";
 import { SpaceResource } from "@app/lib/resources/space_resource";
 import { createPrivateApiMockRequest } from "@app/tests/utils/generic_private_api_tests";
 import { SpaceFactory } from "@app/tests/utils/SpaceFactory";
-import { INTERNAL_MIME_TYPES } from "@dust-tt/client";
+import { INTERNAL_MIME_TYPES } from "@uday-tt/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 describe("getApprovalArgsLabel", () => {
@@ -26,15 +26,15 @@ describe("getApprovalArgsLabel", () => {
         internalMCPServerName: "pod_manager",
         toolName: "create_conversation",
         inputs: {
-          dustPod: {
-            uri: "pod://dust/w/ws123/pods/prj456",
-            mimeType: INTERNAL_MIME_TYPES.TOOL_INPUT.DUST_POD,
+          udayPod: {
+            uri: "pod://uday/w/ws123/pods/prj456",
+            mimeType: INTERNAL_MIME_TYPES.TOOL_INPUT.UDAY_POD,
           },
         },
-        argumentsRequiringApproval: ["dustPod"],
+        argumentsRequiringApproval: ["udayPod"],
       })
     ).resolves.toBe(
-      'Always allow agents to Create conversation in "pod://dust/w/ws123/pods/prj456".'
+      'Always allow agents to Create conversation in "pod://uday/w/ws123/pods/prj456".'
     );
 
     expect(fetchByIdSpy).toHaveBeenCalledWith(auth, "prj456");
@@ -51,12 +51,12 @@ describe("getApprovalArgsLabel", () => {
         internalMCPServerName: "pod_manager",
         toolName: "create_conversation",
         inputs: {
-          dustPod: {
+          udayPod: {
             uri: makePodConfigurationURI(workspace.sId, globalSpace.sId),
-            mimeType: INTERNAL_MIME_TYPES.TOOL_INPUT.DUST_POD,
+            mimeType: INTERNAL_MIME_TYPES.TOOL_INPUT.UDAY_POD,
           },
         },
-        argumentsRequiringApproval: ["dustPod"],
+        argumentsRequiringApproval: ["udayPod"],
       })
     ).resolves.toBe(
       `Always allow agents to Create conversation in "${globalSpace.name}".`
@@ -76,12 +76,12 @@ describe("getApprovalArgsLabel", () => {
         internalMCPServerName: "pod_manager",
         toolName: "add_message_to_conversation",
         inputs: {
-          dustPod: {
+          udayPod: {
             uri,
-            mimeType: INTERNAL_MIME_TYPES.TOOL_INPUT.DUST_POD,
+            mimeType: INTERNAL_MIME_TYPES.TOOL_INPUT.UDAY_POD,
           },
         },
-        argumentsRequiringApproval: ["dustPod"],
+        argumentsRequiringApproval: ["udayPod"],
       })
     ).resolves.toBe(
       `Always allow agents to Add message to conversation in "${uri}".`

@@ -9,6 +9,7 @@ import type { MembershipUpgradeRequestType } from "@app/types/memberships";
 import { isSubscriptionMetronomeBilled } from "@app/types/plan";
 import type { WorkspaceType } from "@app/types/user";
 import { isAdmin, isManager } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Dialog,
   DialogContainer,
@@ -17,8 +18,7 @@ import {
   DialogHeader,
   DialogTitle,
   Spinner,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useState } from "react";
 
 interface UpgradeRequestLimitModalProps {

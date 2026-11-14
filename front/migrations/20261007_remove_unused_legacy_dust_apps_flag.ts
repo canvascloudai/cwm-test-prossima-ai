@@ -9,13 +9,13 @@ import type { WhitelistableFeature } from "@app/types/shared/feature_flags";
 
 const BATCH_SIZE = 500;
 const CONCURRENCY = 8;
-const FEATURE_FLAG_NAME: WhitelistableFeature = "legacy_dust_apps";
+const FEATURE_FLAG_NAME: WhitelistableFeature = "legacy_uday_apps";
 const USAGE_WINDOW_DAYS = 365;
 
-// 20251016_gate_workspaces_in_legacy_dust_apps granted the flag to every workspace that had ever
+// 20251016_gate_workspaces_in_legacy_uday_apps granted the flag to every workspace that had ever
 // created an app. Keep it only on workspaces that ran an app in the usage window. App runs are
 // recorded as "deploy" runs with a non-null appId, whether they come from the public API or from
-// the run_dust_app agent tool. Runs started from the app editor are not recorded.
+// the run_uday_app agent tool. Runs started from the app editor are not recorded.
 makeScript({}, async ({ execute }, logger) => {
   const flagCount =
     await FeatureFlagResource.countForAllWorkspaces(FEATURE_FLAG_NAME);
@@ -72,7 +72,7 @@ makeScript({}, async ({ execute }, logger) => {
       toDisableCount: workspaceModelIdsToDisable.length,
       keptWorkspaceModelIds: Array.from(activeWorkspaceModelIds),
     },
-    "Computed workspaces to remove the legacy Dust Apps feature flag from."
+    "Computed workspaces to remove the legacy Uday Apps feature flag from."
   );
 
   if (!execute) {
@@ -98,7 +98,7 @@ makeScript({}, async ({ execute }, logger) => {
     deletedCount += results.filter((deleted) => deleted).length;
     logger.info(
       { processed: offset + workspaces.length, deletedCount },
-      "Removed legacy Dust Apps feature flag for batch."
+      "Removed legacy Uday Apps feature flag for batch."
     );
   }
 });

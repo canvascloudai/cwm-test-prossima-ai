@@ -1,6 +1,6 @@
-import { DustFileSystem } from "@app/lib/api/file_system";
+import { UdayFileSystem } from "@app/lib/api/file_system";
 import type { Authenticator } from "@app/lib/auth";
-import { DustError } from "@app/lib/error";
+import { UdayError } from "@app/lib/error";
 import type { SpaceResource } from "@app/lib/resources/space_resource";
 import { isFilePreviewableContentType } from "@app/types/file_preview";
 import { resolveCanonicalScopedPath } from "@app/types/mount_path";
@@ -37,7 +37,7 @@ export async function validatePodFileTabs(
 ): Promise<
   Result<
     { fileTabs: PodFileTab[]; tabsOrder: string[] },
-    DustError<
+    UdayError<
       // Malformed tab paths or nav order.
       | "invalid_request_error"
       | "limit_reached"
@@ -49,17 +49,17 @@ export async function validatePodFileTabs(
 > {
   if (fileTabs.length > MAX_POD_FILE_TABS) {
     return new Err(
-      new DustError(
+      new UdayError(
         "limit_reached",
         `A pod can have at most ${MAX_POD_FILE_TABS} file tabs.`
       )
     );
   }
 
-  const fsResult = await DustFileSystem.forPod(auth, space);
+  const fsResult = await UdayFileSystem.forPod(auth, space);
   if (fsResult.isErr()) {
     return new Err(
-      new DustError("internal_error", "Failed to initialize file system.")
+      new UdayError("internal_error", "Failed to initialize file system.")
     );
   }
   const fs = fsResult.value;
@@ -75,7 +75,7 @@ export async function validatePodFileTabs(
     });
     if (!normalizedPath) {
       return new Err(
-        new DustError(
+        new UdayError(
           "invalid_request_error",
           `Invalid file tab path: ${tab.path}`
         )
@@ -84,7 +84,7 @@ export async function validatePodFileTabs(
 
     if (seenPaths.has(normalizedPath)) {
       return new Err(
-        new DustError(
+        new UdayError(
           "invalid_request_error",
           `Duplicate file tab path: ${normalizedPath}`
         )
@@ -99,7 +99,7 @@ export async function validatePodFileTabs(
       const statResult = await fs.stat(normalizedPath);
       if (statResult.isErr() || !statResult.value) {
         return new Err(
-          new DustError(
+          new UdayError(
             "file_not_found",
             `File tab file not found: ${normalizedPath}`
           )
@@ -108,7 +108,7 @@ export async function validatePodFileTabs(
 
       if (!isFilePreviewableContentType(statResult.value.contentType)) {
         return new Err(
-          new DustError(
+          new UdayError(
             "file_not_previewable",
             `File tab path is not a previewable file: ${normalizedPath}`
           )
@@ -134,7 +134,7 @@ export async function validatePodFileTabs(
   for (const id of POD_NAV_SYSTEM_TABS_BEFORE_SETTINGS) {
     if (!normalizedTabsOrder.includes(id)) {
       return new Err(
-        new DustError(
+        new UdayError(
           "invalid_request_error",
           `Nav order is missing system tab: ${id}`
         )

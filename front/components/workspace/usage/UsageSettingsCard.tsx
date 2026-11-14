@@ -8,13 +8,13 @@ import {
   useUpdateUsageSettings,
   useUsageSettings,
 } from "@app/lib/swr/usage_settings";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   InputWithSave,
   Page,
   SettingsList,
   SliderToggle,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 
 interface UsageSettingsCardProps {
   workspaceId: string;

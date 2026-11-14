@@ -23,7 +23,8 @@ const features: FeatureItem[] = [
     panelGradient: "linear-gradient(125deg, #FFF1F7 0.54%, #FFC3DF 100%)",
     videoSrc: "/static/landing/product/PODS_Website-asset%201.mp4",
     ctaLabel: "Learn more",
-    ctaHref: "https://docs.dust.tt/docs/user-documentation/pods/overview",
+    ctaHref:
+      "https://uday.prossimatech.com/docs/user-documentation/pods/overview",
   },
   {
     id: "skill",
@@ -34,7 +35,7 @@ const features: FeatureItem[] = [
     videoSrc: "/static/landing/product/Self-improving%20Skills.mp4",
     ctaLabel: "Learn more",
     ctaHref:
-      "https://dust.tt/blog/introducing-self-improving-skills-reusable-ai-capabilities",
+      "https://uday.prossimatech.com/blog/introducing-self-improving-skills-reusable-ai-capabilities",
   },
 ];
 

@@ -6,16 +6,16 @@ import { useUser } from "@app/lib/swr/user";
 import { useWorkspaceLookup } from "@app/lib/swr/workspaces";
 import { isDevelopment } from "@app/types/shared/env";
 import { datadogLogs } from "@datadog/browser-logs";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   BarHeader,
   Button,
-  DustLogoSquare,
   Icon,
   LogOut01,
   Page,
   Spinner,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+  UdayLogoSquare,
+} from "@uday-tt/sparkle";
 
 function signOut() {
   datadogLogs.clearUser();
@@ -63,7 +63,7 @@ export function NoWorkspacePage() {
   return (
     <Page variant="normal">
       <BarHeader
-        title={t`Joining Dust`}
+        title={t`Joining Uday`}
         className="ml-10 lg:ml-0"
         rightActions={
           <div className="flex flex-row items-center">
@@ -83,7 +83,7 @@ export function NoWorkspacePage() {
       <div className="mx-auto mt-40 flex max-w-2xl flex-col gap-8">
         <div className="flex flex-col gap-2">
           <div className="items-left justify-left flex flex-row">
-            <Icon visual={DustLogoSquare} size="md" />
+            <Icon visual={UdayLogoSquare} size="md" />
           </div>
           <span className="heading-2xl text-foreground">
             <Trans>Hello {firstName}!</Trans>
@@ -93,7 +93,7 @@ export function NoWorkspacePage() {
           {status === "auto-join-disabled" && (
             <div className="flex flex-col gap-4">
               <span className="heading-lg text-muted-foreground">
-                <Trans>{companyName} already has a Dust workspace.</Trans>
+                <Trans>{companyName} already has a Uday workspace.</Trans>
               </span>
               <span className="copy-md text-muted-foreground">
                 <Trans>
@@ -113,7 +113,7 @@ export function NoWorkspacePage() {
             <div className="flex flex-col gap-4">
               <span className="heading-lg text-muted-foreground">
                 <Trans>
-                  You no longer have access to {workspaceName}'s Dust workspace.
+                  You no longer have access to {workspaceName}'s Uday workspace.
                 </Trans>
               </span>
               <span className="copy-md text-muted-foreground">

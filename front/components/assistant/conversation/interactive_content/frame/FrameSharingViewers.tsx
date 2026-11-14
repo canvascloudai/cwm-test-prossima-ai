@@ -3,6 +3,8 @@ import { Section } from "@app/components/assistant/conversation/interactive_cont
 import { getActiveLocale } from "@app/lib/i18n/active_locale";
 import { formatDateTime, formatTimeDistance } from "@app/lib/i18n/format";
 import type { FileViewerType } from "@app/types/file_viewers";
+import { msg, plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Dialog,
@@ -16,9 +18,7 @@ import {
   ListGroup,
   SearchMd,
   Spinner,
-} from "@dust-tt/sparkle";
-import { msg, plural } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useId, useState } from "react";
 
 const INITIAL_VIEWERS_COUNT = 5;

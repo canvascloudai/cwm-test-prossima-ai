@@ -1,21 +1,21 @@
 import { AdminPageContainer } from "@app/components/layouts/AdminPageContainer";
 import { GovernanceSettingSection } from "@app/components/pages/workspace/governance/GovernanceSettingSection";
 import { ExtensionMcpToolsSection } from "@app/components/workspace/ExtensionMcpToolsSection";
-import { DustMcpServerSettingsItem } from "@app/components/workspace/settings/DustMcpServerSettingsItem";
 import { EmailAgentsToggle } from "@app/components/workspace/settings/EmailAgentsToggle";
 import { MessagingAppToggles } from "@app/components/workspace/settings/MessagingAppToggles";
 import { SlackPersonalFooterRemovalToggle } from "@app/components/workspace/settings/SlackPersonalFooterRemovalToggle";
+import { UdayMcpServerSettingsItem } from "@app/components/workspace/settings/UdayMcpServerSettingsItem";
 import { useAdminPageTab } from "@app/hooks/useAdminPageTab";
 import { ADMIN_SECTION_IDS } from "@app/lib/admin/adminSectionIds";
 import { useWorkspace } from "@app/lib/auth/AuthContext";
+import { useLingui } from "@lingui/react/macro";
 import {
   Page,
   Tabs,
   TabsContent,
   TabsList,
   TabsTrigger,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 
 const INTEGRATIONS_TABS = ["messaging", "email", "clients"] as const;
 type IntegrationsTab = (typeof INTEGRATIONS_TABS)[number];
@@ -33,7 +33,7 @@ export function IntegrationsPage() {
       <div className="flex flex-col gap-6">
         <Page.Header
           title={t`Integrations`}
-          description={t`Connect Dust to the tools where your team already works.`}
+          description={t`Connect Uday to the tools where your team already works.`}
         />
         <Tabs
           value={tab}
@@ -66,7 +66,7 @@ export function IntegrationsPage() {
               sectionId={ADMIN_SECTION_IDS.integrations.clients}
               label={t`Clients & tools`}
             >
-              <DustMcpServerSettingsItem owner={owner} />
+              <UdayMcpServerSettingsItem owner={owner} />
               <ExtensionMcpToolsSection owner={owner} />
             </GovernanceSettingSection>
           </TabsContent>

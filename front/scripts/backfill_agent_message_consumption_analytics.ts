@@ -1,7 +1,7 @@
 /**
  * Enqueue the consumption attribution + Elasticsearch indexing workflow for historical billed agent
  * messages, whatever their status. Run once in each region after the consumption analytics index and
- * V3 analytics worker have been deployed, and after agent step content dustRunIds have been
+ * V3 analytics worker have been deployed, and after agent step content udayRunIds have been
  * backfilled.
  *
  * Messages are selected by the timestamp the index records as `completed_at`: `completedAt` for a
@@ -67,7 +67,7 @@ const StatusesSchema = z.array(z.enum(AGENT_MESSAGE_STATUSES)).nonempty();
 
 type AgentMessageBackfillCandidate = {
   agentMessageModelId: ModelId;
-  dustRunIds: string[];
+  udayRunIds: string[];
   message: AgentMessageRef;
   usageType: UsageType;
 };
@@ -185,12 +185,12 @@ async function listAgentMessageRefs({
       message.parentId
     )?.userMessage;
     assert(triggeringUserMessage, "Triggering user message was not joined");
-    const dustRunIds = [...new Set(agentMessage.runIds ?? [])];
+    const udayRunIds = [...new Set(agentMessage.runIds ?? [])];
     const origin = triggeringUserMessage.userContextOrigin;
 
     return {
       agentMessageModelId: agentMessage.id,
-      dustRunIds,
+      udayRunIds,
       message: {
         agentMessageId: message.sId,
         conversationId: conversation.sId,
@@ -215,31 +215,31 @@ async function backfillMissingRunUsageTypes({
   candidates: AgentMessageBackfillCandidate[];
   workspace: LightWorkspaceType;
 }): Promise<number> {
-  const usageTypeByDustRunId = new Map<string, UsageType>();
+  const usageTypeByUdayRunId = new Map<string, UsageType>();
   for (const candidate of candidates) {
-    for (const dustRunId of candidate.dustRunIds) {
-      const existingUsageType = usageTypeByDustRunId.get(dustRunId);
+    for (const udayRunId of candidate.udayRunIds) {
+      const existingUsageType = usageTypeByUdayRunId.get(udayRunId);
       assert(
         !existingUsageType || existingUsageType === candidate.usageType,
-        `Run ${dustRunId} has conflicting usage classifications`
+        `Run ${udayRunId} has conflicting usage classifications`
       );
-      usageTypeByDustRunId.set(dustRunId, candidate.usageType);
+      usageTypeByUdayRunId.set(udayRunId, candidate.usageType);
     }
   }
-  if (usageTypeByDustRunId.size === 0) {
+  if (usageTypeByUdayRunId.size === 0) {
     return 0;
   }
 
   const runs = await RunModel.findAll({
-    attributes: ["id", "dustRunId"],
+    attributes: ["id", "udayRunId"],
     where: {
-      dustRunId: { [Op.in]: [...usageTypeByDustRunId.keys()] },
+      udayRunId: { [Op.in]: [...usageTypeByUdayRunId.keys()] },
       workspaceId: workspace.id,
     },
   });
   const runModelIdsByUsageType = new Map<UsageType, ModelId[]>();
   for (const run of runs) {
-    const usageType = usageTypeByDustRunId.get(run.dustRunId);
+    const usageType = usageTypeByUdayRunId.get(run.udayRunId);
     assert(usageType, "Fetched run has no usage classification");
     const runModelIds = runModelIdsByUsageType.get(usageType) ?? [];
     runModelIds.push(run.id);

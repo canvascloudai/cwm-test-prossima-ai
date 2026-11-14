@@ -10,7 +10,7 @@ import { compareStrings } from "@app/lib/i18n/format";
 import { usePublishCurrentPagePlugins } from "@app/poke/swr/currentPagePlugins";
 import { usePokeListPluginForResourceType } from "@app/poke/swr/plugins";
 import type { PluginResourceTarget } from "@app/types/poke/plugins";
-import { Button, cn, Input, Tooltip } from "@dust-tt/sparkle";
+import { Button, cn, Input, Tooltip } from "@uday-tt/sparkle";
 import { useMemo, useState } from "react";
 
 interface PluginCardProps {

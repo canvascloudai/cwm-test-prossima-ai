@@ -8,7 +8,7 @@ Update this file in the same PR as the work it describes. Dates are absolute.
 
 ## Done
 
-- 2026-09-30 `co_edition` feature flag, dust_only (#33638).
+- 2026-09-30 `co_edition` feature flag, uday_only (#33638).
 - 2026-09-30 Draft #33676 marks `frame_documents` as superseded.
 - 2026-10-02 DFM codec merged (#33773): `front/lib/markdown/dfm/`, 154 tests, reviewed in
   six rounds plus fuzzing and a security review. Approved by tdraier on an earlier commit; the
@@ -134,7 +134,7 @@ live document (`LIVE_SESSION.md`, "Comments in the live document").
 - Authorship enforcement decided and implemented server-side (`sig` attribute or DB record;
   see README open questions). An agent cannot sign as a human; a sandbox-written file cannot
   smuggle human-signed messages.
-- Outcome: a human comments "@dust refine this" on a paragraph; the agent answers in the
+- Outcome: a human comments "@Uday refine this" on a paragraph; the agent answers in the
   thread and, if asked, edits the paragraph; both are attributed correctly; search finds the
   comment.
 
@@ -159,7 +159,7 @@ live document (`LIVE_SESSION.md`, "Comments in the live document").
   anonymous comments or edits.
 - Frame documents retirement: skill files (#33087, #33132), flag, viz wrapper, Sparkle
   `Document`. Tell flav before. Can land any time after M1 replaces the editor.
-- Rollout per the product doc: Dust internal until live editing and comments work (M3 and
+- Rollout per the product doc: Uday internal until live editing and comments work (M3 and
   M4), then GA with ship-day comms and in-product banner.
 
 ### Later (stream 5, extras)

@@ -2,7 +2,7 @@ import {
   useFrameFunction,
   useFrameFunctionMutation,
   useUserIdentity,
-} from "@dust/react-hooks";
+} from "@Uday/react-hooks";
 import { useState } from "react";
 
 type TaskList = {

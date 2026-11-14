@@ -1,6 +1,6 @@
+import { isInsertKnowledgeSlashCommand } from "@app/components/editor/extensions/shared/SlashCommandCapabilitiesItems";
 import { isPickModelSlashCommand } from "@app/components/editor/extensions/shared/slash_suggestion/pickModelSlashCommand";
 import type { SlashCommand } from "@app/components/editor/extensions/shared/slash_suggestion/SlashCommandDropdown";
-import { isInsertKnowledgeSlashCommand } from "@app/components/editor/extensions/shared/SlashCommandCapabilitiesItems";
 import { msg } from "@lingui/core/macro";
 import type { Editor, Range } from "@tiptap/core";
 
@@ -24,7 +24,8 @@ interface SlashCommandEditorStorage extends SlashMenuNavigationStorage {
   hasBeenFocused: boolean;
 }
 
-interface InputBarSlashSuggestionEditorStorage extends SlashMenuNavigationStorage {
+interface InputBarSlashSuggestionEditorStorage
+  extends SlashMenuNavigationStorage {
   dismissedTriggerStart: number | null;
   hasBeenFocused: boolean;
 }

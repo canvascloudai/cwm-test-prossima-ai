@@ -1,4 +1,4 @@
-import { isDustLikeAgent } from "@app/lib/api/assistant/global_agents/prompt_context";
+import { isUdayLikeAgent } from "@app/lib/api/assistant/global_agents/prompt_context";
 import type { CacheDiagnosticsKey } from "@app/lib/api/llm/cache_diagnostics";
 import {
   getPreviousMessageId,
@@ -123,7 +123,7 @@ function makeLLMTimeoutResponse(kind: LLMStreamTimeoutKind): GetOutputResponse {
           ? "The agent step hit its time budget before the model response completed"
           : `LLM stream timeout after ${LLM_EVENT_TIMEOUT_MINUTES} minutes waiting for event`,
       isRetryable: true,
-      errorSource: "dust",
+      errorSource: "uday",
     },
   });
 }
@@ -622,7 +622,7 @@ export async function getOutputFromLLMStream(
           const reasonTags = [
             `model_id:${model.modelId}`,
             `reason:${cacheMissReason.type}`,
-            `is_dust_like_agent:${isDustLikeAgent(agentConfiguration.sId)}`,
+            `is_uday_like_agent:${isUdayLikeAgent(agentConfiguration.sId)}`,
           ];
           // Count: how often each reason occurs.
           statsDMetrics.increment("llm.cache_miss_reason.count", 1, reasonTags);
@@ -694,7 +694,7 @@ export async function getOutputFromLLMStream(
       contents,
     },
     nativeChainOfThought,
-    dustRunId: llm.getTraceId(),
+    udayRunId: llm.getTraceId(),
     timeToFirstEvent,
     stopReason,
   });

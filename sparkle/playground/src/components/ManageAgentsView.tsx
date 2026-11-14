@@ -22,7 +22,7 @@ import {
   ThumbsUp,
   Tooltip,
   Trash01,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import type {
   CellContext,
   ColumnDef,
@@ -61,7 +61,7 @@ import {
 const TABS = [
   { id: "all", label: "All", tooltip: "All custom agents." },
   { id: "editable", label: "Editable by me", tooltip: "Agents you can edit." },
-  { id: "default", label: "Default", tooltip: "Default agents from Dust." },
+  { id: "default", label: "Default", tooltip: "Default agents from Uday." },
   { id: "archived", label: "Archived", tooltip: "Archived agents." },
 ] as const;
 

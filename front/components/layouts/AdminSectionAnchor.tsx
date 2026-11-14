@@ -1,5 +1,5 @@
 import type { AdminSectionId } from "@app/lib/admin/adminSectionIds";
-import { cn } from "@dust-tt/sparkle";
+import { cn } from "@uday-tt/sparkle";
 import type { ReactNode } from "react";
 
 /** Anchor + highlight shell shared by admin section layouts. */

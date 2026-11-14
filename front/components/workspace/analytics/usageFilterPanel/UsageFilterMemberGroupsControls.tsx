@@ -1,13 +1,13 @@
 import { FilterSection } from "@app/components/shared/filter_panel/FilterSection";
 import type { UsageFilterGroup } from "@app/components/workspace/analytics/usageFilter";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Chip,
   NavigationList,
   NavigationListItem,
   Plus,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useState } from "react";
 
 interface UsageFilterMemberGroupsControlsProps {

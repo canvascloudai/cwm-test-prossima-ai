@@ -5,6 +5,7 @@ import type { RemoteMCPServerType } from "@app/lib/api/mcp";
 import { formatDateTime } from "@app/lib/i18n/format";
 import { useSyncRemoteMCPServer } from "@app/lib/swr/mcp_servers";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   ActionIcons,
   AlertCircle,
@@ -22,8 +23,7 @@ import {
   PopoverRoot,
   PopoverTrigger,
   Separator,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useCallback, useState } from "react";
 import { useController, useFormContext, useWatch } from "react-hook-form";
 

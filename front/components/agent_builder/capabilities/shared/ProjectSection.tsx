@@ -6,6 +6,7 @@ import { getSpaceIcon } from "@app/lib/spaces";
 import { useSpaces } from "@app/lib/swr/spaces";
 import type { PodType } from "@app/types/space";
 import { isProjectType } from "@app/types/space";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   ContentMessage,
@@ -16,8 +17,7 @@ import {
   DropdownMenuTrigger,
   InfoCircle,
   Spinner,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useCallback, useMemo, useState } from "react";
 import { useController } from "react-hook-form";
 
@@ -42,9 +42,9 @@ export function ProjectSection() {
 
   const { field, fieldState } = useController<
     MCPFormData,
-    "configuration.dustProject"
+    "configuration.udayProject"
   >({
-    name: "configuration.dustProject",
+    name: "configuration.udayProject",
   });
 
   const { spaces, isSpacesLoading } = useSpaces({

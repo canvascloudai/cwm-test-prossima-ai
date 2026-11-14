@@ -13,7 +13,7 @@ export class AgentSearchListItemFactory {
       scope: "visible",
       name: "Search result",
       description: "Description",
-      pictureUrl: "https://dust.tt/static/agent.png",
+      pictureUrl: "https://uday.prossimatech.com/static/agent.png",
       model: null,
       feedbacks: { up: 0, down: 0 },
       requestedSpaceIds: [],

@@ -47,8 +47,8 @@ vi.mock("@app/components/resources/resources_icons", () => ({
 vi.mock("@app/lib/file_icon_utils", () => ({
   getFileTypeIcon: (contentType: string, _fileName?: string) => {
     if (
-      contentType === "application/vnd.dust.frame" ||
-      contentType === "application/vnd.dust.frame.slideshow"
+      contentType === "application/vnd.uday.frame" ||
+      contentType === "application/vnd.uday.frame.slideshow"
     ) {
       return "ActionFrameIcon";
     }
@@ -57,7 +57,7 @@ vi.mock("@app/lib/file_icon_utils", () => ({
 }));
 
 // Mock sparkle icon components and wrappers with light-weight test doubles.
-vi.mock("@dust-tt/sparkle", () => ({
+vi.mock("@uday-tt/sparkle", () => ({
   // Visual icon identifiers
   ActionAtomIcon: "ActionAtomIcon",
   ActionBrainIcon: "ActionBrainIcon",
@@ -178,7 +178,7 @@ describe("IconForAttachmentCitation", () => {
   });
 
   it("renders a plain icon without provider overlay for pod files", () => {
-    render(<TestIcon provider="dust_project" nodeType="folder" />);
+    render(<TestIcon provider="uday_project" nodeType="folder" />);
     expect(screen.queryByTestId("double-icon")).toBeNull();
   });
 
@@ -203,10 +203,10 @@ describe("IconForAttachmentCitation", () => {
     expect(el).toHaveAttribute("data-visual", "DoubleQuotes");
   });
 
-  it("renders frame icon for Dust frame content type", () => {
+  it("renders frame icon for Uday frame content type", () => {
     render(
       <TestIcon
-        contentType="application/vnd.dust.frame"
+        contentType="application/vnd.uday.frame"
         fileName="HelloWorld4.tsx"
       />
     );

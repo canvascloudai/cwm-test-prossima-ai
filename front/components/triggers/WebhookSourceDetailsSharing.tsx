@@ -3,15 +3,15 @@ import { compareStrings } from "@app/lib/i18n/format";
 import type { SpaceType } from "@app/types/space";
 import type { WebhookSourceWithViewsType } from "@app/types/triggers/webhooks";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
+import type { CellContext, ColumnDef } from "@tanstack/react-table";
 import {
   DataTable,
   Page,
   ScrollArea,
   SearchInput,
   SliderToggle,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
-import type { CellContext, ColumnDef } from "@tanstack/react-table";
+} from "@uday-tt/sparkle";
 import { useState } from "react";
 import { useFormContext, useWatch } from "react-hook-form";
 

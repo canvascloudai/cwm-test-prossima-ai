@@ -28,10 +28,10 @@ import { Op } from "sequelize";
 // This design will be moved up to BaseResource once we transition away from Sequelize.
 export interface AppResource extends ReadonlyAttributesType<AppModel> {}
 /**
- * @cc [owner:tdraier,label:security;product] dust-app-admin-capability
- * `admin` on the `dust_app` type is the developer capability for Dust apps. Creating an app in a
- * space (on top of `write` on that space) and managing Dust app secrets MUST require
- * `hasWorkspacePermission("admin", "dust_app")`. Reading, running and editing an existing app are
+ * @cc [owner:tdraier,label:security;product] uday-app-admin-capability
+ * `admin` on the `uday_app` type is the developer capability for Uday apps. Creating an app in a
+ * space (on top of `write` on that space) and managing Uday app secrets MUST require
+ * `hasWorkspacePermission("admin", "uday_app")`. Reading, running and editing an existing app are
  * governed by its space's verbs (`space-verbs-inherited`), not by this capability.
  */
 export class AppResource extends ResourceWithSpace<AppModel> {
@@ -164,15 +164,15 @@ export class AppResource extends ResourceWithSpace<AppModel> {
     targetWorkspace: LightWorkspaceType,
     targetSpace: SpaceResource,
     {
-      dustAPIProjectId,
+      udayAPIProjectId,
     }: {
-      dustAPIProjectId: string;
+      udayAPIProjectId: string;
     }
   ): Promise<Result<AppResource, Error>> {
-    // Only dust super users can clone apps. Authenticator has no write permissions
+    // Only uday super users can clone apps. Authenticator has no write permissions
     // on the target workspace.
-    if (!auth.isDustSuperUser()) {
-      throw new Error("Only dust super users can clone apps");
+    if (!auth.isUdaySuperUser()) {
+      throw new Error("Only uday super users can clone apps");
     }
 
     if (targetWorkspace.id !== targetSpace.workspaceId) {
@@ -183,7 +183,7 @@ export class AppResource extends ResourceWithSpace<AppModel> {
     const newApp = await AppResource.makeNew(
       {
         description: this.description,
-        dustAPIProjectId,
+        udayAPIProjectId,
         name: this.name,
         savedConfig: this.savedConfig,
         savedSpecification: this.savedSpecification,
@@ -318,7 +318,7 @@ export class AppResource extends ResourceWithSpace<AppModel> {
       savedSpecification: this.savedSpecification,
       savedConfig: this.savedConfig,
       savedRun: this.savedRun,
-      dustAPIProjectId: this.dustAPIProjectId,
+      udayAPIProjectId: this.udayAPIProjectId,
       space: this.space.toJSON(),
     };
   }

@@ -4,8 +4,8 @@ import {
 } from "@app/components/agent_builder/utils";
 import type { AssistantTemplateListType } from "@app/lib/resources/template_resource";
 import type { TemplateTagCodeType } from "@app/types/assistant/templates";
-import { CardGrid, CompactAssistantCard, ContextItem } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { CardGrid, CompactAssistantCard, ContextItem } from "@uday-tt/sparkle";
 
 interface AgentTemplateGridProps {
   templates: AssistantTemplateListType[];

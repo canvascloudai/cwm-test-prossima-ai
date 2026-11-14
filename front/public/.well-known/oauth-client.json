@@ -1,16 +1,16 @@
 {
-  "client_id": "https://app.dust.tt/.well-known/oauth-client.json",
-  "client_name": "Dust",
-  "client_uri": "https://dust.tt",
-  "logo_uri": "https://dust.tt/static/AppIcon.png",
-  "tos_uri": "https://dust.tt/terms",
-  "policy_uri": "https://dust.tt/privacy",
-  "contacts": ["support@dust.com"],
-  "software_id": "dust",
+  "client_id": "https://uday.prossimatech.com/.well-known/oauth-client.json",
+  "client_name": "Uday",
+  "client_uri": "https://uday.prossimatech.com",
+  "logo_uri": "https://uday.prossimatech.com/static/AppIcon.png",
+  "tos_uri": "https://uday.prossimatech.com/terms",
+  "policy_uri": "https://uday.prossimatech.com/privacy",
+  "contacts": ["ashish@prossimatech.com"],
+  "software_id": "uday",
   "redirect_uris": [
-    "https://app.dust.tt/oauth/mcp/finalize",
-    "https://dust.tt/oauth/mcp/finalize",
-    "https://eu.dust.tt/oauth/mcp/finalize"
+    "https://uday.prossimatech.com/oauth/mcp/finalize",
+    "https://uday.prossimatech.com/oauth/mcp/finalize",
+    "https://uday.prossimatech.com/oauth/mcp/finalize"
   ],
   "token_endpoint_auth_method": "none",
   "grant_types": ["authorization_code", "refresh_token"],

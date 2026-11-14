@@ -14,7 +14,7 @@ variable "owner" {
 
 variable "project" {
   type    = string
-  default = "dust-dev"
+  default = "uday-dev"
 }
 
 variable "region" {

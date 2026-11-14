@@ -30,12 +30,12 @@ msgid "Activate"
 msgstr "Activer"
 
 #: front/components/workspace/sso/AutoJoinToggle.tsx
-msgid "New members will need to be invited in order to gain access to your Dust workspace."
-msgstr "Les nouveaux membres devront être invités pour accéder à votre workspace Dust."
+msgid "New members will need to be invited in order to gain access to your Uday workspace."
+msgstr "Les nouveaux membres devront être invités pour accéder à votre workspace Uday."
 
 #: front/components/workspace/sso/AutoJoinToggle.tsx
-msgid "Anyone with a <0>{domainList}</0> email will have access to your Dust workspace."
-msgstr "Toute personne disposant d’une adresse e-mail <0>{domainList}</0> aura accès à votre workspace Dust."
+msgid "Anyone with a <0>{domainList}</0> email will have access to your Uday workspace."
+msgstr "Toute personne disposant d’une adresse e-mail <0>{domainList}</0> aura accès à votre workspace Uday."
 
 #: front/components/workspace/sso/AutoJoinToggle.tsx
 #: front/components/workspace/sso/MultiDomainAutoJoinModal.tsx
@@ -72,12 +72,12 @@ msgid "Auto-join workspace"
 msgstr "Adhésion automatique au workspace"
 
 #: front/components/workspace/sso/AutoJoinToggle.tsx
-msgid "{domainCount, plural, one {Allow your team members to access your Dust workspace when they authenticate with {domainList} account.} other {Allow your team members to access your Dust workspace when they authenticate with {domainList} accounts.}}"
-msgstr "{domainCount, plural, one {Permettez aux membres de votre équipe d’accéder à votre workspace Dust lorsqu’ils s’authentifient avec un compte {domainList}.} other {Permettez aux membres de votre équipe d’accéder à votre workspace Dust lorsqu’ils s’authentifient avec un compte {domainList}.}}"
+msgid "{domainCount, plural, one {Allow your team members to access your Uday workspace when they authenticate with {domainList} account.} other {Allow your team members to access your Uday workspace when they authenticate with {domainList} accounts.}}"
+msgstr "{domainCount, plural, one {Permettez aux membres de votre équipe d’accéder à votre workspace Uday lorsqu’ils s’authentifient avec un compte {domainList}.} other {Permettez aux membres de votre équipe d’accéder à votre workspace Uday lorsqu’ils s’authentifient avec un compte {domainList}.}}"
 
 #: front/components/workspace/sso/AutoJoinToggle.tsx
-msgid "Allow your team members to access your Dust workspace when they authenticate with verified accounts."
-msgstr "Permettez aux membres de votre équipe d’accéder à votre workspace Dust lorsqu’ils s’authentifient avec un compte vérifié."
+msgid "Allow your team members to access your Uday workspace when they authenticate with verified accounts."
+msgstr "Permettez aux membres de votre équipe d’accéder à votre workspace Uday lorsqu’ils s’authentifient avec un compte vérifié."
 
 #: front/components/workspace/sso/AutoJoinToggle.tsx
 msgid "Configure"
@@ -192,5 +192,5 @@ msgid "Disable {connectionType} Single Sign-On"
 msgstr "Désactiver l’authentification unique {connectionType}"
 
 #: front/components/workspace/sso/WorkOSSSOConnection.tsx
-msgid "Anyone with an {connectionType} account won't be able to access your Dust workspace anymore."
-msgstr "Les personnes disposant d’un compte {connectionType} ne pourront plus accéder à votre workspace Dust."
+msgid "Anyone with an {connectionType} account won't be able to access your Uday workspace anymore."
+msgstr "Les personnes disposant d’un compte {connectionType} ne pourront plus accéder à votre workspace Uday."

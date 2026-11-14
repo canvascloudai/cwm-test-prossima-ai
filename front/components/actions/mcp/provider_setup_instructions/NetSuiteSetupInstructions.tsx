@@ -1,16 +1,16 @@
+import { Trans } from "@lingui/react/macro";
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
-} from "@dust-tt/sparkle";
-import { Trans } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
 import { useState } from "react";
 
 const REDIRECT_URIS = [
-  "https://app.dust.tt/oauth/mcp_static/finalize",
-  "https://eu.dust.tt/oauth/mcp_static/finalize",
-  "https://dust.tt/oauth/mcp_static/finalize",
+  "https://uday.prossimatech.com/oauth/mcp_static/finalize",
+  "https://uday.prossimatech.com/oauth/mcp_static/finalize",
+  "https://uday.prossimatech.com/oauth/mcp_static/finalize",
 ];
 
 const ACCOUNT_ID_PLACEHOLDER = "<accountId>";
@@ -77,7 +77,7 @@ export function NetSuiteSetupInstructions() {
                 <p className="text-muted-foreground">
                   <Trans>
                     Install the <strong>MCP Standard Tools SuiteApp</strong>{" "}
-                    from the SuiteApp marketplace. This provides the tools Dust
+                    from the SuiteApp marketplace. This provides the tools Uday
                     will use to interact with your NetSuite account.
                   </Trans>
                 </p>
@@ -96,7 +96,7 @@ export function NetSuiteSetupInstructions() {
                     <strong>MCP Server Connection</strong>,{" "}
                     <strong>OAuth 2.0 Access Tokens</strong>, and{" "}
                     <strong>Login using OAuth 2.0 Access Tokens</strong>. Assign
-                    this role to the user who will authenticate with Dust.
+                    this role to the user who will authenticate with Uday.
                   </Trans>
                 </p>
               </div>
@@ -111,7 +111,7 @@ export function NetSuiteSetupInstructions() {
                     <strong>
                       Setup → Integration → Manage Integrations → New
                     </strong>
-                    . Name it "Dust NetSuite MCP", enable{" "}
+                    . Name it "Uday NetSuite MCP", enable{" "}
                     <strong>OAuth 2.0</strong> as the authentication method, and
                     add these three redirect URIs:
                   </Trans>

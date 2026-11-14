@@ -13,7 +13,7 @@ vi.mock(import("@app/lib/utils/rate_limiter"), async (importOriginal) => ({
 // by the fetch/cors path that `honoApp.request` runs through, but `Referer`
 // passes through to the handler — so we drive the allowed-origin checks with a
 // Referer. The static website URL resolves to "http://fake-url" (set in
-// front/vite.globalSetup.ts via NEXT_PUBLIC_DUST_STATIC_WEBSITE_URL).
+// front/vite.globalSetup.ts via NEXT_PUBLIC_UDAY_STATIC_WEBSITE_URL).
 const ALLOWED_REFERER = "http://fake-url/academy";
 
 // Issue a CSRF token through the GET endpoint (the same secret signs and
@@ -54,7 +54,7 @@ describe("POST /api/marketing/academy/chat", () => {
   const validBody = {
     messages: [],
     contentType: "chapter",
-    title: "Intro to Dust",
+    title: "Intro to Uday",
     content: "Some chapter content.",
     correctAnswers: 0,
     totalQuestions: 0,
@@ -62,8 +62,9 @@ describe("POST /api/marketing/academy/chat", () => {
 
   beforeEach(async () => {
     // Mocked by generic_private_api_tests; import lazily so the mock applies.
-    const { getWorkOSSessionWithSetCookies } =
-      await import("@app/lib/api/workos/user");
+    const { getWorkOSSessionWithSetCookies } = await import(
+      "@app/lib/api/workos/user"
+    );
     vi.mocked(getWorkOSSessionWithSetCookies).mockResolvedValue({
       session: undefined,
       setCookies: [],
@@ -187,7 +188,7 @@ describe("POST /api/marketing/academy/chat", () => {
 
   it("returns 500 when the chat service is not configured", async () => {
     // The request passes origin + CSRF + rate limit + body validation; it then
-    // fails because DUST_MANAGED_ANTHROPIC_API_KEY is unset in the test env
+    // fails because UDAY_MANAGED_ANTHROPIC_API_KEY is unset in the test env
     // (vite.globalSetup.ts resets process.env to a fixed allowlist).
     const csrfToken = await getCsrfToken();
 

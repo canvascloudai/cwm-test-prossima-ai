@@ -1,9 +1,9 @@
 import config from "@app/lib/api/config";
 import { useSearchParam } from "@app/lib/platform";
-import { Button, DustLogoSquare, Icon, Page, Spinner } from "@dust-tt/sparkle";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { Button, Icon, Page, Spinner, UdayLogoSquare } from "@uday-tt/sparkle";
 import { useEffect, useRef, useState } from "react";
 
 const VALIDATION_STATUSES = [
@@ -62,7 +62,7 @@ function ConfirmView({ token }: ConfirmViewProps) {
   const [submitted, setSubmitted] = useState(false);
 
   useEffect(() => {
-    document.title = t`Processing... - Dust`;
+    document.title = t`Processing... - Uday`;
   }, [t]);
 
   useEffect(() => {
@@ -78,7 +78,7 @@ function ConfirmView({ token }: ConfirmViewProps) {
       <main className="z-10 mx-6">
         <div className="flex h-screen flex-col items-center justify-center">
           <div className="flex flex-col items-center gap-6 text-center">
-            <Icon visual={DustLogoSquare} size="lg" />
+            <Icon visual={UdayLogoSquare} size="lg" />
             <div className="flex flex-col items-center gap-4">
               <Page.Header
                 title={
@@ -129,13 +129,13 @@ function ResultView({ status, conversationId, workspaceId }: ResultViewProps) {
   useEffect(() => {
     switch (status) {
       case "approved":
-        document.title = t`Approved - Dust`;
+        document.title = t`Approved - Uday`;
         break;
       case "rejected":
-        document.title = t`Rejected - Dust`;
+        document.title = t`Rejected - Uday`;
         break;
       default:
-        document.title = t`Validation - Dust`;
+        document.title = t`Validation - Uday`;
     }
   }, [status, t]);
 
@@ -159,7 +159,7 @@ function ResultView({ status, conversationId, workspaceId }: ResultViewProps) {
       <main className="z-10 mx-6">
         <div className="flex h-screen flex-col items-center justify-center">
           <div className="flex flex-col items-center gap-6 text-center">
-            <Icon visual={DustLogoSquare} size="lg" />
+            <Icon visual={UdayLogoSquare} size="lg" />
             <div className="flex flex-col items-center gap-4">
               <Page.Header title={<span className={color}>{title}</span>} />
               <p className="text-base text-primary-100">{message}</p>
@@ -206,7 +206,7 @@ function ErrorView({ errorType }: ErrorViewProps) {
   const { t } = useLingui();
 
   useEffect(() => {
-    document.title = t`Validation error - Dust`;
+    document.title = t`Validation error - Uday`;
   }, [t]);
 
   const { title, message } = getErrorContent(errorType, t);
@@ -217,7 +217,7 @@ function ErrorView({ errorType }: ErrorViewProps) {
       <main className="z-10 mx-6">
         <div className="flex h-screen flex-col items-center justify-center">
           <div className="flex flex-col items-center gap-6 text-center">
-            <Icon visual={DustLogoSquare} size="lg" />
+            <Icon visual={UdayLogoSquare} size="lg" />
             <div className="flex flex-col items-center gap-4">
               <Page.Header
                 title={<span className="text-warning-500">{title}</span>}
@@ -225,7 +225,7 @@ function ErrorView({ errorType }: ErrorViewProps) {
               <p className="text-base text-primary-100">{message}</p>
             </div>
             <a href="/">
-              <Button variant="outline" label={t`Back to Dust`} size="sm" />
+              <Button variant="outline" label={t`Back to Uday`} size="sm" />
             </a>
           </div>
         </div>
@@ -243,7 +243,7 @@ function getErrorContent(
       return {
         title: t(msg`Link expired`),
         message: t(
-          msg`This approval link has expired. Please request a new validation email or approve the tool directly in Dust.`
+          msg`This approval link has expired. Please request a new validation email or approve the tool directly in Uday.`
         ),
       };
     case "invalid":
@@ -284,7 +284,7 @@ function getStatusContent(
       return {
         title: t(msg`Link expired`),
         message: t(
-          msg`This approval link has expired. Please request a new validation email or approve the tool directly in Dust.`
+          msg`This approval link has expired. Please request a new validation email or approve the tool directly in Uday.`
         ),
         color: "text-warning-500",
       };

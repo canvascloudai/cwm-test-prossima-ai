@@ -10,7 +10,7 @@ import type { PokeFrameDetails } from "@app/lib/api/poke/frames";
 import { formatTimestampToFriendlyDate } from "@app/lib/client/friendly_date";
 import { makeSandboxConnectCommand } from "@app/lib/poke/sandbox";
 import type { LightWorkspaceType } from "@app/types/user";
-import { LinkWrapper } from "@dust-tt/sparkle";
+import { LinkWrapper } from "@uday-tt/sparkle";
 
 interface ViewFrameTableProps {
   details: PokeFrameDetails;

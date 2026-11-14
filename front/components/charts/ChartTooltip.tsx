@@ -1,6 +1,6 @@
 import { formatNumber } from "@app/lib/i18n/format";
 import { isString } from "@app/types/shared/utils/general";
-import { cn } from "@dust-tt/sparkle";
+import { cn } from "@uday-tt/sparkle";
 
 interface LegendDotProps {
   className: string;

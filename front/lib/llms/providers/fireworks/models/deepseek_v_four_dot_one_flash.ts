@@ -1,9 +1,11 @@
 import { FIREWORKS_DEEPSEEK_V4P1_FLASH_MODEL_CONFIG } from "@app/types/assistant/models/fireworks";
 
-export function WithDustDeepSeekDeepSeekV41FlashConfig<
-  TBase extends abstract new (...args: any[]) => object,
+export function WithUdayDeepSeekDeepSeekV41FlashConfig<
+  TBase extends abstract new (
+    ...args: any[]
+  ) => object,
 >(Base: TBase) {
-  abstract class DustDeepSeekDeepSeekV41Flash extends Base {
+  abstract class UdayDeepSeekDeepSeekV41Flash extends Base {
     static readonly displayName = "DeepSeek V4.1 Flash";
     static readonly description =
       "DeepSeek's V4.1 Flash multimodal Mixture-of-Experts model (552B backbone, 8B/16B active) (served via Fireworks).";
@@ -15,5 +17,5 @@ export function WithDustDeepSeekDeepSeekV41FlashConfig<
     static readonly modelConfig = FIREWORKS_DEEPSEEK_V4P1_FLASH_MODEL_CONFIG;
   }
 
-  return DustDeepSeekDeepSeekV41Flash;
+  return UdayDeepSeekDeepSeekV41Flash;
 }

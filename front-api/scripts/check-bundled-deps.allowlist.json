@@ -1,7 +1,7 @@
 [
   "@anthropic-ai/vertex-sdk",
   "@datadog/browser-logs",
-  "@dust-tt/client",
+  "@uday-tt/client",
   "@elastic/elasticsearch",
   "@elevenlabs/elevenlabs-js",
   "@google-cloud/bigquery",

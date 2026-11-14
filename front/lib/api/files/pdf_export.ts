@@ -4,9 +4,9 @@ import { PDF_FOOTER_HTML } from "@app/lib/api/files/pdf_footer";
 import { generateVizAccessToken } from "@app/lib/api/viz/access_tokens";
 import type { Authenticator } from "@app/lib/auth";
 import {
-  isDustCompanyPlan,
   isEnterprisePlanPrefix,
   isFriendsAndFamilyPlan,
+  isUdayCompanyPlan,
 } from "@app/lib/plans/plan_codes";
 import { FileResource } from "@app/lib/resources/file_resource";
 import logger from "@app/logger/logger";
@@ -108,7 +108,7 @@ export async function exportInteractiveContentFileAsPdf(
   const plan = auth.plan();
   const shouldHideFooter =
     plan &&
-    (isDustCompanyPlan(plan.code) ||
+    (isUdayCompanyPlan(plan.code) ||
       isEnterprisePlanPrefix(plan.code) ||
       isFriendsAndFamilyPlan(plan.code));
   const showFooter = !shouldHideFooter;

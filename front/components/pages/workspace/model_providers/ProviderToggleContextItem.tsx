@@ -3,7 +3,7 @@ import { useTheme } from "@app/components/sparkle/ThemeContext";
 import { getModelMakerDisplayName } from "@app/types/assistant/models/providers";
 import type { WhitelistableModelMakerIdType } from "@app/types/assistant/models/types";
 import type { ProvidersSelection } from "@app/types/provider_selection";
-import { Icon, SettingsList, SliderToggle } from "@dust-tt/sparkle";
+import { Icon, SettingsList, SliderToggle } from "@uday-tt/sparkle";
 
 interface ProviderToggleContextItemProps {
   providerId: WhitelistableModelMakerIdType;

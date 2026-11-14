@@ -1,6 +1,6 @@
 import { FeatureFlagStageChip } from "@app/components/poke/features/stage_chip";
-import { RunPluginDialog } from "@app/components/poke/plugins/RunPluginDialog";
 import { PokeColumnSortableHeader } from "@app/components/poke/PokeColumnSortableHeader";
+import { RunPluginDialog } from "@app/components/poke/plugins/RunPluginDialog";
 import { PokeDataTable } from "@app/components/poke/shadcn/ui/data_table";
 import type { PokeFeatureFlagWorkspaceWithCell } from "@app/hooks/usePokeFeatureFlagWorkspaces";
 import { usePokeFeatureFlagWorkspacesAllCells } from "@app/hooks/usePokeFeatureFlagWorkspaces";
@@ -17,6 +17,7 @@ import {
   isWhitelistableFeature,
   WHITELISTABLE_FEATURES_CONFIG,
 } from "@app/types/shared/feature_flags";
+import type { ColumnDef } from "@tanstack/react-table";
 import {
   Button,
   Chip,
@@ -27,8 +28,7 @@ import {
   LinkWrapper,
   Pencil01,
   Spinner,
-} from "@dust-tt/sparkle";
-import type { ColumnDef } from "@tanstack/react-table";
+} from "@uday-tt/sparkle";
 import { useCallback, useMemo, useState } from "react";
 
 // The workspace-scoped plugin that turns feature flags on and off for one workspace.

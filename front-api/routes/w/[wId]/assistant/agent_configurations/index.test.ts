@@ -36,7 +36,8 @@ const TEST_AGENT_PARAMS = {
   name: "Test Agent",
   description: "Test Agent Description",
   instructions: "Test instructions",
-  pictureUrl: "https://dust.tt/static/systemavatar/test_avatar_1.png",
+  pictureUrl:
+    "https://uday.prossimatech.com/static/systemavatar/test_avatar_1.png",
   status: "active",
   scope: "visible",
   model: TEST_MODEL,
@@ -677,9 +678,9 @@ describe("POST /api/w/:wId/assistant/agent_configurations - additionalRequestedS
             timeFrame: null,
             jsonSchema: null,
             additionalConfiguration: {},
-            dustAppConfiguration: null,
+            udayAppConfiguration: null,
             secretName: null,
-            dustProject: null,
+            udayProject: null,
           },
         ],
         editors: [{ sId: user.sId }],
@@ -744,9 +745,9 @@ describe("POST /api/w/:wId/assistant/agent_configurations - additionalRequestedS
             timeFrame: null,
             jsonSchema: null,
             additionalConfiguration: {},
-            dustAppConfiguration: null,
+            udayAppConfiguration: null,
             secretName: null,
-            dustProject: null,
+            udayProject: null,
           },
         ],
         editors: [{ sId: user.sId }],
@@ -780,9 +781,9 @@ describe("POST /api/w/:wId/assistant/agent_configurations - tools in spaces the 
     timeFrame: null,
     jsonSchema: null,
     additionalConfiguration: {},
-    dustAppConfiguration: null,
+    udayAppConfiguration: null,
     secretName: null,
-    dustProject: null,
+    udayProject: null,
   };
 
   async function setupNonMemberBuilder() {
@@ -869,7 +870,7 @@ describe("POST /api/w/:wId/assistant/agent_configurations - tools in spaces the 
     );
   });
 
-  it("rejects a Dust app that lives in a restricted space", async () => {
+  it("rejects a Uday app that lives in a restricted space", async () => {
     const { workspace, user, globalSpace, restrictedSpace } =
       await setupNonMemberBuilder();
     const app = await AppFactory.basic(workspace, restrictedSpace);
@@ -890,8 +891,8 @@ describe("POST /api/w/:wId/assistant/agent_configurations - tools in spaces the 
             ...BASE_ACTION,
             mcpServerViewId: view.sId,
             name: "run_restricted_app",
-            dustAppConfiguration: {
-              type: "dust_app_run_configuration",
+            udayAppConfiguration: {
+              type: "uday_app_run_configuration",
               appWorkspaceId: workspace.sId,
               appId: app.sId,
             },
@@ -903,7 +904,7 @@ describe("POST /api/w/:wId/assistant/agent_configurations - tools in spaces the 
     expect(response.status).toBe(400);
     const data = await response.json();
     expect(data.error.message).toContain(
-      `User does not have access to the following Dust apps: ${app.sId}`
+      `User does not have access to the following Uday apps: ${app.sId}`
     );
   });
 
@@ -928,7 +929,7 @@ describe("POST /api/w/:wId/assistant/agent_configurations - tools in spaces the 
             ...BASE_ACTION,
             mcpServerViewId: podView.sId,
             name: "pod_tool",
-            dustProject: {
+            udayProject: {
               projectId: restrictedPod.sId,
               workspaceId: workspace.sId,
             },
@@ -944,42 +945,42 @@ describe("POST /api/w/:wId/assistant/agent_configurations - tools in spaces the 
     );
   });
 
-  it.each(["not_a_pod", "vlt"])(
-    "rejects the malformed Pod id %s",
-    async (malformedId) => {
-      const { workspace, user, globalSpace } = await setupNonMemberBuilder();
-      const podView = await MCPServerViewFactory.internal(
-        workspace,
-        "pod_manager",
-        globalSpace
-      );
+  it.each([
+    "not_a_pod",
+    "vlt",
+  ])("rejects the malformed Pod id %s", async (malformedId) => {
+    const { workspace, user, globalSpace } = await setupNonMemberBuilder();
+    const podView = await MCPServerViewFactory.internal(
+      workspace,
+      "pod_manager",
+      globalSpace
+    );
 
-      const response = await postAgent(workspace, {
-        assistant: {
-          ...TEST_AGENT_PARAMS,
-          scope: "hidden",
-          editors: [{ sId: user.sId }],
-          actions: [
-            {
-              ...BASE_ACTION,
-              mcpServerViewId: podView.sId,
-              name: "pod_tool",
-              dustProject: {
-                projectId: malformedId,
-                workspaceId: workspace.sId,
-              },
+    const response = await postAgent(workspace, {
+      assistant: {
+        ...TEST_AGENT_PARAMS,
+        scope: "hidden",
+        editors: [{ sId: user.sId }],
+        actions: [
+          {
+            ...BASE_ACTION,
+            mcpServerViewId: podView.sId,
+            name: "pod_tool",
+            udayProject: {
+              projectId: malformedId,
+              workspaceId: workspace.sId,
             },
-          ],
-        },
-      });
+          },
+        ],
+      },
+    });
 
-      expect(response.status).toBe(400);
-      const data = await response.json();
-      expect(data.error.message).toContain(
-        `User does not have access to the following spaces: ${malformedId}`
-      );
-    }
-  );
+    expect(response.status).toBe(400);
+    const data = await response.json();
+    expect(data.error.message).toContain(
+      `User does not have access to the following spaces: ${malformedId}`
+    );
+  });
 
   it("rejects space ids that alias a readable space through another prefix or workspace", async () => {
     const { workspace, user, globalSpace } = await setupNonMemberBuilder();
@@ -1020,7 +1021,7 @@ describe("POST /api/w/:wId/assistant/agent_configurations - tools in spaces the 
               ...BASE_ACTION,
               mcpServerViewId: podView.sId,
               name: "pod_tool",
-              dustProject: { projectId: aliasedId, workspaceId: workspace.sId },
+              udayProject: { projectId: aliasedId, workspaceId: workspace.sId },
             },
           ],
         },
@@ -1032,27 +1033,27 @@ describe("POST /api/w/:wId/assistant/agent_configurations - tools in spaces the 
     }
   });
 
-  it.each(["not_a_space", "vlt"])(
-    "rejects the malformed additional space id %s",
-    async (malformedId) => {
-      const { workspace, user } = await setupNonMemberBuilder();
+  it.each([
+    "not_a_space",
+    "vlt",
+  ])("rejects the malformed additional space id %s", async (malformedId) => {
+    const { workspace, user } = await setupNonMemberBuilder();
 
-      const response = await postAgent(workspace, {
-        assistant: {
-          ...TEST_AGENT_PARAMS,
-          scope: "hidden",
-          editors: [{ sId: user.sId }],
-          additionalRequestedSpaceIds: [malformedId],
-        },
-      });
+    const response = await postAgent(workspace, {
+      assistant: {
+        ...TEST_AGENT_PARAMS,
+        scope: "hidden",
+        editors: [{ sId: user.sId }],
+        additionalRequestedSpaceIds: [malformedId],
+      },
+    });
 
-      expect(response.status).toBe(400);
-      const data = await response.json();
-      expect(data.error.message).toContain(
-        `User does not have access to the following spaces: ${malformedId}`
-      );
-    }
-  );
+    expect(response.status).toBe(400);
+    const data = await response.json();
+    expect(data.error.message).toContain(
+      `User does not have access to the following spaces: ${malformedId}`
+    );
+  });
 
   it("accepts the same tools once the user is a member of the space", async () => {
     const { workspace, user, restrictedSpace } = await setupNonMemberBuilder();

@@ -1,7 +1,7 @@
 import { checkCollabAccess } from "@app/lib/api/collab/access";
 import { mintCollabTicket } from "@app/lib/api/collab/tickets";
-import { DustFileSystemError } from "@app/lib/api/file_system";
-import { DustFileSystem } from "@app/lib/api/file_system/dust_file_system";
+import { UdayFileSystemError } from "@app/lib/api/file_system";
+import { UdayFileSystem } from "@app/lib/api/file_system/uday_file_system";
 import { Authenticator } from "@app/lib/auth";
 import { FeatureFlagResource } from "@app/lib/resources/feature_flag_resource";
 import { MembershipResource } from "@app/lib/resources/membership_resource";
@@ -196,7 +196,7 @@ describe("recheckAllConnections", () => {
 
   it("does not read the file from storage", async () => {
     const { hocuspocus } = await openConnection();
-    const stat = vi.spyOn(DustFileSystem.prototype, "stat");
+    const stat = vi.spyOn(UdayFileSystem.prototype, "stat");
 
     await recheckAllConnections(hocuspocus);
 
@@ -255,9 +255,9 @@ describe("recheckAllConnections", () => {
   it("closes a connection once its user can only read the file", async () => {
     const { hocuspocus, document } = await openConnection();
     const readOnly = vi
-      .spyOn(DustFileSystem.prototype, "checkWriteAccess")
+      .spyOn(UdayFileSystem.prototype, "checkWriteAccess")
       .mockReturnValue(
-        new Err(new DustFileSystemError("internal", "Read-only mount."))
+        new Err(new UdayFileSystemError("internal", "Read-only mount."))
       );
 
     await recheckAllConnections(hocuspocus);

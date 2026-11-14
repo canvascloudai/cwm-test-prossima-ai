@@ -1,6 +1,6 @@
 import type { ElasticsearchError } from "@app/lib/api/elasticsearch";
 import type { Authenticator } from "@app/lib/auth";
-import { DustError } from "@app/lib/error";
+import { UdayError } from "@app/lib/error";
 import type { PinnedDiscoveryItemInput } from "@app/lib/resources/discovery_item_resource";
 import { DiscoveryItemResource } from "@app/lib/resources/discovery_item_resource";
 import { GroupResource } from "@app/lib/resources/group_resource";
@@ -19,11 +19,11 @@ import { Err, Ok } from "@app/types/shared/result";
 import { assertNever } from "@app/types/shared/utils/assert_never";
 import { removeNulls } from "@app/types/shared/utils/general";
 
-type DiscoveryPinListError = DustError<
+type DiscoveryPinListError = UdayError<
   "group_not_found" | "invalid_id" | "invalid_request_error" | "unauthorized"
 >;
 
-export type DiscoveryPinError = DustError<
+export type DiscoveryPinError = UdayError<
   | "group_not_found"
   | "invalid_id"
   | "invalid_request_error"
@@ -132,9 +132,9 @@ async function canManageGroupPins(
   return (await auth.listPrincipalGroupModelIds()).includes(groupModelId);
 }
 
-function unauthorizedGroupPins(): Err<DustError<"unauthorized">> {
+function unauthorizedGroupPins(): Err<UdayError<"unauthorized">> {
   return new Err(
-    new DustError(
+    new UdayError(
       "unauthorized",
       "Only workspace admins, or managers who belong to the group, can manage pinned discovery items."
     )

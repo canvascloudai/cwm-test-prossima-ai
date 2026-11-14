@@ -283,7 +283,7 @@ sys     0m0.013s
 
 # Filesystem VFS benchmark — 2026-09-29
 
-The corpus is `gs://dust-test-data/dfs-bench/corpus/` (10,000 files, 177.5 MB). The macOS run used
+The corpus is `gs://uday-test-data/dfs-bench/corpus/` (10,000 files, 177.5 MB). The macOS run used
 the local copy at `x/jd/filesystem-benchmark/corpus/`; its manifest SHA-256 matches the GCS manifest:
 `67fdf87da1a1b94bc1f6482f00b912c1010d512a907846e5747ba9c893d8a3c1`.
 Both runs use `x/jd/filesystem-benchmark/benchmark.py --warm-runs 1`. A `first` invocation is not
@@ -340,7 +340,7 @@ Run on a fresh mount for first-touch comparisons.
 
 The container uses image `sha256:148373b79b6c33104967dd56aa9d08ab9c83507e8073e21c4e7678d38c20e15a`
 built from `x/spolu/dfs/gcsfuse/Dockerfile`. It mounted the `dfs-bench/corpus` prefix of
-`dust-test-data` at `/mnt/gcs` using `gcsfuse --implicit-dirs --only-dir dfs-bench/corpus`.
+`uday-test-data` at `/mnt/gcs` using `gcsfuse --implicit-dirs --only-dir dfs-bench/corpus`.
 All workloads passed, including the scratch-object write, file-fsync, close, and unlink tests.
 File `fsync` timings do not establish crash-safe directory entries.
 

@@ -13,7 +13,7 @@ import type { Result } from "@app/types/shared/result";
 import { Err } from "@app/types/shared/result";
 import { TarArchive } from "archiver";
 
-export const FRAME_SOURCE_STAGING_ROOT = "/var/lib/dust/frame-sources";
+export const FRAME_SOURCE_STAGING_ROOT = "/var/lib/uday/frame-sources";
 const FRAME_SOURCE_STAGING_ARCHIVE_NAME = "sources.tar";
 
 type FrameSourceFile = { relativePath: string; content: Buffer };

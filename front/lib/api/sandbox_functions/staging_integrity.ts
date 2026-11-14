@@ -13,7 +13,7 @@ import { Err, Ok } from "@app/types/shared/result";
 // itself (`set -e`, sha256sum cannot open the swapped target as agent-proxied), a swap after the
 // capture no longer hashes equal.
 
-const HASH_MARKER = "__DUST_STAGING_SHA256__";
+const HASH_MARKER = "__UDAY_STAGING_SHA256__";
 const SHA256SUM_BIN = "/usr/bin/sha256sum";
 
 export type StagingHashes = Record<string, string>;

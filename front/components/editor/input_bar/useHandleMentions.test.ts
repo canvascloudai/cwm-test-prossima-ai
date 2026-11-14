@@ -105,7 +105,7 @@ function renderMentions(options: {
   selectedAgent?: RichAgentMention | null;
 }) {
   const allAgents = options.allAgents ?? [
-    makeAgent(GLOBAL_AGENTS_SID.DUST),
+    makeAgent(GLOBAL_AGENTS_SID.UDAY),
     makeAgent("agent_a"),
     makeAgent("agent_b"),
     makeAgent("agent_custom"),

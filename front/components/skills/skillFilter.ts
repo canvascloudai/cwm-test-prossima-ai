@@ -76,8 +76,8 @@ export const SKILL_SEARCH_TABS = [
   {
     id: "default",
     label: msg({
-      message: "Dust",
-      context: "tab of the skills provided by Dust",
+      message: "Uday",
+      context: "tab of the skills provided by Uday",
     }),
     filters: { status: ["active"], codeDefinedOnly: true },
   },

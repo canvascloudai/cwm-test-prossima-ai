@@ -539,7 +539,7 @@ describe("streamErrorToErrorEvent", () => {
     expect(result.content.errorSource).toBe("unknown");
   });
 
-  it("maps file download failures to a retryable Dust server_error", () => {
+  it("maps file download failures to a retryable Uday server_error", () => {
     const err = new APIError(
       400,
       {
@@ -557,29 +557,26 @@ describe("streamErrorToErrorEvent", () => {
       "server_error"
     );
     expect(streamErrorToErrorEvent(metadata, err).content.errorSource).toBe(
-      "dust"
+      "uday"
     );
   });
 
   it.each([
-    [400, "invalid_request_error", "dust"],
-    [422, "invalid_request_error", "dust"],
-    [401, "authentication_error", "dust"],
-    [403, "permission_error", "dust"],
-    [404, "not_found_error", "dust"],
-    [413, "invalid_request_error", "dust"],
-    [418, "invalid_request_error", "dust"],
-    [429, "rate_limit_error", "dust"],
+    [400, "invalid_request_error", "uday"],
+    [422, "invalid_request_error", "uday"],
+    [401, "authentication_error", "uday"],
+    [403, "permission_error", "uday"],
+    [404, "not_found_error", "uday"],
+    [413, "invalid_request_error", "uday"],
+    [418, "invalid_request_error", "uday"],
+    [429, "rate_limit_error", "uday"],
     [503, "overloaded_error", "provider"],
-  ] as const)(
-    "maps HTTP %i to %s from %s",
-    (status, expectedType, errorSource) => {
-      const err = new APIError(status, {}, "http failure", undefined, null);
-      const result = streamErrorToErrorEvent(metadata, err);
-      expect(result.content.type).toBe(expectedType);
-      expect(result.content.errorSource).toBe(errorSource);
-    }
-  );
+  ] as const)("maps HTTP %i to %s from %s", (status, expectedType, errorSource) => {
+    const err = new APIError(status, {}, "http failure", undefined, null);
+    const result = streamErrorToErrorEvent(metadata, err);
+    expect(result.content.type).toBe(expectedType);
+    expect(result.content.errorSource).toBe(errorSource);
+  });
 
   it("maps a generic 5xx status to server_error", () => {
     const err = new APIError(500, {}, "kaboom", undefined, null);

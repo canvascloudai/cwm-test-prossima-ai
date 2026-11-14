@@ -1,6 +1,6 @@
 # DFS search testbench
 
-**Execution requirement:** Deploy and run all builds, correctness checks, recovery tests, and benchmarks directly on GCP resources in project `dust-dev`. Pass `--project=dust-dev` explicitly to GCP commands. Do not run local tests, benchmarks, or Docker validation. Local work is limited to editing, preparing uploads, orchestration, and reviewing exported evidence. Run the commands below on the GCP VM; see [deployment instructions](../DEPLOYMENT.md).
+**Execution requirement:** Deploy and run all builds, correctness checks, recovery tests, and benchmarks directly on GCP resources in project `uday-dev`. Pass `--project=uday-dev` explicitly to GCP commands. Do not run local tests, benchmarks, or Docker validation. Local work is limited to editing, preparing uploads, orchestration, and reviewing exported evidence. Run the commands below on the GCP VM; see [deployment instructions](../DEPLOYMENT.md).
 
 This is an executable experiment for native Lance queries with real DFS authorization. It follows the existing filesystem benchmark's seeded fixtures, correctness gates, raw results, and isolated output directories. See the [design doc](../LANCEDB_SEARCH_DESIGN.md) for the Core/Qdrant comparison and architecture choices.
 

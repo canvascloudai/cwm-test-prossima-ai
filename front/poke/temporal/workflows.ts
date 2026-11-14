@@ -29,7 +29,7 @@ const {
 const {
   deleteConversationsActivity,
   deleteWorkspaceActivity,
-  deleteRunOnDustAppsActivity,
+  deleteRunOnUdayAppsActivity,
 } = longActivityProxies;
 
 export async function scrubDataSourceWorkflow({
@@ -71,7 +71,7 @@ export async function deleteWorkspaceWorkflow({
   await deleteSkillsActivity({ workspaceId });
   await deleteRemoteMCPServersActivity({ workspaceId });
   await deleteAgentsActivity({ workspaceId });
-  await deleteRunOnDustAppsActivity({ workspaceId });
+  await deleteRunOnUdayAppsActivity({ workspaceId });
   await deleteAppsActivity({ workspaceId });
   await deleteWorkspaceUserMetadataActivity({ workspaceId });
   await deleteTagsActivity({ workspaceId });

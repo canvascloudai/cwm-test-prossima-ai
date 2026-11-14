@@ -1,15 +1,15 @@
 // @vitest-environment node
 import { documentSchema } from "@app/components/editor/document/content";
 import {
-  loadDfm,
-  loggableRefusal,
-  saveDfm,
-  isWritableThread,
-} from "@app/components/editor/document/dfm_persistence";
-import {
   getDocumentJSONComments,
   withDocumentJSONComments,
 } from "@app/components/editor/document/DocumentComments";
+import {
+  isWritableThread,
+  loadDfm,
+  loggableRefusal,
+  saveDfm,
+} from "@app/components/editor/document/dfm_persistence";
 import type { DfmComment } from "@app/lib/markdown/dfm";
 import { parseDfm } from "@app/lib/markdown/dfm";
 import { FIXTURE, FIXTURES } from "@app/lib/markdown/dfm/tests/dfm.test_utils";
@@ -407,14 +407,11 @@ describe("saveDfm", () => {
     "*foo :comment-start{id=c1}bar:comment-end{id=c1}* end",
     "**:comment-start{id=c1}bar:comment-end{id=c1}** end",
     "[foo :comment-start{id=c1}bar:comment-end{id=c1}](https://example.com) end",
-  ])(
-    "keeps anchors inside the formatting of the text they comment: %s",
-    (body) => {
-      const source = `${body}\n\n${OPEN_THREAD}`;
+  ])("keeps anchors inside the formatting of the text they comment: %s", (body) => {
+    const source = `${body}\n\n${OPEN_THREAD}`;
 
-      expect(roundTrip(source)).toBe(source);
-    }
-  );
+    expect(roundTrip(source)).toBe(source);
+  });
 
   it("keeps message signatures through load and save", () => {
     const signed = FIXTURES.find(({ name }) => name === "signed_comments.md");

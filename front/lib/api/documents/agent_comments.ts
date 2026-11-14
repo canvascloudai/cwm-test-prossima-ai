@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { signDfmAgentCommentMessage } from "@app/lib/api/documents/comment_signatures";
 import type { DfmStoredDocumentError } from "@app/lib/api/documents/read_write";
 import { writeDocumentChange } from "@app/lib/api/documents/read_write";
-import type { DustFileSystem } from "@app/lib/api/file_system/dust_file_system";
+import type { UdayFileSystem } from "@app/lib/api/file_system/uday_file_system";
 import type { Authenticator } from "@app/lib/auth";
 import type { DfmMessage } from "@app/lib/markdown/dfm";
 import { anchorComment } from "@app/lib/markdown/dfm";
@@ -74,7 +74,7 @@ async function signAgentMessage(
  */
 export async function addAgentComment(
   auth: Authenticator,
-  dustFs: DustFileSystem,
+  udayFs: UdayFileSystem,
   {
     agent,
     scopedPath,
@@ -95,7 +95,7 @@ export async function addAgentComment(
   let signedMessage: DfmMessage | null = null;
   return writeDocumentChange(
     auth,
-    dustFs,
+    udayFs,
     scopedPath,
     async ({ document, filePath }) => {
       const anchored = anchorComment({
@@ -154,7 +154,7 @@ export async function addAgentComment(
  */
 export async function replyToAgentComment(
   auth: Authenticator,
-  dustFs: DustFileSystem,
+  udayFs: UdayFileSystem,
   {
     agent,
     scopedPath,
@@ -169,7 +169,7 @@ export async function replyToAgentComment(
 ): Promise<Result<undefined, DfmAgentCommentError | DfmStoredDocumentError>> {
   return writeDocumentChange(
     auth,
-    dustFs,
+    udayFs,
     scopedPath,
     async ({ document, filePath }) => {
       const thread = document.comments.find(({ id }) => id === commentId);

@@ -46,7 +46,7 @@ vi.mock("@app/lib/platform", () => ({
 }));
 
 vi.mock("@app/lib/cookies", () => ({
-  DUST_HAS_SESSION: "dust-session",
+  UDAY_HAS_SESSION: "uday-session",
   hasSessionIndicator: () => true,
 }));
 
@@ -73,7 +73,7 @@ vi.mock("@app/lib/swr/user", () => ({
 }));
 
 vi.mock("react-cookie", () => ({
-  useCookies: () => [{ "dust-session": "1" }],
+  useCookies: () => [{ "uday-session": "1" }],
 }));
 
 const user = {
@@ -141,7 +141,7 @@ describe("PublicFrameRenderer", () => {
       shareToken: "share-token",
       title: "Frame",
       workspaceId: "w_current",
-      vizUrl: "https://viz.dust.tt",
+      vizUrl: "https://viz.uday.prossimatech.com",
     };
     const { rerender } = render(createElement(PublicFrameRenderer, props));
 
@@ -167,7 +167,7 @@ describe("PublicFrameRenderer", () => {
         shareToken: "share-token",
         title: "Frame",
         workspaceId: "w_current",
-        vizUrl: "https://viz.dust.tt",
+        vizUrl: "https://viz.uday.prossimatech.com",
       })
     );
 
@@ -200,7 +200,7 @@ describe("PublicFrameRenderer", () => {
         shareToken: "share-token",
         title: "Frame",
         workspaceId: "w_current",
-        vizUrl: "https://viz.dust.tt",
+        vizUrl: "https://viz.uday.prossimatech.com",
       })
     );
 
@@ -216,7 +216,7 @@ describe("PublicFrameRenderer", () => {
         shareToken: "share-token",
         title: "Frame",
         workspaceId: "w_current",
-        vizUrl: "https://viz.dust.tt",
+        vizUrl: "https://viz.uday.prossimatech.com",
       })
     );
 
@@ -234,7 +234,7 @@ describe("PublicFrameRenderer", () => {
         shareToken: "share-token",
         title: "Frame",
         workspaceId: "w_current",
-        vizUrl: "https://viz.dust.tt",
+        vizUrl: "https://viz.uday.prossimatech.com",
       })
     );
 

@@ -5,6 +5,7 @@ import { usePodFileTabs } from "@app/hooks/usePodFileTabs";
 import type { PodFileTab } from "@app/types/pod_file_tab";
 import { makePodFileTabValue } from "@app/types/pod_file_tab";
 import type { LightWorkspaceType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -13,8 +14,7 @@ import {
   Edit04,
   NavTabPillTrigger,
   XClose,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useState } from "react";
 
 interface PodFileTabNavTriggerProps {

@@ -13,7 +13,7 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import { Clock, User } from "lucide-react";
 
 interface PluginRunDetailsModalProps {

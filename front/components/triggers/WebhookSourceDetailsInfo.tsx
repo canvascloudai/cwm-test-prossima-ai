@@ -9,11 +9,13 @@ import { CLIENT_SIDE_WEBHOOK_PRESETS } from "@app/lib/triggers/webhooks_client_s
 import { buildWebhookUrl, normalizeWebhookIcon } from "@app/lib/webhook_source";
 import type { WebhookSourceViewForAdminType } from "@app/types/triggers/webhooks";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   ActionIcons,
   Button,
   Chip,
   Clipboard,
+  cn,
   Eye,
   EyeOff,
   IconPicker,
@@ -25,10 +27,8 @@ import {
   PopoverTrigger,
   Separator,
   TextArea,
-  cn,
   useCopyToClipboard,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useMemo, useState } from "react";
 import { useController, useFormContext } from "react-hook-form";
 

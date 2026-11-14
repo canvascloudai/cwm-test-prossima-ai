@@ -1,7 +1,7 @@
 "use client";
 
-import type { RegularButtonProps } from "@dust-tt/sparkle";
-import { Button } from "@dust-tt/sparkle";
+import type { RegularButtonProps } from "@uday-tt/sparkle";
+import { Button } from "@uday-tt/sparkle";
 import { appendUTMParams } from "@marketing/lib/utils/utm";
 
 const UTMButton = ({ href, ...props }: RegularButtonProps) => {

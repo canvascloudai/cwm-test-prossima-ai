@@ -146,8 +146,8 @@ msgid "When your subscription wraps up, your connections and team member access 
 msgstr "When your subscription wraps up, your connections and team member access will be removed. Subscribe now to keep everything."
 
 #: front/components/navigation/TrialBanner.tsx
-msgid "Subscribe to Dust"
-msgstr "Subscribe to Dust"
+msgid "Subscribe to Uday"
+msgstr "Subscribe to Uday"
 
 #: front/components/navigation/TrialBanner.tsx
 msgid "Resume subscription"

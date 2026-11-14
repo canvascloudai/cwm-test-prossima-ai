@@ -4,6 +4,7 @@ import { tagsSorter } from "@app/lib/utils";
 import type { TagType } from "@app/types/tag";
 import type { WorkspaceType } from "@app/types/user";
 import { isAdmin } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Chip,
@@ -17,8 +18,7 @@ import {
   DropdownMenuTrigger,
   Plus,
   Spinner,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import type { KeyboardEvent } from "react";
 import { useMemo, useState } from "react";
 

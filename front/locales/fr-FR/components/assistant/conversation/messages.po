@@ -80,8 +80,8 @@ msgid "Auto-switched to Standard"
 msgstr "Basculé automatiquement sur Standard"
 
 #: front/components/assistant/conversation/AgentMessage.tsx
-msgid "You have reached your Premium model limit for the current 7-day window, so Dust ran this message on a Standard model instead."
-msgstr "Vous avez atteint votre limite de modèles Premium pour la période de 7 jours en cours. Dust a donc utilisé un modèle Standard pour ce message."
+msgid "You have reached your Premium model limit for the current 7-day window, so Uday ran this message on a Standard model instead."
+msgstr "Vous avez atteint votre limite de modèles Premium pour la période de 7 jours en cours. Uday a donc utilisé un modèle Standard pour ce message."
 
 #: front/components/assistant/conversation/AgentMessage.tsx
 msgid "<0>View your Premium model usage in Analytics</0>."
@@ -96,8 +96,8 @@ msgid "This conversation reached its size limit"
 msgstr "Cette conversation a atteint sa taille maximale"
 
 #: front/components/assistant/conversation/AgentMessage.tsx
-msgid "Dust had to trim part of the tool output used to generate this message to fit the model's context window. This usually happens when a search or other tool returns more data than the model can process at once."
-msgstr "Dust a dû tronquer une partie du résultat d’outil utilisé pour générer ce message afin de respecter la fenêtre de contexte du modèle. Cela arrive généralement quand une recherche ou un autre outil renvoie plus de données que le modèle ne peut en traiter en une fois."
+msgid "Uday had to trim part of the tool output used to generate this message to fit the model's context window. This usually happens when a search or other tool returns more data than the model can process at once."
+msgstr "Uday a dû tronquer une partie du résultat d’outil utilisé pour générer ce message afin de respecter la fenêtre de contexte du modèle. Cela arrive généralement quand une recherche ou un autre outil renvoie plus de données que le modèle ne peut en traiter en une fois."
 
 #: front/components/assistant/conversation/AgentMessage.tsx
 msgid "For best accuracy, first use <0>/compact</0> to summarize this conversation and free up context. If needed, start a fresh conversation or narrow your request."
@@ -301,12 +301,12 @@ msgid "{userName} branched this conversation: <0>{childConversationTitle}</0>"
 msgstr "{userName} a créé une branche de cette conversation : <0>{childConversationTitle}</0>"
 
 #: front/components/assistant/conversation/ConversationLayout.tsx
-msgid "Dust - {conversationTitle}"
-msgstr "Dust - {conversationTitle}"
+msgid "Uday - {conversationTitle}"
+msgstr "Uday - {conversationTitle}"
 
 #: front/components/assistant/conversation/ConversationLayout.tsx
-msgid "Dust - New conversation"
-msgstr "Dust - Nouvelle conversation"
+msgid "Uday - New conversation"
+msgstr "Uday - Nouvelle conversation"
 
 #: front/components/assistant/conversation/ConversationLayout.tsx
 msgid "Something unexpected happened"
@@ -317,8 +317,8 @@ msgid "Try refreshing the page to continue your conversation."
 msgstr "Actualisez la page pour poursuivre votre conversation."
 
 #: front/components/assistant/conversation/ConversationLayout.tsx
-msgid "Still having trouble? Reach out at support@dust.tt"
-msgstr "Le problème persiste ? Contactez-nous à support@dust.tt"
+msgid "Still having trouble? Reach out at ashish@prossimatech.com"
+msgstr "Le problème persiste ? Contactez-nous à ashish@prossimatech.com"
 
 #: front/components/assistant/conversation/ConversationMenu.tsx
 msgid "Link copied!"
@@ -726,16 +726,16 @@ msgid "Share details"
 msgstr "Donnez plus de détails"
 
 #: front/components/assistant/conversation/FeedbackSelector.tsx
-msgid "Share conversation with the Dust team"
-msgstr "Partager la conversation avec l’équipe Dust"
+msgid "Share conversation with the Uday team"
+msgstr "Partager la conversation avec l’équipe Uday"
 
 #: front/components/assistant/conversation/FeedbackSelector.tsx
 msgid "Share conversation with the agent’s editors"
 msgstr "Partager la conversation avec les éditeurs de l’agent"
 
 #: front/components/assistant/conversation/FeedbackSelector.tsx
-msgid "Helps the Dust team improve {agentName}"
-msgstr "Aide l’équipe Dust à améliorer {agentName}"
+msgid "Helps the Uday team improve {agentName}"
+msgstr "Aide l’équipe Uday à améliorer {agentName}"
 
 #: front/components/assistant/conversation/FeedbackSelector.tsx
 msgid "Helps editors improve the agent"
@@ -1289,8 +1289,8 @@ msgid "Rate limit exceeded"
 msgstr "Limite de requêtes dépassée"
 
 #: front/components/assistant/conversation/agentErrorMessages.ts
-msgid "Your workspace has run out of credits. Purchase more credits to continue using Dust."
-msgstr "Votre workspace n’a plus de crédits. Achetez des crédits pour continuer à utiliser Dust."
+msgid "Your workspace has run out of credits. Purchase more credits to continue using Uday."
+msgstr "Votre workspace n’a plus de crédits. Achetez des crédits pour continuer à utiliser Uday."
 
 #: front/components/assistant/conversation/agentErrorMessages.ts
 msgid "Your workspace has run out of credits. Contact your administrator to purchase more credits."

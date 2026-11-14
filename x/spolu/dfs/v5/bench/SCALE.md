@@ -96,7 +96,7 @@ generation, and their paths stayed hotter, so they are not directly interchangea
 
 Synthetic measurements on 2026-10-07, using the real `dfs-core` Builder and Tree evaluator. All six cases completed, verified two million allow/deny decisions each, and restored prior interactive service states.
 
-Each case ran as a fresh x86-64 process on the dust-dev workload VM (n2-standard-8, 32 GiB). Containers had no network and a 20 GiB memory limit, with no concurrent builds/tests. The single-threaded benchmark uses deterministic, unique UUIDv4-shaped fixture IDs; production IDs remain random UUIDv4.
+Each case ran as a fresh x86-64 process on the uday-dev workload VM (n2-standard-8, 32 GiB). Containers had no network and a 20 GiB memory limit, with no concurrent builds/tests. The single-threaded benchmark uses deterministic, unique UUIDv4-shaped fixture IDs; production IDs remain random UUIDv4.
 
 The topology is one directory chain plus leaf fanout. Shallow cases attach grants to 1% of nodes, using up to 64 shared explicit sets. Deep cases attach grants to 10%, using up to 65,536 sets. Every allow query must reach the root grant; deny queries also walk the chain. Shared ancestors stay hot, so these figures do not predict arbitrary-tree or RPC throughput. Timings include deterministic query-ID generation.
 

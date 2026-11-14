@@ -103,8 +103,9 @@ async function setupSsoEnforcedWorkspace() {
     workspace: enterpriseWorkspace,
   });
 
-  const { getWorkOSSessionWithSetCookies } =
-    await import("@app/lib/api/workos/user");
+  const { getWorkOSSessionWithSetCookies } = await import(
+    "@app/lib/api/workos/user"
+  );
   const { session } = await getWorkOSSessionWithSetCookies(undefined);
   assert(session, "Expected a mocked session.");
   vi.mocked(getWorkOSSessionWithSetCookies).mockResolvedValue({

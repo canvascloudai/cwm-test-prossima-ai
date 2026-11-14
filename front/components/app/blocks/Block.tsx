@@ -7,6 +7,8 @@ import type {
 } from "@app/types/app";
 import type { BlockType, RunType } from "@app/types/run";
 import type { WorkspaceType } from "@app/types/user";
+import { plural } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import {
   Button,
   ChevronDown,
@@ -17,9 +19,7 @@ import {
   RefreshCw02,
   Spinner,
   Trash01,
-} from "@dust-tt/sparkle";
-import { plural } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useEffect, useState } from "react";
 
 import Output from "./Output";

@@ -4,23 +4,23 @@ import { isDevelopment } from "@app/types/shared/env";
 import { isString } from "@app/types/shared/utils/general";
 
 /**
- * Explicit Dust app origins that may receive OAuth finalize postMessage
+ * Explicit Uday app origins that may receive OAuth finalize postMessage
  * handoffs. Intentionally narrower than the CORS allowlist (which includes
  * third-party surfaces such as Zendesk and Chrome extensions that must not
  * receive a bearer connection id).
  */
-const TRUSTED_DUST_OPENER_ORIGINS = new Set<string>([
-  "https://app.dust.tt",
-  "https://dust.tt",
-  "https://eu.dust.tt",
-  "https://front-edge.dust.tt",
-  "https://eu.front-edge.dust.tt",
-  "https://front-ext.dust.tt",
+const TRUSTED_UDAY_OPENER_ORIGINS = new Set<string>([
+  "https://uday.prossimatech.com",
+  "https://uday.prossimatech.com",
+  "https://uday.prossimatech.com",
+  "https://uday.prossimatech.com",
+  "https://uday.prossimatech.com",
+  "https://front-ext.uday.prossimatech.com",
 ]);
 
-const TRUSTED_DUST_OPENER_ORIGIN_PATTERNS = [
+const TRUSTED_UDAY_OPENER_ORIGIN_PATTERNS = [
   // Staging / preview deployments.
-  /^https:\/\/[a-z0-9-]+\.preview\.dust\.tt$/i,
+  /^https:\/\/[a-z0-9-]+\.preview\.uday\.tt$/i,
 ] as const;
 
 const LOCAL_DEV_ORIGIN_PATTERN =
@@ -37,9 +37,9 @@ function originOfConfiguredAppUrl(): string | null {
 
 /**
  * Returns true when `value` is exactly an origin string (scheme + host +
- * optional port, no path/query/hash) for a trusted Dust surface.
+ * optional port, no path/query/hash) for a trusted Uday surface.
  */
-export function isTrustedDustOpenerOrigin(value: string): boolean {
+export function isTrustedUdayOpenerOrigin(value: string): boolean {
   let origin: string;
   try {
     const parsed = new URL(value);
@@ -52,12 +52,12 @@ export function isTrustedDustOpenerOrigin(value: string): boolean {
     return false;
   }
 
-  if (TRUSTED_DUST_OPENER_ORIGINS.has(origin)) {
+  if (TRUSTED_UDAY_OPENER_ORIGINS.has(origin)) {
     return true;
   }
 
   if (
-    TRUSTED_DUST_OPENER_ORIGIN_PATTERNS.some((pattern) => pattern.test(origin))
+    TRUSTED_UDAY_OPENER_ORIGIN_PATTERNS.some((pattern) => pattern.test(origin))
   ) {
     return true;
   }
@@ -77,7 +77,7 @@ export function isTrustedDustOpenerOrigin(value: string): boolean {
 /**
  * @cc [owner:sflory,label:security] oauth-opener-origin-allowlist
  * `openerOrigin` accepted at OAuth setup and used as `postMessage` targetOrigin
- * MUST pass `isTrustedDustOpenerOrigin`. Untrusted or malformed values MUST be
+ * MUST pass `isTrustedUdayOpenerOrigin`. Untrusted or malformed values MUST be
  * rejected at setup (not persisted) and MUST NOT be used as postMessage targets
  * at finalize. Caller-supplied `extraConfig.opener_origin` MUST NOT be persisted.
  */
@@ -85,11 +85,11 @@ export function resolveOAuthPostMessageTargetOrigin(
   rawOpenerOrigin: unknown,
   fallbackOrigin: string
 ): string | null {
-  if (isString(rawOpenerOrigin) && isTrustedDustOpenerOrigin(rawOpenerOrigin)) {
+  if (isString(rawOpenerOrigin) && isTrustedUdayOpenerOrigin(rawOpenerOrigin)) {
     return rawOpenerOrigin;
   }
 
-  if (isTrustedDustOpenerOrigin(fallbackOrigin)) {
+  if (isTrustedUdayOpenerOrigin(fallbackOrigin)) {
     return fallbackOrigin;
   }
 

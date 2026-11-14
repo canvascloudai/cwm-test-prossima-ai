@@ -21,7 +21,7 @@ import { inferProjectTaskSourceFromUrl } from "@app/lib/api/actions/servers/pod_
 import { resolveAgentIdByName } from "@app/lib/api/agents/search";
 import config from "@app/lib/api/config";
 import { Authenticator } from "@app/lib/auth";
-import { DustError } from "@app/lib/error";
+import { UdayError } from "@app/lib/error";
 import { startAgentForProjectTask } from "@app/lib/project_task/start_agent";
 import type { UpdateBlob } from "@app/lib/resources/project_task_resource";
 import { ProjectTaskResource } from "@app/lib/resources/project_task_resource";
@@ -105,7 +105,7 @@ async function resolveAssigneeUpdate(
   space: SpaceResource,
   workspaceId: string,
   itemUserId: string | null | undefined
-): Promise<Result<{ userId?: number | null }, DustError<"user_not_member">>> {
+): Promise<Result<{ userId?: number | null }, UdayError<"user_not_member">>> {
   if (itemUserId === undefined) {
     return new Ok({ userId: undefined });
   }
@@ -118,7 +118,7 @@ async function resolveAssigneeUpdate(
   );
   if (!space.isMember(userAuth)) {
     return new Err(
-      new DustError(
+      new UdayError(
         "user_not_member",
         `User ${itemUserId} is not a member of the Pod.`
       )
@@ -147,7 +147,7 @@ export async function buildTaskUpdatePayload(
   row: ProjectTaskResource,
   item: PodTaskUpdateItem,
   agentConfigId: string | null
-): Promise<Result<{ taskUpdates: UpdateBlob }, DustError<"user_not_member">>> {
+): Promise<Result<{ taskUpdates: UpdateBlob }, UdayError<"user_not_member">>> {
   const actorUserId = auth.user()?.id ?? null;
   const workspaceId = auth.getNonNullableWorkspace().sId;
 
@@ -209,12 +209,12 @@ export function createProjectTasksTools(
       assigneeFilter = "mine",
       statusFilter = "all",
       daysAgo = 7,
-      dustPod,
+      udayPod,
     }) => {
       return withErrorHandling(async () => {
         const contextRes = await getPod(auth, {
           toolContext,
-          dustPod,
+          udayPod,
         });
         if (contextRes.isErr()) {
           return contextRes;
@@ -282,11 +282,11 @@ export function createProjectTasksTools(
       }, "Failed to list tasks");
     },
 
-    [CREATE_TASKS_TOOL_NAME]: async ({ creatorType, tasks, dustPod }) => {
+    [CREATE_TASKS_TOOL_NAME]: async ({ creatorType, tasks, udayPod }) => {
       return withErrorHandling(async () => {
         const contextRes = await getWritablePodContext(auth, {
           toolContext,
-          dustPod,
+          udayPod,
         });
         if (contextRes.isErr()) {
           return contextRes;
@@ -398,11 +398,11 @@ export function createProjectTasksTools(
       }, "Failed to create tasks");
     },
 
-    [UPDATE_TASKS_TOOL_NAME]: async ({ tasks, dustPod }) => {
+    [UPDATE_TASKS_TOOL_NAME]: async ({ tasks, udayPod }) => {
       return withErrorHandling(async () => {
         const contextRes = await getWritablePodContext(auth, {
           toolContext,
-          dustPod,
+          udayPod,
         });
         if (contextRes.isErr()) {
           return contextRes;
@@ -466,12 +466,12 @@ export function createProjectTasksTools(
       taskId,
       agentName,
       customMessage,
-      dustPod,
+      udayPod,
     }) => {
       return withErrorHandling(async () => {
         const contextRes = await getWritablePodContext(auth, {
           toolContext,
-          dustPod,
+          udayPod,
         });
         if (contextRes.isErr()) {
           return contextRes;

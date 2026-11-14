@@ -1,4 +1,4 @@
-import { cn, Spinner } from "@dust-tt/sparkle";
+import { cn, Spinner } from "@uday-tt/sparkle";
 
 interface SummaryCardProps {
   className?: string;

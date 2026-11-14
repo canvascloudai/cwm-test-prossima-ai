@@ -4,6 +4,7 @@ import { TRACKING_AREAS, withTracking } from "@app/lib/tracking";
 import { WEBHOOK_PROVIDERS } from "@app/lib/triggers/webhooks";
 import { CLIENT_SIDE_WEBHOOK_PRESETS } from "@app/lib/triggers/webhooks_client_side";
 import type { WebhookProvider } from "@app/types/triggers/webhooks";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   ActionCard,
   Button,
@@ -14,8 +15,7 @@ import {
   DialogTitle,
   Plus,
   SearchInput,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useMemo, useRef, useState } from "react";
 
 type TriggerOption = {

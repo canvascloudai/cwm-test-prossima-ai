@@ -226,7 +226,7 @@ export class ConversationFactory {
     // Sequelize's `silent: true` suppresses both the automatic updatedAt and any
     // explicitly-provided value for managed timestamp fields, so the column never
     // gets updated. Raw SQL is the only reliable way to backdate timestamps in tests.
-    // oxlint-disable-next-line dust/noRawSql -- see comment above
+    // oxlint-disable-next-line uday/noRawSql -- see comment above
     await frontSequelize.query(
       `UPDATE conversations SET "updatedAt" = :updatedAt WHERE id = :id AND "workspaceId" = :workspaceId`,
       {
@@ -260,7 +260,7 @@ export class ConversationFactory {
         },
       },
     });
-    // oxlint-disable-next-line dust/noRawSql -- Raw SQL is the only reliable way to backdate timestamps in tests.
+    // oxlint-disable-next-line uday/noRawSql -- Raw SQL is the only reliable way to backdate timestamps in tests.
     await frontSequelize.query(
       `UPDATE agent_step_contents SET "createdAt" = :createdAt, "updatedAt" = :createdAt WHERE id = :id AND "workspaceId" = :workspaceId`,
       {
@@ -298,7 +298,7 @@ export class ConversationFactory {
     origin?: UserMessageOrigin;
     rank?: number;
     createdAt?: Date;
-    // Posted by Dust on the user's behalf, so no author on the row.
+    // Posted by Uday on the user's behalf, so no author on the row.
     authorless?: boolean;
     authMethod?: string | null;
     agenticMessageType?: "run_agent" | "agent_handover";
@@ -746,8 +746,9 @@ const createUserMessage = async ({
             userContextUsername: "soupinou",
             userContextTimezone: "Europe/Paris",
             userContextFullName: "Soupinou",
-            userContextEmail: "soupinou@dust.tt",
-            userContextProfilePictureUrl: "https://dust.tt/soupinou",
+            userContextEmail: "soupinou@prossimatech.com",
+            userContextProfilePictureUrl:
+              "https://uday.prossimatech.com/soupinou",
             userContextOrigin: "web",
             clientSideMCPServerIds: [], // TODO(MCP Clean-up): Rename field in DB.
           },

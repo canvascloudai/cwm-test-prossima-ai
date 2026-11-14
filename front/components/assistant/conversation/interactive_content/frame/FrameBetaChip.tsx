@@ -1,11 +1,11 @@
-import { Chip, Tooltip } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { Chip, Tooltip } from "@uday-tt/sparkle";
 
 const FRAMES_BETA_URL =
-  "https://app.dust.tt/share/frame/c5d83f0e-4825-4c6f-b33a-6841b1490d19";
+  "https://uday.prossimatech.com/share/frame/c5d83f0e-4825-4c6f-b33a-6841b1490d19";
 
 /**
- * Marks a Frame that declares functions as beta, wherever Dust renders the chrome around it.
+ * Marks a Frame that declares functions as beta, wherever Uday renders the chrome around it.
  * Links out to the Frame documenting the beta, in a new tab so the Frame being viewed stays open.
  */
 export function FrameBetaChip() {

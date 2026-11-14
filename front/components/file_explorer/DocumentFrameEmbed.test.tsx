@@ -20,7 +20,9 @@ vi.mock("@app/lib/swr/spaces", () => ({
 }));
 
 const owner = { sId: "w_1" } as LightWorkspaceType;
-const AUTH = { vizUrl: "https://viz.dust.tt" } as AuthContextValue;
+const AUTH = {
+  vizUrl: "https://viz.uday.prossimatech.com",
+} as AuthContextValue;
 
 const renderEmbed = (path: string) =>
   render(

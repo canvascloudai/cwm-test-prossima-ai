@@ -13,7 +13,7 @@ import {
   usePokeConsumptionOverview,
   usePokeConsumptionTimeseries,
 } from "@app/poke/swr/consumption";
-import { ButtonsSwitch, ButtonsSwitchList } from "@dust-tt/sparkle";
+import { ButtonsSwitch, ButtonsSwitchList } from "@uday-tt/sparkle";
 import type { ReactNode } from "react";
 import { useState } from "react";
 
@@ -60,10 +60,8 @@ function PokeConsumptionDailyChart({
   );
 }
 
-interface PokeConsumptionBurnUpChartProps extends Omit<
-  ConsumptionChartProps,
-  "dimension"
-> {
+interface PokeConsumptionBurnUpChartProps
+  extends Omit<ConsumptionChartProps, "dimension"> {
   additionalControls: ReactNode;
 }
 

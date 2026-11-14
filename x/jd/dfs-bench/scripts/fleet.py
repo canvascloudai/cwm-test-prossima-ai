@@ -8,7 +8,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 WORKSPACE = ROOT.parent
 PREFIX = 'dfs-clean-jd-20261006-'
-PROJECT = 'dust-dev'
+PROJECT = 'uday-dev'
 ROLES = {'rocks': 'a'}
 for backend in ('fdb', 'tikv'):
     for zone in 'abc':

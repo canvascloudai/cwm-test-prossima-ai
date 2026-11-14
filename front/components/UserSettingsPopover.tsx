@@ -53,7 +53,11 @@ import {
   areConversationExternalNotificationsEnabled,
   MAX_USER_PRONOUNS_LENGTH,
 } from "@app/types/user";
-import type { OptionTile } from "@dust-tt/sparkle";
+import { zodResolver } from "@hookform/resolvers/zod";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
+import type { OptionTile } from "@uday-tt/sparkle";
 import {
   Avatar,
   Bell01,
@@ -91,11 +95,7 @@ import {
   TabsTrigger,
   User01,
   XClose,
-} from "@dust-tt/sparkle";
-import { zodResolver } from "@hookform/resolvers/zod";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import type React from "react";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useController, useForm } from "react-hook-form";
@@ -457,7 +457,7 @@ function PersonalInfoSection({ owner }: { owner: WorkspaceType }) {
               />
 
               <SettingsList.Row
-                title={t`Dust role`}
+                title={t`Uday role`}
                 description={t`Defined in workspace settings`}
                 action={
                   <span className="copy-sm text-muted-foreground">
@@ -629,7 +629,7 @@ function CustomizationSection({ owner }: CustomizationSectionProps) {
   return (
     <SectionContent
       title={t`Customization`}
-      description={t`Adjust how Dust looks and behaves for you.`}
+      description={t`Adjust how Uday looks and behaves for you.`}
       footer={
         <Button
           label={t`Save`}
@@ -644,7 +644,7 @@ function CustomizationSection({ owner }: CustomizationSectionProps) {
       <SettingsList className={MODAL_SETTINGS_LIST_CLASSES}>
         <SettingsList.Row
           title={t`Language`}
-          description={t`Language used by Dust for you, across all your workspaces`}
+          description={t`Language used by Uday for you, across all your workspaces`}
           action={
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -674,7 +674,7 @@ function CustomizationSection({ owner }: CustomizationSectionProps) {
 
         <SettingsList.Row
           title={t`Theme`}
-          description={t`Choose how Dust looks on this device`}
+          description={t`Choose how Uday looks on this device`}
           className="max-sm:flex-col max-sm:items-start"
           action={
             <OptionTileGroup
@@ -794,7 +794,7 @@ function NotificationsSection({ owner }: { owner: WorkspaceType }) {
   return (
     <SectionContent
       title={t`Notifications`}
-      description={t`Control how and when Dust notifies you`}
+      description={t`Control how and when Uday notifies you`}
       footer={
         <Button
           label={t`Save`}
@@ -952,7 +952,7 @@ function MemorySection({ owner }: { owner: WorkspaceType }) {
               </span>
               <span className="copy-sm text-muted-foreground">
                 <Trans>
-                  Dust builds a personal memory from your conversations and uses
+                  Uday builds a personal memory from your conversations and uses
                   it to tailor future responses.
                 </Trans>{" "}
                 <Trans>

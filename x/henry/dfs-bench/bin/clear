@@ -3,7 +3,7 @@
 # kills the run's sandboxes, wipes the dfs and bench namespaces, and re-creates FDB empty on fresh
 # disks (clearing keys instead would leave Redwood reclaiming space during the next benchmark).
 source "$(dirname "$0")/lib.sh"
-require_dust_dev
+require_uday_dev
 
 RUN_ID="${1:-$(current_run)}"
 fetch_credentials "$RUN_ID"

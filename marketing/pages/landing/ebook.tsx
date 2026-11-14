@@ -1,4 +1,4 @@
-import { Check } from "@dust-tt/sparkle";
+import { Check } from "@uday-tt/sparkle";
 import { EbookForm } from "@marketing/components/home/EbookForm";
 import type { LandingLayoutProps } from "@marketing/components/home/LandingLayout";
 import LandingLayout from "@marketing/components/home/LandingLayout";
@@ -30,12 +30,12 @@ const LEARNING_POINTS = [
   'The metrics that prove transformation, beyond "time saved": Operator density, capability gain, and the "remove AI tomorrow" test.',
 ];
 
-// oxlint-disable-next-line dust/nextjsPageComponentNaming -- pre-existing
+// oxlint-disable-next-line uday/nextjsPageComponentNaming -- pre-existing
 export default function EbookLandingPage() {
   return (
     <>
       <PageMetadata
-        title="The AI Enterprise Playbook | Dust"
+        title="The AI Enterprise Playbook | Uday"
         description="Download the free ebook based on insights from 100+ customers. Learn how to build, deploy, and scale AI agents across your organization."
         pathname="/landing/ebook"
       />
@@ -63,7 +63,7 @@ export default function EbookLandingPage() {
               <HomeReveal delay={120}>
                 <p className="copy-lg max-w-[520px] text-pretty leading-[1.55] text-muted-foreground">
                   A leader&apos;s guide to building your AI Operator workforce,
-                  based on insights from 100+ companies using Dust.
+                  based on insights from 100+ companies using Uday.
                 </p>
               </HomeReveal>
               <HomeReveal delay={160} className="mt-2">

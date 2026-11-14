@@ -407,7 +407,7 @@ export async function connectToMCPServer(
   // This is where we route the MCP client to the right server.
   const mcpClient = new Client(
     {
-      name: "dust-mcp-client",
+      name: "uday-mcp-client",
       version: "1.0.0",
     },
     { jsonSchemaValidator: NO_OP_MCP_JSON_SCHEMA_VALIDATOR }
@@ -876,7 +876,7 @@ async function connectToRemoteMCPServer(
   }
 }
 
-type DustToolMeta = {
+type UdayToolMeta = {
   stake?: MCPToolStakeLevelType;
   displayLabels?: ToolDisplayLabels;
   editableArguments?: readonly string[];
@@ -911,33 +911,33 @@ function isValidTimeout(value: unknown): value is number {
   return typeof value === "number" && value > 0;
 }
 
-export function getDustToolMeta(
+export function getUdayToolMeta(
   _meta: Record<string, unknown> | undefined
-): DustToolMeta | undefined {
-  if (!_meta || typeof _meta.dust !== "object" || _meta.dust === null) {
+): UdayToolMeta | undefined {
+  if (!_meta || typeof _meta.uday !== "object" || _meta.uday === null) {
     return undefined;
   }
 
-  const dust = _meta.dust as Record<string, unknown>;
-  const result: DustToolMeta = {};
+  const uday = _meta.uday as Record<string, unknown>;
+  const result: UdayToolMeta = {};
 
-  if (isValidStake(dust.stake)) {
-    result.stake = dust.stake;
+  if (isValidStake(uday.stake)) {
+    result.stake = uday.stake;
   }
-  if (isValidDisplayLabels(dust.displayLabels)) {
-    result.displayLabels = dust.displayLabels;
+  if (isValidDisplayLabels(uday.displayLabels)) {
+    result.displayLabels = uday.displayLabels;
   }
-  if (isStringArray(dust.editableArguments)) {
-    result.editableArguments = dust.editableArguments;
+  if (isStringArray(uday.editableArguments)) {
+    result.editableArguments = uday.editableArguments;
   }
-  if (isStringArray(dust.argumentsRequiringApproval)) {
-    result.argumentsRequiringApproval = dust.argumentsRequiringApproval;
+  if (isStringArray(uday.argumentsRequiringApproval)) {
+    result.argumentsRequiringApproval = uday.argumentsRequiringApproval;
   }
-  if (isValidTimeout(dust.timeoutMs)) {
-    result.timeoutMs = dust.timeoutMs;
+  if (isValidTimeout(uday.timeoutMs)) {
+    result.timeoutMs = uday.timeoutMs;
   }
-  if (typeof dust.eager === "boolean") {
-    result.eager = dust.eager;
+  if (typeof uday.eager === "boolean") {
+    result.eager = uday.eager;
   }
 
   return Object.keys(result).length > 0 ? result : undefined;
@@ -945,19 +945,19 @@ export function getDustToolMeta(
 
 export function extractMetadataFromTools(tools: Tool[]): MCPToolType[] {
   return tools.map(({ name, description, inputSchema, _meta }) => {
-    const dustMeta = getDustToolMeta(_meta);
+    const udayMeta = getUdayToolMeta(_meta);
     return {
       name,
       description: description ?? "",
       // TODO: the types are slightly incompatible: we have an unknown as the values of `properties`
       //  whereas JSONSchema expects a JSONSchema7Definition.
       inputSchema: inputSchema as JSONSchema,
-      ...(dustMeta?.displayLabels
-        ? { displayLabels: dustMeta.displayLabels }
+      ...(udayMeta?.displayLabels
+        ? { displayLabels: udayMeta.displayLabels }
         : {}),
-      ...(dustMeta?.eager ? { eager: true } : {}),
-      ...(dustMeta?.editableArguments
-        ? { editableArguments: dustMeta.editableArguments }
+      ...(udayMeta?.eager ? { eager: true } : {}),
+      ...(udayMeta?.editableArguments
+        ? { editableArguments: udayMeta.editableArguments }
         : {}),
     };
   });

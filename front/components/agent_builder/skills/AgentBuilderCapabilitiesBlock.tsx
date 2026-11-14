@@ -1,8 +1,8 @@
+import { AgentBuilderSectionContainer } from "@app/components/agent_builder/AgentBuilderSectionContainer";
 import type {
   AgentBuilderFormData,
   AgentBuilderSkillsType,
 } from "@app/components/agent_builder/agentBuilderFormSchema";
-import { AgentBuilderSectionContainer } from "@app/components/agent_builder/AgentBuilderSectionContainer";
 import { CapabilitiesSheet } from "@app/components/agent_builder/capabilities/capabilities_sheet/CapabilitiesSheet";
 import { KnowledgeConfigurationSheet } from "@app/components/agent_builder/capabilities/knowledge/KnowledgeConfigurationSheet";
 import { validateMCPActionConfiguration } from "@app/components/agent_builder/capabilities/mcp/utils/formValidation";
@@ -23,14 +23,15 @@ import { useMCPServerViewsContext } from "@app/components/shared/tools_picker/MC
 import type { BuilderAction } from "@app/components/shared/tools_picker/types";
 import { BACKGROUND_IMAGE_STYLE_PROPS } from "@app/components/shared/tools_picker/util";
 import { useSendNotification } from "@app/hooks/useNotification";
-import { getSkillDisplayDescription } from "@app/lib/dust_provided_descriptions";
 import {
   getSkillIcon,
   SKILL_AVATAR_BACKGROUND_COLOR,
   SKILL_AVATAR_ICON_COLOR,
 } from "@app/lib/skill";
+import { getSkillDisplayDescription } from "@app/lib/uday_provided_descriptions";
 import { isSkillVisibleToViewer } from "@app/types/assistant/skill_configuration";
 import type { TemplateActionPreset } from "@app/types/assistant/templates";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   ActionCard,
   BookOpen01,
@@ -39,8 +40,7 @@ import {
   EmptyCTA,
   Hoverable,
   ShapesPlus,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useCallback, useContext, useRef, useState } from "react";
 import { useFieldArray, useFormContext } from "react-hook-form";
 
@@ -303,7 +303,7 @@ export function AgentBuilderCapabilitiesBlock({
           Need help? Check our{" "}
           <Hoverable
             variant="primary"
-            href="https://docs.dust.tt/docs/skills"
+            href="https://uday.prossimatech.com/docs/skills"
             target="_blank"
           >
             guide

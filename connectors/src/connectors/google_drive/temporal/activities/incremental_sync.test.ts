@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
   changeList: vi.fn(),
   deleteFile: vi.fn(),
   deleteOneFile: vi.fn(),
-  driveObjectToDustType: vi.fn(),
+  driveObjectToUdayType: vi.fn(),
   getAuthObject: vi.fn(),
   getCachedLabels: vi.fn(),
   getDriveClient: vi.fn(),
@@ -82,7 +82,7 @@ vi.mock(
 
     return {
       ...mod,
-      driveObjectToDustType: mocks.driveObjectToDustType,
+      driveObjectToUdayType: mocks.driveObjectToUdayType,
       getAuthObject: mocks.getAuthObject,
       getCachedLabels: mocks.getCachedLabels,
       getDriveClient: mocks.getDriveClient,
@@ -219,7 +219,7 @@ describe("google drive incremental sync folder metadata", () => {
     vi.clearAllMocks();
 
     mocks.changeList.mockReset();
-    mocks.driveObjectToDustType.mockReset();
+    mocks.driveObjectToUdayType.mockReset();
     mocks.getAuthObject.mockResolvedValue({});
     mocks.getCachedLabels.mockResolvedValue([]);
     mocks.getDriveClient.mockResolvedValue({
@@ -249,7 +249,7 @@ describe("google drive incremental sync folder metadata", () => {
     await GoogleDriveFilesModel.create({
       connectorId: connector.id,
       driveFileId: folderId,
-      dustFileId: `gdrive-${folderId}`,
+      udayFileId: `gdrive-${folderId}`,
       lastSeenTs: previousLastSeenTs,
       mimeType: "application/vnd.google-apps.folder",
       name: "Board Prez",
@@ -270,7 +270,7 @@ describe("google drive incremental sync folder metadata", () => {
       },
       status: 200,
     });
-    mocks.driveObjectToDustType.mockResolvedValue(driveFile);
+    mocks.driveObjectToUdayType.mockResolvedValue(driveFile);
     mocks.getFileParentsMemoized.mockResolvedValue([
       folderId,
       parentId,
@@ -326,7 +326,7 @@ describe("google drive incremental sync folder metadata", () => {
       {
         connectorId: connector.id,
         driveFileId: folderId,
-        dustFileId: `gdrive-${folderId}`,
+        udayFileId: `gdrive-${folderId}`,
         mimeType: "application/vnd.google-apps.folder",
         name: "Team",
         parentId: oldParentId,
@@ -334,7 +334,7 @@ describe("google drive incremental sync folder metadata", () => {
       {
         connectorId: connector.id,
         driveFileId: childFolderId,
-        dustFileId: `gdrive-${childFolderId}`,
+        udayFileId: `gdrive-${childFolderId}`,
         mimeType: "application/vnd.google-apps.folder",
         name: "Planning",
         parentId: folderId,
@@ -342,7 +342,7 @@ describe("google drive incremental sync folder metadata", () => {
       {
         connectorId: connector.id,
         driveFileId: childFileId,
-        dustFileId: `gdrive-${childFileId}`,
+        udayFileId: `gdrive-${childFileId}`,
         mimeType: "application/pdf",
         name: "Brief",
         parentId: childFolderId,
@@ -363,7 +363,7 @@ describe("google drive incremental sync folder metadata", () => {
       },
       status: 200,
     });
-    mocks.driveObjectToDustType.mockResolvedValue(driveFile);
+    mocks.driveObjectToUdayType.mockResolvedValue(driveFile);
     mocks.getFileParentsMemoized.mockResolvedValue([
       folderId,
       newParentId,
@@ -432,7 +432,7 @@ describe("google drive incremental sync folder metadata", () => {
       {
         connectorId: connector.id,
         driveFileId: folderId,
-        dustFileId: `gdrive-${folderId}`,
+        udayFileId: `gdrive-${folderId}`,
         mimeType: "application/vnd.google-apps.folder",
         name: "Team",
         parentId: oldParentId,
@@ -440,7 +440,7 @@ describe("google drive incremental sync folder metadata", () => {
       {
         connectorId: connector.id,
         driveFileId: childFileId,
-        dustFileId: `gdrive-${childFileId}`,
+        udayFileId: `gdrive-${childFileId}`,
         mimeType: "application/pdf",
         name: "Brief",
         parentId: folderId,
@@ -461,7 +461,7 @@ describe("google drive incremental sync folder metadata", () => {
       },
       status: 200,
     });
-    mocks.driveObjectToDustType.mockResolvedValue(driveFile);
+    mocks.driveObjectToUdayType.mockResolvedValue(driveFile);
     mocks.getFileParentsMemoized.mockResolvedValue([
       folderId,
       newParentId,
@@ -509,7 +509,7 @@ describe("google drive incremental sync folder metadata", () => {
       {
         connectorId: connector.id,
         driveFileId: folderId,
-        dustFileId: `gdrive-${folderId}`,
+        udayFileId: `gdrive-${folderId}`,
         mimeType: "application/vnd.google-apps.folder",
         name: "Team",
         parentId: oldParentId,
@@ -517,7 +517,7 @@ describe("google drive incremental sync folder metadata", () => {
       {
         connectorId: connector.id,
         driveFileId: updatedFileId,
-        dustFileId: `gdrive-${updatedFileId}`,
+        udayFileId: `gdrive-${updatedFileId}`,
         mimeType: "application/pdf",
         name: "Brief",
         parentId: folderId,
@@ -525,7 +525,7 @@ describe("google drive incremental sync folder metadata", () => {
       {
         connectorId: connector.id,
         driveFileId: failingFileId,
-        dustFileId: `gdrive-${failingFileId}`,
+        udayFileId: `gdrive-${failingFileId}`,
         mimeType: "application/pdf",
         name: "Budget",
         parentId: folderId,
@@ -546,7 +546,7 @@ describe("google drive incremental sync folder metadata", () => {
       },
       status: 200,
     });
-    mocks.driveObjectToDustType.mockResolvedValue(driveFile);
+    mocks.driveObjectToUdayType.mockResolvedValue(driveFile);
     mocks.getFileParentsMemoized.mockResolvedValue([
       folderId,
       newParentId,
@@ -612,7 +612,7 @@ describe("google drive incremental sync folder metadata", () => {
     await GoogleDriveFilesModel.create({
       connectorId: connector.id,
       driveFileId: folderId,
-      dustFileId: `gdrive-${folderId}`,
+      udayFileId: `gdrive-${folderId}`,
       lastSeenTs: previousLastSeenTs,
       mimeType: "application/vnd.google-apps.folder",
       name: "Board Prez",
@@ -634,7 +634,7 @@ describe("google drive incremental sync folder metadata", () => {
       },
       status: 200,
     });
-    mocks.driveObjectToDustType.mockResolvedValue(driveFile);
+    mocks.driveObjectToUdayType.mockResolvedValue(driveFile);
     mocks.getFileParentsMemoized.mockResolvedValue([
       folderId,
       parentId,
@@ -683,7 +683,7 @@ describe("google drive incremental sync folder metadata", () => {
       },
       status: 200,
     });
-    mocks.driveObjectToDustType.mockResolvedValue(driveFile);
+    mocks.driveObjectToUdayType.mockResolvedValue(driveFile);
     mocks.getFileParentsMemoized.mockResolvedValue([
       folderId,
       parentId,

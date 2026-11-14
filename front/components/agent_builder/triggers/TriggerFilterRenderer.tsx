@@ -4,10 +4,10 @@ import {
   isOperationExpression,
   parseMatcherExpression,
 } from "@app/lib/matcher";
-import { Chip, ContentMessage, cn } from "@dust-tt/sparkle";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { Chip, ContentMessage, cn } from "@uday-tt/sparkle";
 
 const OPERATION_LABELS: Record<
   Operation | LogicalOp,
@@ -181,7 +181,7 @@ export function TriggerFilterRenderer({ data }: TriggerFilterRendererProps) {
   const parseResult = parseMatcherExpression(data);
 
   if (parseResult.isErr()) {
-    // oxlint-disable-next-line dust/noRawErrorMessageInUi -- client-side validation message, not an API error.
+    // oxlint-disable-next-line uday/noRawErrorMessageInUi -- client-side validation message, not an API error.
     const errorMessage = parseResult.error.message;
     return (
       <ContentMessage variant="warning" size="lg">

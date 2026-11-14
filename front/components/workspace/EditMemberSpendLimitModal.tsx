@@ -1,10 +1,10 @@
 import { PersonalLimitInput } from "@app/components/workspace/CreditLimitInput";
+import { MemberGroupLimitTable } from "@app/components/workspace/MemberGroupLimitTable";
 import {
   groupRowsForMember,
   parseCreditsInput,
   toSpendLimit,
 } from "@app/components/workspace/member_spend_limit_helpers";
-import { MemberGroupLimitTable } from "@app/components/workspace/MemberGroupLimitTable";
 import type { DefaultUserSpendLimitState } from "@app/components/workspace/WorkspaceDefaultLimitInput";
 import {
   useWorkspaceDefaultLimitField,
@@ -22,6 +22,8 @@ import {
   normalizeToPoolLimitSeatType,
 } from "@app/types/memberships";
 import type { LightWorkspaceType } from "@app/types/user";
+import { plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Avatar,
   Checkbox,
@@ -34,9 +36,7 @@ import {
   DialogTitle,
   Label,
   Page,
-} from "@dust-tt/sparkle";
-import { plural } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 interface EditMemberSpendLimitModalProps {

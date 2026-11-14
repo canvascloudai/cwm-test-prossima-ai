@@ -14,8 +14,8 @@ import {
   getManageSkillsRoute,
   getSkillBuilderRoute,
 } from "@app/lib/utils/router";
-import { Button, LinkExternal01, Spinner } from "@dust-tt/sparkle";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { Button, LinkExternal01, Spinner } from "@uday-tt/sparkle";
 
 export function MCPSkillEnableActionDetails({
   owner,

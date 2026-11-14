@@ -2,8 +2,8 @@ import { LinkWrapper } from "@app/lib/platform";
 import { getSkillAvatarIcon } from "@app/lib/skill";
 import type { SkillWithoutInstructionsAndToolsType } from "@app/types/assistant/skill_configuration";
 import type { LightWorkspaceType } from "@app/types/user";
-import { Icon, LinkExternal01, Spinner } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { Icon, LinkExternal01, Spinner } from "@uday-tt/sparkle";
 
 interface SimilarSkillsDisplayProps {
   owner: LightWorkspaceType;

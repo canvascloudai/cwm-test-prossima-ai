@@ -2,8 +2,8 @@ import { PokeColumnSortableHeader } from "@app/components/poke/PokeColumnSortabl
 import type { PokeFrameListItem } from "@app/lib/api/poke/frames";
 import { formatTimestampToFriendlyDate } from "@app/lib/client/friendly_date";
 import type { LightWorkspaceType } from "@app/types/user";
-import { LinkWrapper } from "@dust-tt/sparkle";
 import type { ColumnDef } from "@tanstack/react-table";
+import { LinkWrapper } from "@uday-tt/sparkle";
 
 export function makeColumnsForFrames({
   owner,

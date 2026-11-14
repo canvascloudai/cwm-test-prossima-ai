@@ -63,7 +63,7 @@ msgid "We're currently performing maintenance on this workspace.<0/>Please check
 msgstr ""
 
 #: front/components/pages/MaintenancePage.tsx
-msgid "If this persists for an extended period,<0/>please contact us at support@dust.tt"
+msgid "If this persists for an extended period,<0/>please contact us at ashish@prossimatech.com"
 msgstr ""
 
 #: front/components/pages/SsoEnforcedPage.tsx

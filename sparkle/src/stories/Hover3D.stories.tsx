@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react";
 import React from "react";
 
-import { DustLogoSquare } from "@sparkle/logo/dust";
+import { UdayLogoSquare } from "@sparkle/logo/uday";
 
 import { Div3D, GithubLogo, Hover3D, Icon } from "../index_with_tw_base";
 
@@ -40,7 +40,7 @@ export const BasicTilt: Story = {
     className: "rounded-3xl bg-primary-800 p-8",
     children: (
       <Div3D depth={60}>
-        <Icon visual={DustLogoSquare} size="2xl" />
+        <Icon visual={UdayLogoSquare} size="2xl" />
       </Div3D>
     ),
   },
@@ -60,7 +60,7 @@ export const LayeredParallax: Story = {
     children: (
       <>
         <Div3D depth={60}>
-          <Icon visual={DustLogoSquare} size="2xl" />
+          <Icon visual={UdayLogoSquare} size="2xl" />
         </Div3D>
         <Div3D depth={30} className="mt-2 text-lg font-semibold text-white">
           Layered depth

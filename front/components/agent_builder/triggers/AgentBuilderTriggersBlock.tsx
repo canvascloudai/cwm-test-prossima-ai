@@ -1,9 +1,9 @@
 import { useAgentBuilderContext } from "@app/components/agent_builder/AgentBuilderContext";
+import { AgentBuilderSectionContainer } from "@app/components/agent_builder/AgentBuilderSectionContainer";
 import type {
   AgentBuilderFormData,
   AgentBuilderTriggerType,
 } from "@app/components/agent_builder/agentBuilderFormSchema";
-import { AgentBuilderSectionContainer } from "@app/components/agent_builder/AgentBuilderSectionContainer";
 import { TriggerCard } from "@app/components/agent_builder/triggers/TriggerCard";
 import type { SheetMode } from "@app/components/agent_builder/triggers/TriggerViewsSheet";
 import { TriggerViewsSheet } from "@app/components/agent_builder/triggers/TriggerViewsSheet";
@@ -12,6 +12,7 @@ import { useSendNotification } from "@app/hooks/useNotification";
 import { useWebhookSourceViewsFromSpaces } from "@app/lib/swr/webhook_source";
 import type { WebhookSourceViewType } from "@app/types/triggers/webhooks";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   CardGrid,
@@ -22,8 +23,7 @@ import {
   Hoverable,
   Spinner,
   Zap,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import uniqBy from "lodash/uniqBy";
 import { useMemo, useState } from "react";
 import { useFieldArray, useFormContext } from "react-hook-form";
@@ -218,7 +218,7 @@ export function AgentBuilderTriggersBlock({
           Run agents based on events. Need help? Check our{" "}
           <Hoverable
             variant="primary"
-            href="https://docs.dust.tt/docs/scheduling-your-agent-beta#/"
+            href="https://uday.prossimatech.com/docs/scheduling-your-agent-beta#/"
             target="_blank"
           >
             guide

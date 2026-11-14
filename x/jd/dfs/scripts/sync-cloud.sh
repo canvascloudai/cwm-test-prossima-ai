@@ -8,6 +8,6 @@ for document in README.md DESIGN.md DEPLOYMENT.md; do
   if test -f "$document"; then source_files+=("$document"); fi
 done
 COPYFILE_DISABLE=1 tar --no-xattrs --exclude='__pycache__' --exclude='._*' -czf runtime/source.tar.gz "${source_files[@]}"
-gcloud compute ssh "dfs@$vm" --project=dust-dev --zone=us-central1-a --plain --ssh-flag=-icloud/ssh-key --ssh-flag=-oUserKnownHostsFile=cloud/known_hosts --command='mkdir -p ~/x/jd/dfs/results'
-gcloud compute scp runtime/source.tar.gz "dfs@$vm:~/x/jd/dfs/source.tar.gz" --project=dust-dev --zone=us-central1-a --plain --scp-flag=-icloud/ssh-key --scp-flag=-oUserKnownHostsFile=cloud/known_hosts
-gcloud compute ssh "dfs@$vm" --project=dust-dev --zone=us-central1-a --plain --ssh-flag=-icloud/ssh-key --ssh-flag=-oUserKnownHostsFile=cloud/known_hosts --command='cd ~/x/jd/dfs && tar -xzf source.tar.gz'
+gcloud compute ssh "dfs@$vm" --project=uday-dev --zone=us-central1-a --plain --ssh-flag=-icloud/ssh-key --ssh-flag=-oUserKnownHostsFile=cloud/known_hosts --command='mkdir -p ~/x/jd/dfs/results'
+gcloud compute scp runtime/source.tar.gz "dfs@$vm:~/x/jd/dfs/source.tar.gz" --project=uday-dev --zone=us-central1-a --plain --scp-flag=-icloud/ssh-key --scp-flag=-oUserKnownHostsFile=cloud/known_hosts
+gcloud compute ssh "dfs@$vm" --project=uday-dev --zone=us-central1-a --plain --ssh-flag=-icloud/ssh-key --ssh-flag=-oUserKnownHostsFile=cloud/known_hosts --command='cd ~/x/jd/dfs && tar -xzf source.tar.gz'

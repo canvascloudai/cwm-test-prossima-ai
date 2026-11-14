@@ -123,7 +123,7 @@ export async function ensureConversationTitle(
     return conversation.title;
   }
 
-  // oxlint-disable-next-line dust/noExpensiveConversationFetch -- intentional full conversation load
+  // oxlint-disable-next-line uday/noExpensiveConversationFetch -- intentional full conversation load
   const conversationLightRes = await getLightConversation(
     auth,
     conversation.sId

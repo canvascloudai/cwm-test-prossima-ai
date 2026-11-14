@@ -420,7 +420,7 @@ Every new audit action requires the following three artifacts:
 - A JSON schema file at `front/admin/audit_log_schemas/<action>.json`
 - The action string added to the `AuditAction` union type in `front/lib/api/audit/workos_audit.ts`
 - A `void emitAuditLogEvent(...)` or `void emitAuditLogEventDirect(...)` call at the mutation site
-- See the `dust-audit-log-event` skill for the step-by-step checklist
+- See the `uday-audit-log-event` skill for the step-by-step checklist
 
 @cc [label:audit-logging;security] audit-after-successful-mutations
 Place the emit call after the mutation succeeds, not before.
@@ -819,7 +819,7 @@ validation messages (react-hook-form `fieldState.error.message`, or a line-level
 `oxlint-disable-next-line` with a reason for messages built by our own validators), and values that
 are not shown to users (logger arguments, RPC payloads sent to a Frame).
 
-The `dust/noRawErrorMessageInUi` oxlint rule enforces the `<x>.error.message` shape. The files that
+The `uday/noRawErrorMessageInUi` oxlint rule enforces the `<x>.error.message` shape. The files that
 turn it off in `.oxlintrc.json` are a migration baseline: remove a file from the list once it is
 migrated, and never add one.
 

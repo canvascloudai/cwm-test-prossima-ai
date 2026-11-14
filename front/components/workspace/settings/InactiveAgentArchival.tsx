@@ -11,8 +11,8 @@ import { useFeatureFlags } from "@app/lib/auth/AuthContext";
 import { useUpdateInactiveAgentArchival } from "@app/lib/swr/assistants";
 import type { WorkspaceType } from "@app/types/user";
 import { getInactiveAgentArchivalThresholdDays } from "@app/types/user";
-import { cn, InputWithSave, SliderToggle } from "@dust-tt/sparkle";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { cn, InputWithSave, SliderToggle } from "@uday-tt/sparkle";
 import { useState } from "react";
 
 interface InactiveAgentArchivalProps {

@@ -97,7 +97,7 @@ describe("buildDataSourceViewItems", () => {
   it("keeps a pod's own data source under its stored name", () => {
     const podFiles = makeDataSourceView("pod-files", {
       name: "Project (vlt_abc): Launch",
-      connectorProvider: "dust_project",
+      connectorProvider: "uday_project",
       connectorId: "c2",
     });
     const items = buildDataSourceViewItems([podFiles], {
@@ -173,7 +173,7 @@ describe("getKnowledgeBrowserEntryLabel", () => {
   it("labels the root, pod files, and other entries", () => {
     const podFiles = makeDataSourceView("dsv-pod", {
       name: "Project (vlt_abc): Launch",
-      connectorProvider: "dust_project",
+      connectorProvider: "uday_project",
       connectorId: "c3",
     });
     expect(getKnowledgeBrowserEntryLabel({ type: "root" }, translate)).toBe(

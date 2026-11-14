@@ -92,10 +92,11 @@ interface MockAgent {
 
 const MOCK_AGENTS: MockAgent[] = [
   {
-    id: "dust",
-    name: "Dust",
+    id: "uday",
+    name: "Uday",
     description: "The general-purpose assistant",
-    pictureUrl: "https://dust.tt/static/systemavatar/dust_avatar_full.png",
+    pictureUrl:
+      "https://uday.prossimatech.com/static/systemavatar/uday_avatar_full.png",
   },
   { id: "research", name: "Research", description: "Deep web research" },
   { id: "code", name: "Code", description: "Write and review code" },

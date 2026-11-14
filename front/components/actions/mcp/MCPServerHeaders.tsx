@@ -1,7 +1,7 @@
 import { WebCrawlerHeaderRedactedValue } from "@app/types/connectors/webcrawler";
 import { hasRedactedHeaderValue } from "@app/types/shared/utils/http_headers";
-import { Button, Input, XClose } from "@dust-tt/sparkle";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { Button, Input, XClose } from "@uday-tt/sparkle";
 import { useFieldArray, useFormContext } from "react-hook-form";
 
 type FormWithCustomHeaders = {

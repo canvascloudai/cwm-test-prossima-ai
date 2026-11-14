@@ -20,7 +20,8 @@ import { isRemoteDatabase } from "@app/lib/data_sources";
 import {
   getMCPServerDisplayDescription,
   getMcpServerViewDisplayDescription,
-} from "@app/lib/dust_provided_descriptions";
+} from "@app/lib/uday_provided_descriptions";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   ContentMessage,
@@ -29,8 +30,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
   Hoverable,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import type React from "react";
 import { useEffect, useMemo } from "react";
 import { useController, useFormContext, useWatch } from "react-hook-form";
@@ -181,7 +181,7 @@ export function ProcessingMethodSection() {
             data sources. Need help? Check our{" "}
             <Hoverable
               variant="primary"
-              href="https://docs.dust.tt/docs/knowledge"
+              href="https://uday.prossimatech.com/docs/knowledge"
               target="_blank"
             >
               guide.

@@ -1,4 +1,4 @@
-import { DustFileSystem } from "@app/lib/api/file_system/dust_file_system";
+import { UdayFileSystem } from "@app/lib/api/file_system/uday_file_system";
 import {
   assertVizFileAuthorized,
   diffAuthorizedFileRefs,
@@ -206,7 +206,7 @@ describe("computeAuthorizedFileAccess", () => {
     assert(result.isErr());
     expect(result.error.code).toBe("frame_user_required");
     expect(result.error.message).toBe(
-      "Frame file access requires a user signed in to Dust. Create or update this Frame in the Dust app."
+      "Frame file access requires a user signed in to Uday. Create or update this Frame in the Uday app."
     );
   });
 
@@ -214,7 +214,7 @@ describe("computeAuthorizedFileAccess", () => {
     const { authenticator: auth } = await createResourceTest({});
 
     const conversation = await ConversationFactory.create(auth, {
-      agentConfigurationId: GLOBAL_AGENTS_SID.DUST,
+      agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
       messagesCreatedAt: [new Date()],
     });
 
@@ -267,7 +267,7 @@ describe("computeAuthorizedFileAccess", () => {
     const { authenticator: auth } = await createResourceTest({});
 
     const conversation = await ConversationFactory.create(auth, {
-      agentConfigurationId: GLOBAL_AGENTS_SID.DUST,
+      agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
       messagesCreatedAt: [new Date()],
     });
 
@@ -294,8 +294,8 @@ describe("computeAuthorizedFileAccess", () => {
       read: vi.fn(),
     };
 
-    vi.spyOn(DustFileSystem, "fromScopedPath").mockResolvedValue(
-      new Ok(mockFs as unknown as DustFileSystem)
+    vi.spyOn(UdayFileSystem, "fromScopedPath").mockResolvedValue(
+      new Ok(mockFs as unknown as UdayFileSystem)
     );
 
     const result = await frameFile.computeAuthorizedFileAccess(auth, {
@@ -325,7 +325,7 @@ describe("computeAuthorizedFileAccess", () => {
     const { authenticator: auth, workspace } = await createResourceTest({});
 
     const conversation = await ConversationFactory.create(auth, {
-      agentConfigurationId: GLOBAL_AGENTS_SID.DUST,
+      agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
       messagesCreatedAt: [new Date()],
     });
 
@@ -356,8 +356,8 @@ describe("computeAuthorizedFileAccess", () => {
       read: vi.fn(),
     };
 
-    vi.spyOn(DustFileSystem, "fromScopedPath").mockResolvedValue(
-      new Ok(mockFs as unknown as DustFileSystem)
+    vi.spyOn(UdayFileSystem, "fromScopedPath").mockResolvedValue(
+      new Ok(mockFs as unknown as UdayFileSystem)
     );
 
     const result = await frameFile.computeAuthorizedFileAccess(auth, {
@@ -380,7 +380,7 @@ describe("computeAuthorizedFileAccess", () => {
     const { authenticator: auth, workspace } = await createResourceTest({});
 
     const conversation = await ConversationFactory.create(auth, {
-      agentConfigurationId: GLOBAL_AGENTS_SID.DUST,
+      agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
       messagesCreatedAt: [new Date()],
     });
 
@@ -411,8 +411,8 @@ describe("computeAuthorizedFileAccess", () => {
       read: vi.fn(),
     };
 
-    vi.spyOn(DustFileSystem, "fromScopedPath").mockResolvedValue(
-      new Ok(mockFs as unknown as DustFileSystem)
+    vi.spyOn(UdayFileSystem, "fromScopedPath").mockResolvedValue(
+      new Ok(mockFs as unknown as UdayFileSystem)
     );
 
     const result = await frameFile.computeAuthorizedFileAccess(auth, {
@@ -435,7 +435,7 @@ describe("computeAuthorizedFileAccess", () => {
     const { authenticator: auth } = await createResourceTest({});
 
     const conversation = await ConversationFactory.create(auth, {
-      agentConfigurationId: GLOBAL_AGENTS_SID.DUST,
+      agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
       messagesCreatedAt: [new Date()],
     });
 
@@ -537,8 +537,8 @@ describe("computeAuthorizedFileAccess", () => {
       read: vi.fn(),
     };
 
-    vi.spyOn(DustFileSystem, "fromScopedPath").mockResolvedValue(
-      new Ok(mockFs as unknown as DustFileSystem)
+    vi.spyOn(UdayFileSystem, "fromScopedPath").mockResolvedValue(
+      new Ok(mockFs as unknown as UdayFileSystem)
     );
 
     const result = await frameFile.computeAuthorizedFileAccess(auth, {
@@ -580,7 +580,7 @@ describe("computeAuthorizedFileAccess", () => {
     expect(apiKeyAuth.user()).toBeNull();
 
     const conversation = await ConversationFactory.create(userAuth, {
-      agentConfigurationId: GLOBAL_AGENTS_SID.DUST,
+      agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
       messagesCreatedAt: [new Date()],
     });
 
@@ -621,7 +621,7 @@ describe("computeAuthorizedFileAccess", () => {
     const { authenticator: auth } = await createResourceTest({});
 
     const conversation = await ConversationFactory.create(auth, {
-      agentConfigurationId: GLOBAL_AGENTS_SID.DUST,
+      agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
       messagesCreatedAt: [new Date()],
     });
 
@@ -655,7 +655,7 @@ describe("computeAuthorizedFileAccess", () => {
     const { authenticator: auth } = await createResourceTest({});
 
     const conversation = await ConversationFactory.create(auth, {
-      agentConfigurationId: GLOBAL_AGENTS_SID.DUST,
+      agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
       messagesCreatedAt: [new Date()],
     });
 
@@ -699,54 +699,51 @@ describe("computeAuthorizedFileAccess", () => {
     "upsert_table",
     "skill_attachment",
     "workspace_branding",
-  ] satisfies FileUseCase[])(
-    "marks %s file_id refs as unverifiable even with conversation metadata",
-    async (useCase) => {
-      const { authenticator: auth } = await createResourceTest({});
+  ] satisfies FileUseCase[])("marks %s file_id refs as unverifiable even with conversation metadata", async (useCase) => {
+    const { authenticator: auth } = await createResourceTest({});
 
-      const conversation = await ConversationFactory.create(auth, {
-        agentConfigurationId: GLOBAL_AGENTS_SID.DUST,
-        messagesCreatedAt: [new Date()],
-      });
+    const conversation = await ConversationFactory.create(auth, {
+      agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
+      messagesCreatedAt: [new Date()],
+    });
 
-      const excludedFile = await FileFactory.create(auth, null, {
-        contentType: "text/plain",
-        fileName: `${useCase}.txt`,
-        fileSize: 10,
-        status: "ready",
-        useCase,
-        useCaseMetadata: { conversationId: conversation.sId },
-      });
+    const excludedFile = await FileFactory.create(auth, null, {
+      contentType: "text/plain",
+      fileName: `${useCase}.txt`,
+      fileSize: 10,
+      status: "ready",
+      useCase,
+      useCaseMetadata: { conversationId: conversation.sId },
+    });
 
-      const frameFile = await FileFactory.create(auth, null, {
-        contentType: frameContentType,
-        fileName: "Frame.tsx",
-        fileSize: 100,
-        status: "ready",
-        useCase: "conversation",
-        useCaseMetadata: { conversationId: conversation.sId },
-      });
+    const frameFile = await FileFactory.create(auth, null, {
+      contentType: frameContentType,
+      fileName: "Frame.tsx",
+      fileSize: 100,
+      status: "ready",
+      useCase: "conversation",
+      useCaseMetadata: { conversationId: conversation.sId },
+    });
 
-      const result = await frameFile.computeAuthorizedFileAccess(auth, {
-        frameContent: `useFile("${excludedFile.sId}");`,
-      });
-      assert(result.isOk());
+    const result = await frameFile.computeAuthorizedFileAccess(auth, {
+      frameContent: `useFile("${excludedFile.sId}");`,
+    });
+    assert(result.isOk());
 
-      expect(result.value.refs).toEqual([]);
-      expect(result.value.unverifiableRefs).toEqual([excludedFile.sId]);
-    }
-  );
+    expect(result.value.refs).toEqual([]);
+    expect(result.value.unverifiableRefs).toEqual([excludedFile.sId]);
+  });
 
   it("verifies file_id refs from another accessible conversation", async () => {
     const { authenticator: auth } = await createResourceTest({});
 
     const frameConversation = await ConversationFactory.create(auth, {
-      agentConfigurationId: GLOBAL_AGENTS_SID.DUST,
+      agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
       messagesCreatedAt: [new Date()],
     });
 
     const sourceConversation = await ConversationFactory.create(auth, {
-      agentConfigurationId: GLOBAL_AGENTS_SID.DUST,
+      agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
       messagesCreatedAt: [new Date()],
     });
 
@@ -887,7 +884,7 @@ describe("computeAuthorizedFileAccess", () => {
     const restrictedConversation = await ConversationFactory.create(
       memberAuth,
       {
-        agentConfigurationId: GLOBAL_AGENTS_SID.DUST,
+        agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
         messagesCreatedAt: [new Date()],
         spaceId: restrictedProject.id,
       }
@@ -910,7 +907,7 @@ describe("computeAuthorizedFileAccess", () => {
     );
 
     const otherConversation = await ConversationFactory.create(otherAuth, {
-      agentConfigurationId: GLOBAL_AGENTS_SID.DUST,
+      agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
       messagesCreatedAt: [new Date()],
     });
 
@@ -965,7 +962,7 @@ describe("ensureAuthorizedFileAccessForShare", () => {
     assert(result.isErr());
     expect(result.error.code).toBe("frame_user_required");
     expect(result.error.message).toContain(
-      "Create or update this Frame in the Dust app."
+      "Create or update this Frame in the Uday app."
     );
     const active = await frameFile.getActiveAuthorizedFileAccessAllowlist();
     expect(active).toEqual(previous);
@@ -975,7 +972,7 @@ describe("ensureAuthorizedFileAccessForShare", () => {
     const { authenticator: auth } = await createResourceTest({});
 
     const conversation = await ConversationFactory.create(auth, {
-      agentConfigurationId: GLOBAL_AGENTS_SID.DUST,
+      agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
       messagesCreatedAt: [new Date()],
     });
 
@@ -1021,7 +1018,7 @@ describe("ensureAuthorizedFileAccessForShare", () => {
     });
 
     const conversation = await ConversationFactory.create(auth, {
-      agentConfigurationId: GLOBAL_AGENTS_SID.DUST,
+      agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
       messagesCreatedAt: [new Date()],
     });
 
@@ -1092,7 +1089,7 @@ describe("ensureAuthorizedFileAccessForShare", () => {
     const { authenticator: auth } = await createResourceTest({});
 
     const conversation = await ConversationFactory.create(auth, {
-      agentConfigurationId: GLOBAL_AGENTS_SID.DUST,
+      agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
       messagesCreatedAt: [new Date()],
     });
 
@@ -1159,7 +1156,7 @@ describe("ensureAuthorizedFileAccessForShare", () => {
     const { authenticator: auth } = await createResourceTest({});
 
     const conversation = await ConversationFactory.create(auth, {
-      agentConfigurationId: GLOBAL_AGENTS_SID.DUST,
+      agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
       messagesCreatedAt: [new Date()],
     });
 
@@ -1261,8 +1258,8 @@ describe("readAllowlistedScopedVizFile", () => {
       read: vi.fn().mockResolvedValue(new Ok(Readable.from(["png-bytes"]))),
     };
 
-    vi.spyOn(DustFileSystem, "fromScopedPath").mockResolvedValue(
-      new Ok(mockFs as unknown as DustFileSystem)
+    vi.spyOn(UdayFileSystem, "fromScopedPath").mockResolvedValue(
+      new Ok(mockFs as unknown as UdayFileSystem)
     );
 
     const result = await readAllowlistedScopedVizFile({
@@ -1343,7 +1340,7 @@ describe("assertVizFileAuthorized", () => {
     const { authenticator: auth, workspace } = await createResourceTest({});
 
     const conversation = await ConversationFactory.create(auth, {
-      agentConfigurationId: GLOBAL_AGENTS_SID.DUST,
+      agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
       messagesCreatedAt: [new Date()],
     });
 
@@ -1379,7 +1376,7 @@ describe("reverifyAuthorAccess", () => {
     const { authenticator: auth, workspace } = await createResourceTest({});
 
     const conversation = await ConversationFactory.create(auth, {
-      agentConfigurationId: GLOBAL_AGENTS_SID.DUST,
+      agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
       messagesCreatedAt: [new Date()],
     });
 
@@ -1412,11 +1409,11 @@ describe("reverifyAuthorAccess", () => {
     expect(denied).toBe(false);
   });
 
-  it("re-checks scoped path access via DustFileSystem", async () => {
+  it("re-checks scoped path access via UdayFileSystem", async () => {
     const { authenticator: auth, workspace } = await createResourceTest({});
 
     const conversation = await ConversationFactory.create(auth, {
-      agentConfigurationId: GLOBAL_AGENTS_SID.DUST,
+      agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
       messagesCreatedAt: [new Date()],
     });
 
@@ -1444,8 +1441,8 @@ describe("reverifyAuthorAccess", () => {
       read: vi.fn(),
     };
 
-    vi.spyOn(DustFileSystem, "fromScopedPath").mockResolvedValue(
-      new Ok(mockFs as unknown as DustFileSystem)
+    vi.spyOn(UdayFileSystem, "fromScopedPath").mockResolvedValue(
+      new Ok(mockFs as unknown as UdayFileSystem)
     );
 
     expect(
@@ -1519,7 +1516,7 @@ describe("reverifyAuthorAccess", () => {
     await auth.refresh();
 
     const podConversation = await ConversationFactory.create(auth, {
-      agentConfigurationId: GLOBAL_AGENTS_SID.DUST,
+      agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
       messagesCreatedAt: [new Date()],
       spaceId: project.id,
     });
@@ -1600,7 +1597,7 @@ describe("public share referenced files change notice", () => {
     const { authenticator: auth } = await createResourceTest({});
 
     const conversation = await ConversationFactory.create(auth, {
-      agentConfigurationId: GLOBAL_AGENTS_SID.DUST,
+      agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
       messagesCreatedAt: [new Date()],
     });
 

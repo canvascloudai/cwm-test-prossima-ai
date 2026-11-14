@@ -197,8 +197,8 @@ msgid "This skill has workspace-wide effects"
 msgstr "Cette compétence a des effets sur tout le workspace"
 
 #: front/components/skill_builder/SkillBuilderAvailabilitySection.tsx
-msgid "Any agent with Discover Skills, including Dust, can use it automatically. See other skills available to agents in <0>Manage skills<1/></0>"
-msgstr "Tout agent doté de Discover Skills, y compris Dust, peut l’utiliser automatiquement. Consultez les autres compétences disponibles pour les agents dans <0>Gérer les compétences<1/></0>"
+msgid "Any agent with Discover Skills, including Uday, can use it automatically. See other skills available to agents in <0>Manage skills<1/></0>"
+msgstr "Tout agent doté de Discover Skills, y compris Uday, peut l’utiliser automatiquement. Consultez les autres compétences disponibles pour les agents dans <0>Gérer les compétences<1/></0>"
 
 #: front/components/skill_builder/SkillBuilderEditorsSection.tsx
 msgid "Editors"
@@ -217,8 +217,8 @@ msgid "Self-improve"
 msgstr "Auto-amélioration"
 
 #: front/components/skill_builder/SkillBuilderEnableSuggestionsSection.tsx
-msgid "Dust will analyze how this skill is used and suggest improvements to its instructions over time."
-msgstr "Dust analysera l’utilisation de cette compétence et suggérera au fil du temps des améliorations de ses instructions."
+msgid "Uday will analyze how this skill is used and suggest improvements to its instructions over time."
+msgstr "Uday analysera l’utilisation de cette compétence et suggérera au fil du temps des améliorations de ses instructions."
 
 #: front/components/skill_builder/SkillBuilderFilesSection.tsx
 msgid "Duplicate files skipped."
@@ -335,8 +335,8 @@ msgid "Suggestions"
 msgstr "Suggestions"
 
 #: front/components/skill_builder/SkillBuilderSuggestionsPanel.tsx
-msgid "Dust continuously analyses conversations using this skill to suggest improvements."
-msgstr "Dust analyse en continu les conversations utilisant cette compétence pour suggérer des améliorations."
+msgid "Uday continuously analyses conversations using this skill to suggest improvements."
+msgstr "Uday analyse en continu les conversations utilisant cette compétence pour suggérer des améliorations."
 
 #: front/components/skill_builder/SkillBuilderSuggestionsPanel.tsx
 msgid "No pending suggestions."

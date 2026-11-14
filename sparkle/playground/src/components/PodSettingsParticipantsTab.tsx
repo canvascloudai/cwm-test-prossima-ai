@@ -17,7 +17,7 @@ import {
   Trash01,
   Users01,
   XClose,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import type { ColumnDef } from "@tanstack/react-table";
 import { useMemo, useState } from "react";
 

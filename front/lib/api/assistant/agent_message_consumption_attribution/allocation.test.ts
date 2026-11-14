@@ -87,20 +87,20 @@ async function allocateMessage({
       );
     }
     if (call.runKey !== undefined) {
-      await RunResource.setRunKeyForDustRunIds(auth, {
-        dustRunIds: [createdRun.run.dustRunId],
+      await RunResource.setRunKeyForUdayRunIds(auth, {
+        udayRunIds: [createdRun.run.udayRunId],
         runKey: call.runKey,
       });
     }
     createdRuns.push(createdRun);
   }
-  const dustRunIds = createdRuns.map(({ run }) => run.dustRunId);
-  const runs = await RunResource.listByDustRunIds(auth, { dustRunIds });
+  const udayRunIds = createdRuns.map(({ run }) => run.udayRunId);
+  const runs = await RunResource.listByUdayRunIds(auth, { udayRunIds });
   const { agentMessage } = await ConversationFactory.createAgentMessage(auth, {
     workspace,
     conversation,
     agentConfig: agentConfiguration,
-    runIds: dustRunIds,
+    runIds: udayRunIds,
   });
 
   const actions: AgentMCPActionResource[] = [];
@@ -110,7 +110,7 @@ async function allocateMessage({
       conversationModelId: conversation.id,
       agentMessageModelId: agentMessage.agentMessageId,
       status: "succeeded",
-      dustRunId: dustRunIds[tool.emittedByCall],
+      udayRunId: udayRunIds[tool.emittedByCall],
     });
     actions.push(action);
   }
@@ -186,7 +186,7 @@ async function allocateMessage({
   const result = buildLatestMessageConsumptionAllocation({
     actions,
     billedCredits,
-    dustRunIds,
+    udayRunIds,
     hasUnbilledExecution: false,
     items,
     runs,
@@ -515,18 +515,17 @@ describe("buildLatestMessageConsumptionAllocation", () => {
     { description: "above", billedCredits: 6 },
     { description: "below", billedCredits: 4 },
     { description: "zero, as for a free origin", billedCredits: 0 },
-  ])(
-    "fails when the LLM bill is $description the billed cost of the calls",
-    async ({ billedCredits }) => {
-      const allocation = await allocateMessage({
-        billedCredits,
-        calls: [{ promptTokens: 3 * INPUT, completionTokens: 2 * OUTPUT }],
-        tools: [],
-      });
+  ])("fails when the LLM bill is $description the billed cost of the calls", async ({
+    billedCredits,
+  }) => {
+    const allocation = await allocateMessage({
+      billedCredits,
+      calls: [{ promptTokens: 3 * INPUT, completionTokens: 2 * OUTPUT }],
+      tools: [],
+    });
 
-      expect(allocation.failure).toBe("llm_bill_mismatch");
-    }
-  );
+    expect(allocation.failure).toBe("llm_bill_mismatch");
+  });
 
   it("fails when tool direct credits exceed the bill", async () => {
     const allocation = await allocateMessage({
@@ -616,22 +615,24 @@ describe("buildLatestMessageConsumptionAllocation", () => {
       ],
       tools: [{ resultTokens: 31_740, callOutputTokens: 34 }],
     },
-  ] as const)(
-    "reconciles $message, whose retried call read its tool results from cache",
-    async ({ billedCredits, calls, modelId, tools }) => {
-      const allocation = await allocateMessage({
-        billedCredits,
-        calls: [...calls],
-        modelId,
-        tools: tools.map((tool) => ({
-          ...tool,
-          emittedByCall: 0,
-          directCreditAmountMicro: TOOL_DIRECT_CREDIT_AMOUNT_MICRO,
-        })),
-      });
+  ] as const)("reconciles $message, whose retried call read its tool results from cache", async ({
+    billedCredits,
+    calls,
+    modelId,
+    tools,
+  }) => {
+    const allocation = await allocateMessage({
+      billedCredits,
+      calls: [...calls],
+      modelId,
+      tools: tools.map((tool) => ({
+        ...tool,
+        emittedByCall: 0,
+        directCreditAmountMicro: TOOL_DIRECT_CREDIT_AMOUNT_MICRO,
+      })),
+    });
 
-      expect(allocation.failure).toBeNull();
-      expect(allocation.totalCredits).toBe(billedCredits);
-    }
-  );
+    expect(allocation.failure).toBeNull();
+    expect(allocation.totalCredits).toBe(billedCredits);
+  });
 });

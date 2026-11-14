@@ -6,7 +6,7 @@ import type { AgentMCPActionWithOutputType } from "@app/types/actions";
 import type { EffortChangeMessageTypeModel } from "@app/types/assistant/generation";
 import { ORDERED_REASONING_EFFORTS } from "@app/types/assistant/models/reasoning";
 import type { ReasoningEffort } from "@app/types/assistant/models/types";
-import { INTERNAL_MIME_TYPES } from "@dust-tt/client";
+import { INTERNAL_MIME_TYPES } from "@uday-tt/client";
 import { z } from "zod";
 
 const ReasoningEffortChangeResourceSchema = z.object({

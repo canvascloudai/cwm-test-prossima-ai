@@ -6,7 +6,7 @@ import {
 } from "@app/lib/swr/assistants";
 import type { LightAgentConfigurationType } from "@app/types/assistant/agent";
 import type { LightWorkspaceType } from "@app/types/user";
-import { Avatar } from "@dust-tt/sparkle";
+import { Avatar } from "@uday-tt/sparkle";
 
 interface AuthorAvatarProps {
   owner: LightWorkspaceType;

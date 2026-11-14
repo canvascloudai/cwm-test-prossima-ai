@@ -30,6 +30,10 @@ import { stripMimeParameters } from "@app/types/files";
 import { parseCanonicalScopedPath } from "@app/types/mount_path";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
 import type { LightWorkspaceType } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg, plural } from "@lingui/core/macro";
+import { Trans } from "@lingui/react/macro";
+import type { CellContext, ColumnDef } from "@tanstack/react-table";
 import {
   CodeBlock,
   cn,
@@ -37,11 +41,7 @@ import {
   Markdown,
   ScrollableDataTable,
   Spinner,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg, plural } from "@lingui/core/macro";
-import { Trans } from "@lingui/react/macro";
-import type { CellContext, ColumnDef } from "@tanstack/react-table";
+} from "@uday-tt/sparkle";
 import { parse } from "csv-parse/browser/esm/sync";
 import { useCallback, useContext, useMemo } from "react";
 

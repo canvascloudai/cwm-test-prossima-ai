@@ -4,7 +4,7 @@ import { z } from "zod";
 import { fromError } from "zod-validation-error";
 
 /**
- * What every Dust directive shares: the fences and tokens of the file layout, the shape of a
+ * What every Uday directive shares: the fences and tokens of the file layout, the shape of a
  * directive line, and the `{key=value ...}` attribute tokenizer and validator. Each directive's
  * own pattern, schema and builder live in the module that parses it: anchors.ts for the body
  * markers, annotations.ts for the block. See README.md for the format.

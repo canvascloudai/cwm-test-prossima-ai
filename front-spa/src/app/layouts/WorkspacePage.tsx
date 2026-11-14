@@ -1,12 +1,12 @@
-import { UserLocaleSync } from "@dust-tt/front/components/app/UserLocaleSync";
-import { ProfileOnboardingDialog } from "@dust-tt/front/components/onboarding/ProfileOnboardingDialog";
-import { AppAuthContextLayout } from "@dust-tt/front/components/sparkle/AppAuthContextLayout";
-import { computeIsMetronomeCheckout } from "@dust-tt/front/lib/client/subscription";
-import { useAuthContext } from "@dust-tt/front/lib/swr/workspaces";
-import { isAPIErrorResponse } from "@dust-tt/front/types/error";
 import { AuthErrorPage } from "@spa/app/components/AuthErrorPage";
 import { useAppReadyContext } from "@spa/app/contexts/AppReadyContext";
 import { useRequiredPathParam } from "@spa/lib/platform";
+import { UserLocaleSync } from "@uday-tt/front/components/app/UserLocaleSync";
+import { ProfileOnboardingDialog } from "@uday-tt/front/components/onboarding/ProfileOnboardingDialog";
+import { AppAuthContextLayout } from "@uday-tt/front/components/sparkle/AppAuthContextLayout";
+import { computeIsMetronomeCheckout } from "@uday-tt/front/lib/client/subscription";
+import { useAuthContext } from "@uday-tt/front/lib/swr/workspaces";
+import { isAPIErrorResponse } from "@uday-tt/front/types/error";
 import { type ReactNode, useEffect } from "react";
 import { Navigate, Outlet, useLocation, useMatches } from "react-router-dom";
 

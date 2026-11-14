@@ -50,8 +50,8 @@ import type {
 } from "@app/types/assistant/conversation";
 import { Ok } from "@app/types/shared/result";
 import type { WorkspaceType } from "@app/types/user";
-import { INTERNAL_MIME_TYPES } from "@dust-tt/client";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { INTERNAL_MIME_TYPES } from "@uday-tt/client";
 import { assert, describe, expect, it, vi } from "vitest";
 
 // Mock Temporal activity context
@@ -120,17 +120,20 @@ vi.mock("@app/lib/api/actions/servers/search/tools", async () => {
   const actual = await vi.importActual(
     "@app/lib/api/actions/servers/search/tools"
   );
-  const { buildTools } =
-    await import("@app/lib/actions/mcp_internal_actions/tool_definition");
+  const { buildTools } = await import(
+    "@app/lib/actions/mcp_internal_actions/tool_definition"
+  );
   const {
     SEARCH_TOOL_METADATA_WITH_TAGS,
     SEARCH_TOOLS_METADATA,
     SEARCH_TOOL_NAME,
   } = await import("@app/lib/api/actions/servers/search/metadata");
-  const { executeFindTags } =
-    await import("@app/lib/api/actions/tools/find_tags");
-  const { FIND_TAGS_TOOL_NAME } =
-    await import("@app/lib/api/actions/tools/find_tags/metadata");
+  const { executeFindTags } = await import(
+    "@app/lib/api/actions/tools/find_tags"
+  );
+  const { FIND_TAGS_TOOL_NAME } = await import(
+    "@app/lib/api/actions/tools/find_tags/metadata"
+  );
 
   // Rebuild handlers so they call mockSearchFunction (the real handlers close
   // over the real searchFunction, so replacing only the export doesn't work).
@@ -224,10 +227,10 @@ async function setupTest(
     jsonSchema: null,
     additionalConfiguration: {},
     mcpServerViewId: "mcpServerId",
-    dustAppConfiguration: null,
+    udayAppConfiguration: null,
     internalMCPServerId: internalMCPServer.id,
     secretName: null,
-    dustProject: null,
+    udayProject: null,
   };
 
   return {
@@ -253,41 +256,41 @@ describe("MCP Actions", () => {
       createWorkspace: () => WorkspaceFactory.basic(),
       expectedStake: "high",
     },
-  ])(
-    "sets schedule_wakeup to $expectedStake stake for $planType plans",
-    async ({ createWorkspace, expectedStake }) => {
-      const workspace = await createWorkspace();
-      const { auth, connectionParams, mcpClient, config } = await setupTest({
-        workspace,
-        serverName: "wakeups",
-      });
+  ])("sets schedule_wakeup to $expectedStake stake for $planType plans", async ({
+    createWorkspace,
+    expectedStake,
+  }) => {
+    const workspace = await createWorkspace();
+    const { auth, connectionParams, mcpClient, config } = await setupTest({
+      workspace,
+      serverName: "wakeups",
+    });
 
-      const toolsResult = await listToolsForServerSideMCPServer(
-        auth,
-        connectionParams,
-        mcpClient,
-        config
-      );
+    const toolsResult = await listToolsForServerSideMCPServer(
+      auth,
+      connectionParams,
+      mcpClient,
+      config
+    );
 
-      assert(toolsResult.isOk());
-      expect(toolsResult.value).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({
-            name: "schedule_wakeup",
-            permission: expectedStake,
-          }),
-          expect.objectContaining({
-            name: "list_wakeups",
-            permission: "never_ask",
-          }),
-          expect.objectContaining({
-            name: "cancel_wakeup",
-            permission: "never_ask",
-          }),
-        ])
-      );
-    }
-  );
+    assert(toolsResult.isOk());
+    expect(toolsResult.value).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          name: "schedule_wakeup",
+          permission: expectedStake,
+        }),
+        expect.objectContaining({
+          name: "list_wakeups",
+          permission: "never_ask",
+        }),
+        expect.objectContaining({
+          name: "cancel_wakeup",
+          permission: "never_ask",
+        }),
+      ])
+    );
+  });
 
   it("should filter disabled tools and store metadata settings", async () => {
     const { auth, mcpServerId, connectionParams, mcpClient, config } =
@@ -593,8 +596,9 @@ describe("tryCallMCPTool", () => {
 
     if (!systemView) {
       // Create system view if it doesn't exist using MCPServerViewModel directly
-      const { MCPServerViewModel } =
-        await import("@app/lib/models/agent/actions/mcp_server_view");
+      const { MCPServerViewModel } = await import(
+        "@app/lib/models/agent/actions/mcp_server_view"
+      );
       const systemViewModel = await MCPServerViewModel.create({
         workspaceId: workspace.id,
         serverType: "internal",
@@ -723,10 +727,10 @@ describe("tryCallMCPTool", () => {
       jsonSchema: null,
       additionalConfiguration: {},
       mcpServerViewId: mcpServerView.sId,
-      dustAppConfiguration: null,
+      udayAppConfiguration: null,
       internalMCPServerId: internalMCPServer.id,
       secretName: null,
-      dustProject: null,
+      udayProject: null,
       originalName: "semantic_search",
       mcpServerName: "search",
       availability: "auto",
@@ -992,9 +996,9 @@ describe("postProcessMCPToolResult - structuredContent", () => {
     jsonSchema: null,
     additionalConfiguration: {},
     mcpServerViewId: "msv_test",
-    dustAppConfiguration: null,
+    udayAppConfiguration: null,
     secretName: null,
-    dustProject: null,
+    udayProject: null,
     availability: "manual",
     permission: "never_ask",
     toolServerId: "srv_test",
@@ -1235,10 +1239,10 @@ describe("makeServerSideMCPToolConfigurations eager flag", () => {
     jsonSchema: null,
     additionalConfiguration: {},
     mcpServerViewId: "mcpServerId",
-    dustAppConfiguration: null,
+    udayAppConfiguration: null,
     internalMCPServerId: "internalMCPServerId",
     secretName: null,
-    dustProject: null,
+    udayProject: null,
   };
 
   function makeTool(

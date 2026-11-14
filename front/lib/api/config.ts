@@ -2,7 +2,7 @@ import { DEFAULT_PRESTOP_DRAIN_DURATION_MS } from "@app/lib/constants/timeouts";
 import { isDevelopment } from "@app/types/shared/env";
 import { EnvironmentConfig } from "@app/types/shared/utils/config";
 
-const PRODUCTION_DUST_API = "https://dust.tt";
+const PRODUCTION_UDAY_API = "https://uday.prossimatech.com";
 
 // Pluggable base URL resolver (e.g. RegionContext in the SPA).
 let baseUrlResolver: (() => string) | null = null;
@@ -13,10 +13,10 @@ export function setBaseUrlResolver(fn: (() => string) | null): void {
 
 function publicApiBaseUrl(): string {
   // Using process.env here to make sure the function is usable on the client side.
-  if (!process.env.NEXT_PUBLIC_DUST_API_URL) {
-    throw new Error("NEXT_PUBLIC_DUST_API_URL is not set");
+  if (!process.env.NEXT_PUBLIC_UDAY_API_URL) {
+    throw new Error("NEXT_PUBLIC_UDAY_API_URL is not set");
   }
-  return process.env.NEXT_PUBLIC_DUST_API_URL;
+  return process.env.NEXT_PUBLIC_UDAY_API_URL;
 }
 
 // Returns the resolver's URL if set, or empty string.
@@ -66,11 +66,11 @@ const config = {
       return url;
     }
 
-    // We override the NEXT_PUBLIC_DUST_API_URL in `front-internal` to ensure that the
+    // We override the NEXT_PUBLIC_UDAY_API_URL in `front-internal` to ensure that the
     // uploadUrl returned by the file API points to the `http://front-internal-service` and not our
     // public API URL.
     const override = EnvironmentConfig.getOptionalEnvVariable(
-      "DUST_INTERNAL_API_URL"
+      "UDAY_INTERNAL_API_URL"
     );
     if (override) {
       return override;
@@ -81,7 +81,7 @@ const config = {
 
   // The URL a sandbox uses to reach us. Sandboxes run outside our cluster, so
   // this stays the public URL: getApiBaseUrl prefers the internal service
-  // address wherever DUST_INTERNAL_API_URL is set, and nothing in a sandbox can
+  // address wherever UDAY_INTERNAL_API_URL is set, and nothing in a sandbox can
   // reach that. Every sandbox-facing caller must use this one.
   getSandboxApiBaseUrl: (): string => {
     const developmentHostName = config.getSandboxDevFrontHostName();
@@ -94,27 +94,27 @@ const config = {
 
   getStaticWebsiteUrl: (): string => {
     // Using process.env here to make sure the function is usable on the client side.
-    if (!process.env.NEXT_PUBLIC_DUST_STATIC_WEBSITE_URL) {
-      throw new Error("NEXT_PUBLIC_DUST_STATIC_WEBSITE_URL is not set");
+    if (!process.env.NEXT_PUBLIC_UDAY_STATIC_WEBSITE_URL) {
+      throw new Error("NEXT_PUBLIC_UDAY_STATIC_WEBSITE_URL is not set");
     }
-    return process.env.NEXT_PUBLIC_DUST_STATIC_WEBSITE_URL;
+    return process.env.NEXT_PUBLIC_UDAY_STATIC_WEBSITE_URL;
   },
   // URL for the main app pages (/w/..., /share/..., etc.).
   // Use this for page URLs, not API endpoints.
   getAppUrl: (): string => {
     // Using process.env here to make sure the function is usable on the client side.
-    if (!process.env.NEXT_PUBLIC_DUST_APP_URL) {
-      throw new Error("NEXT_PUBLIC_DUST_APP_URL is required");
+    if (!process.env.NEXT_PUBLIC_UDAY_APP_URL) {
+      throw new Error("NEXT_PUBLIC_UDAY_APP_URL is required");
     }
 
-    return process.env.NEXT_PUBLIC_DUST_APP_URL;
+    return process.env.NEXT_PUBLIC_UDAY_APP_URL;
   },
   // URL for the poke app (front-spa). Falls back to getClientFacingUrl()/poke when not set.
   getPokeAppUrl: (): string => {
     return EnvironmentConfig.getEnvVariable("POKE_APP_URL");
   },
   // Cloudflare Access team domain used to validate poke JWTs
-  // (e.g. "https://dust.cloudflareaccess.com"). Optional: when unset, poke
+  // (e.g. "https://uday.cloudflareaccess.com"). Optional: when unset, poke
   // falls back to the WorkOS super-user session path.
   getCloudflareAccessTeamDomain: (): string | undefined => {
     return EnvironmentConfig.getOptionalEnvVariable(
@@ -126,10 +126,10 @@ const config = {
     return EnvironmentConfig.getOptionalEnvVariable("CLOUDFLARE_ACCESS_AUD");
   },
   // For the WorkOS callback, which must reach the API. Allows overriding the
-  // redirect base URL separately from NEXT_PUBLIC_DUST_API_URL.
+  // redirect base URL separately from NEXT_PUBLIC_UDAY_API_URL.
   getAuthRedirectBaseUrl: (): string => {
     return (
-      EnvironmentConfig.getOptionalEnvVariable("DUST_AUTH_REDIRECT_BASE_URL") ??
+      EnvironmentConfig.getOptionalEnvVariable("UDAY_AUTH_REDIRECT_BASE_URL") ??
       config.getApiBaseUrl()
     );
   },
@@ -138,12 +138,12 @@ const config = {
   getLegacyOAuthRedirectBaseUrl: (): string => {
     return (
       EnvironmentConfig.getOptionalEnvVariable(
-        "DUST_OAUTH_REDIRECT_BASE_URL"
+        "UDAY_OAUTH_REDIRECT_BASE_URL"
       ) ?? config.getAppUrl()
     );
   },
-  getDustInviteTokenSecret: (): string => {
-    return EnvironmentConfig.getEnvVariable("DUST_INVITE_TOKEN_SECRET");
+  getUdayInviteTokenSecret: (): string => {
+    return EnvironmentConfig.getEnvVariable("UDAY_INVITE_TOKEN_SECRET");
   },
   /** Ed25519 private key signing DFM comment messages, as base64 PKCS#8 DER. */
   getDfmCommentSigningKey: (): string | undefined => {
@@ -162,19 +162,19 @@ const config = {
       EnvironmentConfig.getOptionalEnvVariable("ANTHROPIC_EAP_API_KEY") ?? null
     );
   },
-  // Anthropic API key for Dust-managed features (e.g. the Academy quiz chat).
+  // Anthropic API key for Uday-managed features (e.g. the Academy quiz chat).
   // Optional: only set in deployments that serve these features.
-  getDustManagedAnthropicApiKey: (): string | null => {
+  getUdayManagedAnthropicApiKey: (): string | null => {
     return (
       EnvironmentConfig.getOptionalEnvVariable(
-        "DUST_MANAGED_ANTHROPIC_API_KEY"
+        "UDAY_MANAGED_ANTHROPIC_API_KEY"
       ) ?? null
     );
   },
   getSupportEmailAddress: (): { name: string; email: string } => {
     return {
-      name: "Dust team",
-      email: "support@dust.tt",
+      name: "Uday team",
+      email: "ashish@prossimatech.com",
     };
   },
   getStripePublishableKey: (): string => {
@@ -244,12 +244,12 @@ const config = {
       EnvironmentConfig.getOptionalEnvVariable("CUSTOMERIO_ENABLED") === "true"
     );
   },
-  // Used for communication of front to (itself in prod) for dust-apps execution.
-  getDustDevelopmentSystemAPIKey: (): string => {
-    return EnvironmentConfig.getEnvVariable("DUST_DEVELOPMENT_SYSTEM_API_KEY");
+  // Used for communication of front to (itself in prod) for uday-apps execution.
+  getUdayDevelopmentSystemAPIKey: (): string => {
+    return EnvironmentConfig.getEnvVariable("UDAY_DEVELOPMENT_SYSTEM_API_KEY");
   },
-  getDustDevelopmentWorkspaceId: (): string => {
-    return EnvironmentConfig.getEnvVariable("DUST_DEVELOPMENT_WORKSPACE_ID");
+  getUdayDevelopmentWorkspaceId: (): string => {
+    return EnvironmentConfig.getEnvVariable("UDAY_DEVELOPMENT_WORKSPACE_ID");
   },
   getCoreAPIConfig: (): { url: string; apiKey: string | null } => {
     return {
@@ -264,18 +264,18 @@ const config = {
   } => {
     return {
       url: EnvironmentConfig.getEnvVariable("CONNECTORS_API"),
-      secret: EnvironmentConfig.getEnvVariable("DUST_CONNECTORS_SECRET"),
+      secret: EnvironmentConfig.getEnvVariable("UDAY_CONNECTORS_SECRET"),
       webhookSecret: EnvironmentConfig.getEnvVariable(
-        "DUST_CONNECTORS_WEBHOOKS_SECRET"
+        "UDAY_CONNECTORS_WEBHOOKS_SECRET"
       ),
     };
   },
-  getDustAPIConfig: (): { url: string; nodeEnv: string } => {
+  getUdayAPIConfig: (): { url: string; nodeEnv: string } => {
     return {
-      // Dust production API URL is hardcoded for now.
+      // Uday production API URL is hardcoded for now.
       url:
-        EnvironmentConfig.getOptionalEnvVariable("DUST_PROD_API") ??
-        PRODUCTION_DUST_API,
+        EnvironmentConfig.getOptionalEnvVariable("UDAY_PROD_API") ??
+        PRODUCTION_UDAY_API,
       nodeEnv:
         EnvironmentConfig.getOptionalEnvVariable("NODE_ENV") || "development",
     };
@@ -284,10 +284,10 @@ const config = {
     return EnvironmentConfig.getEnvVariable("VIZ_JWT_SECRET");
   },
   getAcademyJwtSecret: (): string => {
-    return EnvironmentConfig.getEnvVariable("DUST_ACADEMY_JWT_SECRET");
+    return EnvironmentConfig.getEnvVariable("UDAY_ACADEMY_JWT_SECRET");
   },
   getSandboxJwtSecret: (): string => {
-    return EnvironmentConfig.getEnvVariable("DUST_SANDBOX_JWT_SECRET");
+    return EnvironmentConfig.getEnvVariable("UDAY_SANDBOX_JWT_SECRET");
   },
   getEgressProxyJwtSecret: (): string => {
     return EnvironmentConfig.getEnvVariable("EGRESS_PROXY_JWT_SECRET");
@@ -482,8 +482,8 @@ const config = {
   getStatusPageProvidersPageId: (): string => {
     return EnvironmentConfig.getEnvVariable("STATUS_PAGE_PROVIDERS_PAGE_ID");
   },
-  getStatusPageDustPageId: (): string => {
-    return EnvironmentConfig.getEnvVariable("STATUS_PAGE_DUST_PAGE_ID");
+  getStatusPageUdayPageId: (): string => {
+    return EnvironmentConfig.getEnvVariable("STATUS_PAGE_UDAY_PAGE_ID");
   },
   getStatusPageApiToken: (): string => {
     return EnvironmentConfig.getEnvVariable("STATUS_PAGE_API_TOKEN");
@@ -638,11 +638,11 @@ const config = {
   },
   // Secrets for secure storage of keys and bearer tokens.
   getDeveloperSecretsSecret: (): string => {
-    return EnvironmentConfig.getEnvVariable("DUST_DEVELOPERS_SECRETS_SECRET");
+    return EnvironmentConfig.getEnvVariable("UDAY_DEVELOPERS_SECRETS_SECRET");
   },
   getMCPServerCredentialsSecret: (): string => {
     return EnvironmentConfig.getEnvVariable(
-      "DUST_MCP_SERVER_CREDENTIALS_SECRET"
+      "UDAY_MCP_SERVER_CREDENTIALS_SECRET"
     );
   },
   // Shared by every cell, unlike the secrets above, so one cell can decrypt what another staged.
@@ -662,7 +662,7 @@ const config = {
   getSandboxDatadogApiKey: (): string | undefined => {
     return EnvironmentConfig.getOptionalEnvVariable("SANDBOX_DD_API_KEY");
   },
-  // The viz origin a sandbox uses (DUST_VIZ_URL). In development, SBX_DEV_VIZ_URL points it at a
+  // The viz origin a sandbox uses (UDAY_VIZ_URL). In development, SBX_DEV_VIZ_URL points it at a
   // tunnel to local viz without routing the browser's viz traffic through that tunnel too.
   getSandboxVizUrl: (): string => {
     const developmentVizUrl =
@@ -751,8 +751,8 @@ const config = {
   getVertexAiProjectId: (): string | undefined => {
     return EnvironmentConfig.getOptionalEnvVariable("VERTEX_AI_PROJECT_ID");
   },
-  getDustWebhooksPublicUrl: (): string | undefined => {
-    return EnvironmentConfig.getOptionalEnvVariable("DUST_WEBHOOKS_PUBLIC_URL");
+  getUdayWebhooksPublicUrl: (): string | undefined => {
+    return EnvironmentConfig.getOptionalEnvVariable("UDAY_WEBHOOKS_PUBLIC_URL");
   },
   getImgproxyUrl: (): string => {
     return EnvironmentConfig.getEnvVariable("IMGPROXY_URL");

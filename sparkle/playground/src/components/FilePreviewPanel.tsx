@@ -7,7 +7,7 @@ import {
   Eye,
   File06,
   Icon,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import { cn } from "@sparkle/lib/utils";
 import { useState } from "react";
 

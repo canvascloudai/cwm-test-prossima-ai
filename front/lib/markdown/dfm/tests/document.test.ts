@@ -8,12 +8,12 @@ import {
 import {
   AT,
   DAPH,
-  DUST,
   expectError,
   FIXTURE,
   FIXTURES,
   MESSAGE,
   SIMPLE_DOCUMENT,
+  UDAY,
   unwrap,
   withBlock,
   withMessage,
@@ -45,9 +45,9 @@ describe("parseDfm", () => {
         body: "Three things? My pencil case has eleven pens and a tiny stapler.",
       },
     ]);
-    expect(c2.messages[1].author).toEqual(DUST);
+    expect(c2.messages[1].author).toEqual(UDAY);
     expect(c2.messages[1].body).toBe(
-      "Most fountain pen owners would say feature. A little ink on the fingers is how you tell a writer from a typist.\n\nSource: an entirely unscientific poll of the Dust office."
+      "Most fountain pen owners would say feature. A little ink on the fingers is how you tell a writer from a typist.\n\nSource: an entirely unscientific poll of the Uday office."
     );
     // A thread may outlive its anchor.
     expect(c4.messages).toHaveLength(1);
@@ -76,8 +76,8 @@ describe("parseDfm", () => {
     ],
     [
       "unknown directives, fences and a table",
-      "::mention[@dust]{sId=abc}\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n:::\n\n::foo{x=1}",
-      "::mention[@dust]{sId=abc}\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n:::\n\n::foo{x=1}",
+      "::mention[@Uday]{sId=abc}\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n:::\n\n::foo{x=1}",
+      "::mention[@Uday]{sId=abc}\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n:::\n\n::foo{x=1}",
     ],
   ])("keeps the body opaque with %s", (_, source, body) => {
     expect(unwrap(parseDfm(source)).body).toBe(body);
@@ -169,15 +169,16 @@ describe("parseDfm", () => {
 });
 
 describe("parseDfmWithAnchors", () => {
-  it.each(FIXTURES)(
-    "reads $name as parseDfm does, with the anchors extractAnchors reads",
-    ({ source }) => {
-      const { document, anchors } = unwrap(parseDfmWithAnchors(source));
+  it.each(
+    FIXTURES
+  )("reads $name as parseDfm does, with the anchors extractAnchors reads", ({
+    source,
+  }) => {
+    const { document, anchors } = unwrap(parseDfmWithAnchors(source));
 
-      expect(document).toEqual(unwrap(parseDfm(source)));
-      expect(anchors).toEqual(unwrap(extractAnchors(document.body)));
-    }
-  );
+    expect(document).toEqual(unwrap(parseDfm(source)));
+    expect(anchors).toEqual(unwrap(extractAnchors(document.body)));
+  });
 
   it("fails as parseDfm does", () => {
     const source = "Text :comment-start{id=c1}here:comment-end{id=c1}.\n";
@@ -187,14 +188,13 @@ describe("parseDfmWithAnchors", () => {
 });
 
 describe("serializeDfm", () => {
-  it.each(FIXTURES.map(({ name, source }) => [name, source]))(
-    "reproduces fixture %s byte for byte",
-    (_, source) => {
-      const document = unwrap(parseDfm(source));
+  it.each(
+    FIXTURES.map(({ name, source }) => [name, source])
+  )("reproduces fixture %s byte for byte", (_, source) => {
+    const document = unwrap(parseDfm(source));
 
-      expect(unwrap(serializeDfm(document))).toBe(source);
-    }
-  );
+    expect(unwrap(serializeDfm(document))).toBe(source);
+  });
 
   it.each([
     ["an empty document", { frontMatter: null, body: "", comments: [] }, ""],
@@ -213,15 +213,16 @@ describe("serializeDfm", () => {
       { ...SIMPLE_DOCUMENT, body: "" },
       `:::annotations\n::comment{id=c1 status=open}\n\n${MESSAGE}\n\nHi\n:::\n`,
     ],
-  ] satisfies [string, DfmDocument, string][])(
-    "serializes %s and parses it back",
-    (_, document, expected) => {
-      const source = unwrap(serializeDfm(document));
+  ] satisfies [
+    string,
+    DfmDocument,
+    string,
+  ][])("serializes %s and parses it back", (_, document, expected) => {
+    const source = unwrap(serializeDfm(document));
 
-      expect(source).toBe(expected);
-      expect(unwrap(parseDfm(source))).toEqual(document);
-    }
-  );
+    expect(source).toBe(expected);
+    expect(unwrap(parseDfm(source))).toEqual(document);
+  });
 
   it("round-trips an empty message body", () => {
     const document: DfmDocument = {
@@ -233,7 +234,7 @@ describe("serializeDfm", () => {
           messages: [
             { author: DAPH, createdAt: AT, body: "" },
             {
-              author: DUST,
+              author: UDAY,
               createdAt: "2026-09-25T14:17:00.000Z",
               body: "Done",
             },
@@ -325,10 +326,11 @@ describe("serializeDfm", () => {
       { ...SIMPLE_DOCUMENT, frontMatter: "a: b\r" },
       "Front matter cannot contain a carriage return",
     ],
-  ] satisfies [string, DfmDocument, string][])(
-    "rejects %s",
-    (_, document, message) => {
-      expectError(serializeDfm(document), message);
-    }
-  );
+  ] satisfies [
+    string,
+    DfmDocument,
+    string,
+  ][])("rejects %s", (_, document, message) => {
+    expectError(serializeDfm(document), message);
+  });
 });

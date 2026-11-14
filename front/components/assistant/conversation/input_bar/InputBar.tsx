@@ -1,20 +1,20 @@
 import { useBlockedActionsContext } from "@app/components/assistant/conversation/BlockedActionsProvider";
 import { useFileDrop } from "@app/components/assistant/conversation/FileUploaderContext";
 import { useGenerationContext } from "@app/components/assistant/conversation/GenerationContextProvider";
-import { INPUT_BAR_ACTIONS } from "@app/components/assistant/conversation/input_bar/inputBarActions";
 import { InputBarAttachments } from "@app/components/assistant/conversation/input_bar/InputBarAttachments";
+import type { InputBarContainerProps } from "@app/components/assistant/conversation/input_bar/InputBarContainer";
+import InputBarContainer from "@app/components/assistant/conversation/input_bar/InputBarContainer";
+import { InputBarContext } from "@app/components/assistant/conversation/input_bar/InputBarContext";
+import { InputBarUsageBanner } from "@app/components/assistant/conversation/input_bar/InputBarUsageBanner";
+import { INPUT_BAR_ACTIONS } from "@app/components/assistant/conversation/input_bar/inputBarActions";
 import {
   INPUT_BAR_COMPACT_ENTER_ANIMATION_CLASSES,
   INPUT_BAR_COMPACT_MORPH_TRANSITION_CLASSES,
   INPUT_BAR_COMPACT_PILL_CLASSES,
 } from "@app/components/assistant/conversation/input_bar/inputBarCompactStyles";
-import type { InputBarContainerProps } from "@app/components/assistant/conversation/input_bar/InputBarContainer";
-import InputBarContainer from "@app/components/assistant/conversation/input_bar/InputBarContainer";
-import { InputBarContext } from "@app/components/assistant/conversation/input_bar/InputBarContext";
-import { InputBarUsageBanner } from "@app/components/assistant/conversation/input_bar/InputBarUsageBanner";
 import { useConversationDrafts } from "@app/components/assistant/conversation/input_bar/useConversationDrafts";
 import { useFeatureFlags } from "@app/lib/auth/AuthContext";
-import type { DustError } from "@app/lib/error";
+import type { UdayError } from "@app/lib/error";
 import { compareStrings } from "@app/lib/i18n/format";
 import { useUnifiedAgentConfigurations } from "@app/lib/swr/assistants";
 import {
@@ -84,7 +84,7 @@ interface InputBarProps {
     selectedMCPServerViewIds?: string[],
     selectedSpaceIds?: string[],
     modelSelection?: ModelSelectionType
-  ) => Promise<Result<undefined, DustError>>;
+  ) => Promise<Result<undefined, UdayError>>;
   draftKey: string;
   homepageVariant?: HomepageVariant;
   conversation?: ConversationWithoutContentType;

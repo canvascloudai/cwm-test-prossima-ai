@@ -1,4 +1,4 @@
-import { DustFileSystem } from "@app/lib/api/file_system/dust_file_system";
+import { UdayFileSystem } from "@app/lib/api/file_system/uday_file_system";
 import { writeCanonicalFileContent } from "@app/lib/api/files/file_system_ops";
 import type { Authenticator } from "@app/lib/auth";
 import { ConversationFactory } from "@app/tests/utils/ConversationFactory";
@@ -21,13 +21,13 @@ export async function writeConversationFile(
   }));
   const conversation = await ConversationFactory.createPlain(auth);
   const path = `conversation-${conversation.sId}/${name}`;
-  const dustFs = await DustFileSystem.fromScopedPath(auth, path);
-  if (dustFs.isErr()) {
-    throw dustFs.error;
+  const udayFs = await UdayFileSystem.fromScopedPath(auth, path);
+  if (udayFs.isErr()) {
+    throw udayFs.error;
   }
   const written = await writeCanonicalFileContent(
     auth,
-    dustFs.value,
+    udayFs.value,
     path,
     new TextEncoder().encode(text),
     "text/markdown"

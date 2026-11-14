@@ -12,8 +12,8 @@ import {
 } from "@app/lib/swr/files";
 import { isSupportedImageContentType } from "@app/types/files";
 import type { LightWorkspaceType } from "@app/types/user";
-import { Citation, CitationImage } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { Citation, CitationImage } from "@uday-tt/sparkle";
 import { useEffect, useState } from "react";
 import { visit } from "unist-util-visit";
 
@@ -192,7 +192,7 @@ export function imgDirective() {
   return (tree: any) => {
     visit(tree, ["image"], (node) => {
       const data = node.data || (node.data = {});
-      data.hName = "dustimg";
+      data.hName = "udayimg";
       data.hProperties = {
         src: node.url,
         alt: node.alt,

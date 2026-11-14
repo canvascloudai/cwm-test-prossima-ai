@@ -1,13 +1,13 @@
 import { UserToolsTable } from "@app/components/me/UserToolsTable";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Trans } from "@lingui/react/macro";
 import {
   Dialog,
   DialogContainer,
   DialogContent,
   DialogHeader,
   DialogTitle,
-} from "@dust-tt/sparkle";
-import { Trans } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 
 interface UserToolsDialogProps {
   open: boolean;

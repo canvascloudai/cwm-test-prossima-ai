@@ -1,6 +1,7 @@
 import { useAppRouter } from "@app/lib/platform";
 import type { PlanType } from "@app/types/plan";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import {
   Dialog,
   DialogContainer,
@@ -8,8 +9,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from "@dust-tt/sparkle";
-import { Plural, Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 
 type DocumentLimitPopupProps = {
   isOpen: boolean;
@@ -52,7 +52,7 @@ export const DocumentLimitPopup = ({
             onClick: onClose,
           }}
           rightButtonProps={{
-            label: t`Check Dust plans`,
+            label: t`Check Uday plans`,
             variant: "primary",
             onClick: () => {
               void router.push(`/w/${owner.sId}/subscription`);

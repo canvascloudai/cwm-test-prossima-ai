@@ -10,11 +10,11 @@ import { useActiveConversationId } from "@app/hooks/useActiveConversationId";
 import { useSetupNotifications } from "@app/hooks/useSetupNotifications";
 import { useAuth } from "@app/lib/auth/AuthContext";
 import { getPodRoute } from "@app/lib/utils/router";
-import { Attachment01, Button, DotsHorizontal } from "@dust-tt/sparkle";
 import { usePanelStateListener } from "@extension/shared/hooks/usePanelStateListener";
 import { ConversationLayout } from "@extension/ui/components/conversation/ConversationLayout";
 import { UserDropdownMenu } from "@extension/ui/components/navigation/UserDropdownMenu";
 import { useLingui } from "@lingui/react/macro";
+import { Attachment01, Button, DotsHorizontal } from "@uday-tt/sparkle";
 import { useMemo } from "react";
 import { ConversationContainer } from "../components/conversation/ConversationContainer";
 

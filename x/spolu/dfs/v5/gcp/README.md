@@ -1,7 +1,7 @@
-# v5 on the existing dust-dev fixture
+# v5 on the existing uday-dev fixture
 
 Use only the allowlisted nodes in [v2's fixture](../../v2/gcp/README.md), with explicit
-`--project=dust-dev` and `--account=spolu@dust.tt`. Run `sudo bash /opt/dfs/v2/gcp/verify-host.sh`
+`--project=uday-dev` and `--account=spolu@prossimatech.com`. Run `sudo bash /opt/dfs/v2/gcp/verify-host.sh`
 before host mutations (the existing file need not have an executable bit). Preserve
 all existing FDB settings, corpora, v2/v3/v4 sources and binaries. No resource provisioning is needed.
 
@@ -41,7 +41,7 @@ in `/var/log/dfs-bench/v5`. Earlier validation and repair logs remain under `fin
 To reproduce population/resume and warmup, with no other builds/tests/timings running:
 
 ```sh
-CLOUDSDK_CORE_ACCOUNT=spolu@dust.tt v2/gcp/run ssh workload sudo python3 \
+CLOUDSDK_CORE_ACCOUNT=spolu@prossimatech.com v2/gcp/run ssh workload sudo python3 \
   /opt/dfs/v5/gcp/scale.py \
   --work /var/log/dfs-bench/v5/scale-20261007-c \
   --prefix dfs-v5-scale-20261007-a --workers 16 --concurrency 4 --sizes 1m 10m
@@ -57,7 +57,7 @@ throughput as ordinary filesystem throughput.
 The persistent loopback server is running and verified. This command starts or verifies it again:
 
 ```sh
-CLOUDSDK_CORE_ACCOUNT=spolu@dust.tt v2/gcp/run ssh workload sudo python3 \
+CLOUDSDK_CORE_ACCOUNT=spolu@prossimatech.com v2/gcp/run ssh workload sudo python3 \
   /opt/dfs/v5/gcp/serve_scale.py \
   --work /var/log/dfs-bench/v5/scale-20261007-c
 ```
@@ -82,7 +82,7 @@ expire after one hour. Renew a 10M owner session with the following command; sub
 the smaller tenant:
 
 ```sh
-CLOUDSDK_CORE_ACCOUNT=spolu@dust.tt v2/gcp/run ssh workload sudo python3 \
+CLOUDSDK_CORE_ACCOUNT=spolu@prossimatech.com v2/gcp/run ssh workload sudo python3 \
   /opt/dfs/v5/gcp/serve_scale.py \
   --work /var/log/dfs-bench/v5/scale-20261007-c --session 10m
 ```
@@ -90,7 +90,7 @@ CLOUDSDK_CORE_ACCOUNT=spolu@dust.tt v2/gcp/run ssh workload sudo python3 \
 To create a session and list the 10M tenant's root in one command, run from the DFS repository:
 
 ```sh
-CLOUDSDK_CORE_ACCOUNT=spolu@dust.tt v2/gcp/run ssh workload sudo python3 - <<'PY'
+CLOUDSDK_CORE_ACCOUNT=spolu@prossimatech.com v2/gcp/run ssh workload sudo python3 - <<'PY'
 import json
 from pathlib import Path
 import sys
@@ -121,7 +121,7 @@ The separate read-only `fixture_size` helper passed GCP clippy/build after all t
 The binary is available; repeat a storage estimate with:
 
 ```sh
-CLOUDSDK_CORE_ACCOUNT=spolu@dust.tt v2/gcp/run ssh workload sudo docker exec \
+CLOUDSDK_CORE_ACCOUNT=spolu@prossimatech.com v2/gcp/run ssh workload sudo docker exec \
   dfs-v5-gcp-dev-1 /target/release/examples/fixture_size \
   --fdb-prefix dfs-v5-scale-20261007-a --tenant scale-1m
 ```

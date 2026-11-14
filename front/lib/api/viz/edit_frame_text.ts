@@ -1,4 +1,4 @@
-import { DustFileSystem } from "@app/lib/api/file_system";
+import { UdayFileSystem } from "@app/lib/api/file_system";
 import type { ValidationWarning } from "@app/lib/api/files/content_validation";
 import { createMountFrameSourceReader } from "@app/lib/api/viz/build_frame_bundle";
 import {
@@ -105,16 +105,16 @@ export async function editFrameTextsAtSource(
       editsByPath.set(scopedPath, list);
     }
 
-    const fsResult = await DustFileSystem.fromScopedPath(auth, rootScopedPath);
+    const fsResult = await UdayFileSystem.fromScopedPath(auth, rootScopedPath);
     if (fsResult.isErr()) {
       return new Err(
         new EditFrameTextError("internal", fsResult.error.message)
       );
     }
-    const dustFs = fsResult.value;
+    const udayFs = fsResult.value;
 
     for (const [scopedPath, fileEdits] of editsByPath) {
-      const bufferResult = await dustFs.readBuffer(scopedPath);
+      const bufferResult = await udayFs.readBuffer(scopedPath);
       if (bufferResult.isErr()) {
         return new Err(
           new EditFrameTextError("read_failed", bufferResult.error.message)
@@ -140,11 +140,11 @@ export async function editFrameTextsAtSource(
         content = edited.value;
       }
 
-      const stat = await dustFs.stat(scopedPath);
+      const stat = await udayFs.stat(scopedPath);
       const contentType =
         stat.isOk() && stat.value ? stat.value.contentType : file.contentType;
 
-      const writeResult = await dustFs.write(scopedPath, content, contentType);
+      const writeResult = await udayFs.write(scopedPath, content, contentType);
       if (writeResult.isErr()) {
         return new Err(
           new EditFrameTextError("write_failed", writeResult.error.message)
@@ -157,7 +157,7 @@ export async function editFrameTextsAtSource(
 
     const publishResult = await publishFrame(auth, {
       file,
-      reader: createMountFrameSourceReader(dustFs, rootScopedPath),
+      reader: createMountFrameSourceReader(udayFs, rootScopedPath),
       entryRelPath,
       rootScopedPath,
       publishedByAgentConfigurationId: editedByAgentConfigurationId,

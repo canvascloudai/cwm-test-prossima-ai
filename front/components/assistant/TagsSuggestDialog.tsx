@@ -2,6 +2,7 @@ import { useSendNotification } from "@app/hooks/useNotification";
 import { useAgentConfigurations } from "@app/lib/swr/assistants";
 import { useCreateTag, useTagsSuggestions } from "@app/lib/swr/tags";
 import type { WorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Checkbox,
   Chip,
@@ -15,8 +16,7 @@ import {
   DialogTitle,
   ScrollArea,
   Spinner,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useEffect, useState } from "react";
 
 interface TagsSuggestDialogProps {

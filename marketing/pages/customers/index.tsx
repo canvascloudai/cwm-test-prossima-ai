@@ -4,7 +4,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
   Pagination,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import { Grid, H1, P } from "@marketing/components/home/ContentComponents";
 import type { LandingLayoutProps } from "@marketing/components/home/LandingLayout";
 import LandingLayout from "@marketing/components/home/LandingLayout";
@@ -170,7 +170,7 @@ function FilterSection({
   );
 }
 
-// oxlint-disable-next-line dust/nextjsPageComponentNaming -- pre-existing
+// oxlint-disable-next-line uday/nextjsPageComponentNaming -- pre-existing
 export default function CustomerStoriesListing({
   stories,
   filterOptions,
@@ -333,18 +333,21 @@ export default function CustomerStoriesListing({
   return (
     <>
       <Head>
-        <title>Customer Stories | Dust</title>
+        <title>Customer Stories | Uday</title>
         <meta
           name="description"
-          content="Discover how leading companies use Dust to transform their workflows with AI agents. Read customer success stories from Sales, Marketing, Customer Support, and more."
+          content="Discover how leading companies use Uday to transform their workflows with AI agents. Read customer success stories from Sales, Marketing, Customer Support, and more."
         />
-        <meta property="og:title" content="Customer Stories | Dust" />
+        <meta property="og:title" content="Customer Stories | Uday" />
         <meta
           property="og:description"
-          content="Discover how leading companies use Dust to transform their workflows with AI agents."
+          content="Discover how leading companies use Uday to transform their workflows with AI agents."
         />
         <meta property="og:type" content="website" />
-        <meta property="og:url" content="https://dust.tt/customers" />
+        <meta
+          property="og:url"
+          content="https://uday.prossimatech.com/customers"
+        />
         <meta property="og:image" content="/static/og_image.png" />
       </Head>
 
@@ -353,7 +356,7 @@ export default function CustomerStoriesListing({
           <H1 className="text-5xl">Customer Stories</H1>
           <P size="lg" className="mt-4 text-muted-foreground">
             See how teams across industries are transforming their work with
-            Dust
+            Uday
           </P>
         </div>
 

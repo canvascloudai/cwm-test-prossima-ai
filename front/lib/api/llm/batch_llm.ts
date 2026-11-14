@@ -316,7 +316,7 @@ export async function sendBatchCallToLlm(
     const conversationResource = writeBatchResult.value;
 
     // Reconstruct the full conversation from DB.
-    // oxlint-disable-next-line dust/noExpensiveConversationFetch -- intentional full conversation load
+    // oxlint-disable-next-line uday/noExpensiveConversationFetch -- intentional full conversation load
     const conversationRes = await getConversation(
       auth,
       conversationResource.sId
@@ -421,7 +421,7 @@ export async function downloadBatchResultFromLlm(
   const storedResultInfo = new Map<string, StoreLlmResultInfo>();
   for (const [
     conversationId,
-    { events: convEvents, dustRunId },
+    { events: convEvents, udayRunId },
   ] of batchResults) {
     events.set(conversationId, convEvents);
     const conversation = conversationById.get(conversationId);
@@ -433,7 +433,7 @@ export async function downloadBatchResultFromLlm(
       conversation,
       convEvents,
       agentConfigurationId,
-      { runIds: [dustRunId] }
+      { runIds: [udayRunId] }
     );
     storedResultInfo.set(conversationId, info);
   }

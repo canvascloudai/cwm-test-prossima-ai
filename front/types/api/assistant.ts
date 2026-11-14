@@ -1,5 +1,5 @@
-// oxlint-disable-next-line dust/enforceClientTypesInPublicApi -- existing usage
-import { INTERNAL_MIME_TYPES_VALUES } from "@dust-tt/client";
+// oxlint-disable-next-line uday/enforceClientTypesInPublicApi -- existing usage
+import { INTERNAL_MIME_TYPES_VALUES } from "@uday-tt/client";
 import { z } from "zod";
 import { CLIENT_MESSAGE_ORIGINS } from "../assistant/conversation";
 import { ModelSelectionSchema } from "../assistant/models/types";

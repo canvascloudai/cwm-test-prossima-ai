@@ -14,7 +14,7 @@ import {
   TextArea,
   Trash01,
   Upload01,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import { useState } from "react";
 
 import type { Space } from "../data/types";

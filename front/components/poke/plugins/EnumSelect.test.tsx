@@ -25,7 +25,7 @@ const OPTIONS = [
     value: "workspace_default_agent",
   },
   {
-    label: "[Dust only] noop_model_feature",
+    label: "[Uday only] noop_model_feature",
     value: "noop_model_feature",
   },
 ] as const;
@@ -71,7 +71,7 @@ describe("EnumSelect", () => {
       screen.getByText("[On demand] workspace_default_agent")
     ).toBeVisible();
     expect(
-      screen.queryByText("[Dust only] noop_model_feature")
+      screen.queryByText("[Uday only] noop_model_feature")
     ).not.toBeInTheDocument();
   });
 });

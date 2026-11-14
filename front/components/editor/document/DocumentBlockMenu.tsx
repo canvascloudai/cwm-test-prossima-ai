@@ -9,12 +9,12 @@ import type {
   DocumentEmbeddableFile,
   DocumentEmbeddableFiles,
 } from "@app/components/editor/document/types";
-import { ArrowLeft, cn, Icon } from "@dust-tt/sparkle";
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { Editor, JSONContent } from "@tiptap/core";
 import { useEditorState } from "@tiptap/react";
 import type { BubbleMenuProps } from "@tiptap/react/menus";
 import { BubbleMenu } from "@tiptap/react/menus";
+import { ArrowLeft, cn, Icon } from "@uday-tt/sparkle";
 import type React from "react";
 import type { ComponentType } from "react";
 import { useId, useState } from "react";

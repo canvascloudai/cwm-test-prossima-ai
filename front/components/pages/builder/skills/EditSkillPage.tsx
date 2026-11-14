@@ -6,8 +6,8 @@ import { useDocumentTitle } from "@app/hooks/useDocumentTitle";
 import { useAuth, useWorkspace } from "@app/lib/auth/AuthContext";
 import { useRequiredPathParam } from "@app/lib/platform";
 import { useSkill } from "@app/lib/swr/skill_configurations";
-import { Spinner } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { Spinner } from "@uday-tt/sparkle";
 
 export function EditSkillPage() {
   const { t } = useLingui();
@@ -21,7 +21,7 @@ export function EditSkillPage() {
     withRelations: true,
   });
 
-  useDocumentTitle(skill ? `Dust - ${skill.name}` : t`Dust - Skill`);
+  useDocumentTitle(skill ? `Uday - ${skill.name}` : t`Uday - Skill`);
 
   const isNotFound =
     isSkillError ||

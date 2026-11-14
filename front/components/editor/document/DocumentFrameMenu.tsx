@@ -1,5 +1,5 @@
-import { Button, HoveringBar, Slider, Trash01 } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { Button, HoveringBar, Slider, Trash01 } from "@uday-tt/sparkle";
 import type React from "react";
 
 const MIN_FRAME_HEIGHT_PX = 200;

@@ -9,14 +9,14 @@ import { ADMIN_SECTION_IDS } from "@app/lib/admin/adminSectionIds";
 import type { ConsumptionPeriodSelection } from "@app/lib/analytics/consumption_period";
 import { DEFAULT_CONSUMPTION_PERIOD } from "@app/lib/analytics/consumption_period";
 import { useWorkspace } from "@app/lib/auth/AuthContext";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Page,
   Tabs,
   TabsContent,
   TabsList,
   TabsTrigger,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useState } from "react";
 
 const DEVELOPERS_TABS = ["keys", "secrets", "env"] as const;
@@ -50,7 +50,7 @@ export function DevelopersPage() {
           <TabsContent value="keys" className="flex flex-col gap-4">
             <div className="flex w-full items-center justify-between gap-4">
               <Page.H variant="h4">
-                <Trans>Dust API keys</Trans>
+                <Trans>Uday API keys</Trans>
               </Page.H>
               <ConsumptionPeriodSelector
                 period={period}

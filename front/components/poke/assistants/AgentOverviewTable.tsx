@@ -8,7 +8,7 @@ import {
 import type { AgentConfigurationType } from "@app/types/assistant/agent";
 import type { EnrichedSpaceType } from "@app/types/space";
 import type { LightWorkspaceType, UserType } from "@app/types/user";
-import { ContentMessage, InfoCircle } from "@dust-tt/sparkle";
+import { ContentMessage, InfoCircle } from "@uday-tt/sparkle";
 
 interface AgentOverviewTableProps {
   agentConfiguration: AgentConfigurationType;

@@ -9,7 +9,8 @@ import {
   getSkillBuilderRoute,
 } from "@app/lib/utils/router";
 import type { LightWorkspaceType } from "@app/types/user";
-import type { MenuItem } from "@dust-tt/sparkle";
+import { useLingui } from "@lingui/react/macro";
+import type { MenuItem } from "@uday-tt/sparkle";
 import {
   Clipboard,
   ClipboardCheck,
@@ -17,8 +18,7 @@ import {
   Eye,
   Trash01,
   useCopyToClipboard,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useCallback, useState } from "react";
 
 export function useSkillMenuItems({ owner }: { owner: LightWorkspaceType }) {

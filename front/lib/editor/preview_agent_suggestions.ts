@@ -7,7 +7,7 @@ import {
   resolveInstructionsEdits,
 } from "@app/lib/editor/merge_agent_suggestion_changes";
 import type { MarkdownPipeline } from "@app/lib/editor/skill_instructions_html";
-import { DustError } from "@app/lib/error";
+import { UdayError } from "@app/lib/error";
 import type { AgentConfigurationType } from "@app/types/assistant/agent";
 import { SUPPORTED_MODEL_CONFIGS } from "@app/types/assistant/models/models";
 import type { Result } from "@app/types/shared/result";
@@ -56,7 +56,7 @@ interface PreviewAgentSuggestionsInput {
 function previewModel(
   currentModel: PreviewedAgentFields["model"],
   model: ModelSuggestionType | undefined
-): Result<PreviewedAgentFields["model"], DustError<"model_not_available">> {
+): Result<PreviewedAgentFields["model"], UdayError<"model_not_available">> {
   if (!model) {
     return new Ok(currentModel);
   }
@@ -66,7 +66,7 @@ function previewModel(
   );
   if (!config) {
     return new Err(
-      new DustError(
+      new UdayError(
         "model_not_available",
         `Model "${model.modelId}" is not supported.`
       )
@@ -117,7 +117,7 @@ export function previewAgentSuggestions({
   pipeline,
 }: PreviewAgentSuggestionsInput): Result<
   AgentSuggestionsPreview,
-  AgentEditsError | InstructionsEditsError | DustError<"model_not_available">
+  AgentEditsError | InstructionsEditsError | UdayError<"model_not_available">
 > {
   const creation = suggestions.find(isCreateAgentSuggestion);
   if (creation) {

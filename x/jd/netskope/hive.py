@@ -12,7 +12,7 @@ from pathlib import Path
 TOOLS = Path(__file__).resolve().parent
 ROOT = TOOLS.parents[2]
 ENV_NAME = ROOT.name
-STATE = Path.home() / ".dust-hive" / "envs" / ENV_NAME / "netskope"
+STATE = Path.home() / ".uday-hive" / "envs" / ENV_NAME / "netskope"
 PORTS = json.loads((STATE.parent / "ports.json").read_text())
 PROXY_PORT = PORTS["base"] + 80
 PROFILES = {

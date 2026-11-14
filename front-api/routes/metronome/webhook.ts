@@ -22,8 +22,9 @@ type ResponseBody = {
 const app = createHono();
 
 /** @ignoreswagger */
-app.get("/", async (ctx): HandlerResult<ResponseBody> =>
-  ctx.json({ success: true })
+app.get(
+  "/",
+  async (ctx): HandlerResult<ResponseBody> => ctx.json({ success: true })
 );
 
 /**

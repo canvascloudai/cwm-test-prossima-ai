@@ -136,7 +136,7 @@ function makeAgentConfiguration({
   providerId,
   modelId,
   reasoningEffort,
-  sId = GLOBAL_AGENTS_SID.DUST,
+  sId = GLOBAL_AGENTS_SID.UDAY,
 }: {
   providerId: ModelProviderIdType;
   modelId: ModelIdType;

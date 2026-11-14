@@ -9,7 +9,7 @@ describe("resolvePostHogUpstreamUrl", () => {
   it("targets the ingestion host, preserving path and query", () => {
     expect(
       resolvePostHogUpstreamUrl(
-        new URL("https://dust.tt/subtle1/e/?ip=1&_=123")
+        new URL("https://uday.prossimatech.com/subtle1/e/?ip=1&_=123")
       )
     ).toBe("https://eu.i.posthog.com/e/?ip=1&_=123");
   });
@@ -25,7 +25,7 @@ describe("resolvePostHogUpstreamUrl", () => {
   it("targets the assets host for static files", () => {
     expect(
       resolvePostHogUpstreamUrl(
-        new URL("https://dust.tt/subtle1/static/array.js")
+        new URL("https://uday.prossimatech.com/subtle1/static/array.js")
       )
     ).toBe("https://eu-assets.i.posthog.com/static/array.js");
   });
@@ -35,8 +35,8 @@ describe("buildPostHogUpstreamHeaders", () => {
   it("does not forward Cookie, Authorization or non-allowlisted headers", () => {
     const headers = buildPostHogUpstreamHeaders({
       authorization: "Bearer y",
-      cookie: "workos_session=x; dust-has-session=1",
-      host: "dust.tt",
+      cookie: "workos_session=x; uday-has-session=1",
+      host: "uday.prossimatech.com",
       "x-csrf-token": "z",
     });
 

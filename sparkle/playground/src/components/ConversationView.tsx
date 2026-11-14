@@ -35,8 +35,8 @@ import {
   SheetTitle,
   SlackLogo,
   Table,
-} from "@dust-tt/sparkle";
-import { ActionCardState, BreadcrumbsItem } from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
+import { ActionCardState, BreadcrumbsItem } from "@uday-tt/sparkle";
 import {
   type ReactNode,
   useCallback,

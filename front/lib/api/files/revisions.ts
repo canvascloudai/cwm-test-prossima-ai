@@ -3,7 +3,7 @@ import {
   isGCSNotFoundError,
   isGCSPreconditionFailedError,
 } from "@app/lib/file_storage/types";
-import { DustFileSystemError } from "@app/types/file_system";
+import { UdayFileSystemError } from "@app/types/file_system";
 import { stripMimeParameters } from "@app/types/files";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
@@ -16,11 +16,11 @@ export const ABSENT_FILE_REVISION = "0";
 
 const parseRevision = (
   generation: string | number | undefined
-): Result<string, DustFileSystemError> => {
+): Result<string, UdayFileSystemError> => {
   const revision = String(generation);
   if (!/^[1-9][0-9]*$/.test(revision)) {
     return new Err(
-      new DustFileSystemError(
+      new UdayFileSystemError(
         "internal",
         "File storage did not return a revision."
       )
@@ -39,7 +39,7 @@ export const readFileWithRevision = async (
 ): Promise<
   Result<
     { stream: Readable; contentType: string; revision: string } | null,
-    DustFileSystemError
+    UdayFileSystemError
   >
 > => {
   const file = getPrivateUploadBucket().file(mountFilePath);
@@ -50,7 +50,7 @@ export const readFileWithRevision = async (
     return isGCSNotFoundError(error)
       ? new Ok(null)
       : new Err(
-          new DustFileSystemError("internal", normalizeError(error).message)
+          new UdayFileSystemError("internal", normalizeError(error).message)
         );
   }
 
@@ -84,7 +84,7 @@ export const writeFileWithRevision = async (
     contentType,
     revision,
   }: { content: Buffer; contentType: string; revision?: string }
-): Promise<Result<string, DustFileSystemError | "conflict">> => {
+): Promise<Result<string, UdayFileSystemError | "conflict">> => {
   const file = getPrivateUploadBucket().file(mountFilePath);
   try {
     await file.save(content, {
@@ -98,7 +98,7 @@ export const writeFileWithRevision = async (
     return isGCSPreconditionFailedError(error)
       ? new Err("conflict")
       : new Err(
-          new DustFileSystemError("internal", normalizeError(error).message)
+          new UdayFileSystemError("internal", normalizeError(error).message)
         );
   }
 

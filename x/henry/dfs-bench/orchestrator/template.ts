@@ -1,8 +1,8 @@
-// Builds the `dfs-bench` E2B template, close to prod's `dust-base` where it matters for a filesystem
+// Builds the `dfs-bench` E2B template, close to prod's `uday-base` where it matters for a filesystem
 // benchmark: the same Ubuntu base, runtimes and search tools as dockerfiles/sandbox-bedrock.Dockerfile
 // and front/lib/api/sandbox/image/registry.ts, the `agent` user and /files, and the same resources
 // (2 vCPU, 2 GB). Built from public sources, not from prod's registry. Left out: fluent-bit, the
-// egress proxy, sshd/hardening, LibreOffice, the Python data libraries and Dust's own tools.
+// egress proxy, sshd/hardening, LibreOffice, the Python data libraries and Uday's own tools.
 // Invoked by bin/bootstrap.
 
 import { Template, defaultBuildLogger } from "e2b";
@@ -21,7 +21,7 @@ const template = Template()
       // bedrock
       "ca-certificates", "curl", "git", "unzip", "xz-utils", "gnupg", "lsb-release", "netcat-openbsd",
       "nftables", "acl",
-      // dust-base search and file tools
+      // uday-base search and file tools
       "ripgrep", "fd-find", "sd", "jq", "file", "sqlite3",
       // FUSE clients under test
       "fuse3",

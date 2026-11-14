@@ -3,10 +3,10 @@ import type { CollabAccess } from "@app/lib/api/collab/access";
 import type { SessionContent } from "@app/lib/api/collab/ydoc";
 import { dfmToYDoc, yDocToDfm } from "@app/lib/api/collab/ydoc";
 import { readStoredText } from "@app/lib/api/documents/comment_signatures";
-import { DustFileSystem } from "@app/lib/api/file_system/dust_file_system";
+import { UdayFileSystem } from "@app/lib/api/file_system/uday_file_system";
 import {
-  WRITE_CANONICAL_FILE_CONTENT_MAX_BYTES,
   readCanonicalFileContent,
+  WRITE_CANONICAL_FILE_CONTENT_MAX_BYTES,
   writeCanonicalFileContent,
 } from "@app/lib/api/files/file_system_ops";
 import {
@@ -31,12 +31,12 @@ export interface CollabSave {
  * change.
  */
 export async function loadCollabSession({
-  dustFs,
+  udayFs,
   canonicalPath,
 }: CollabAccess): Promise<
   Result<{ content: SessionContent; lastSave: CollabSave }, string>
 > {
-  const read = await readStoredText(dustFs, canonicalPath);
+  const read = await readStoredText(udayFs, canonicalPath);
   if (read.isErr()) {
     return new Err(read.error.message);
   }
@@ -82,7 +82,7 @@ export class CollabSaveError extends Error {
  * other failure with `failed`.
  */
 export async function saveCollabSession(
-  { auth, dustFs, canonicalPath }: CollabAccess,
+  { auth, udayFs, canonicalPath }: CollabAccess,
   content: SessionContent,
   last: CollabSave
 ): Promise<Result<CollabSave, CollabSaveError>> {
@@ -99,7 +99,7 @@ export async function saveCollabSession(
   // buffer and stats the file again, on every save.
   const written = await writeCanonicalFileContent(
     auth,
-    dustFs,
+    udayFs,
     canonicalPath,
     Buffer.from(source.value, "utf8"),
     undefined,
@@ -144,10 +144,10 @@ function conflictCopyPath(filePath: string, date: Date, index: number): string {
  * without revisions MUST fail without writing anything, and so MUST a copy that cannot be written.
  */
 export async function keepConflictingFile(
-  { dustFs, canonicalPath }: CollabAccess,
+  { udayFs, canonicalPath }: CollabAccess,
   last: CollabSave
 ): Promise<Result<{ lastSave: CollabSave; copyPath: string | null }, Error>> {
-  const read = await readCanonicalFileContent(dustFs, canonicalPath);
+  const read = await readCanonicalFileContent(udayFs, canonicalPath);
   if (read.isErr()) {
     return new Err(read.error);
   }
@@ -187,7 +187,7 @@ export async function keepConflictingFile(
 
   const date = new Date();
   // Every candidate name is in the file's own folder: one access check covers them all.
-  const writable = dustFs.checkWriteAccess(
+  const writable = udayFs.checkWriteAccess(
     conflictCopyPath(canonicalPath, date, 0)
   );
   if (writable.isErr()) {
@@ -195,9 +195,9 @@ export async function keepConflictingFile(
   }
   for (let index = 0; index < MAX_CONFLICT_COPY_NAMES; index++) {
     const copyPath = conflictCopyPath(canonicalPath, date, index);
-    const normalizedCopyPath = DustFileSystem.normalizeScopedPath(copyPath);
+    const normalizedCopyPath = UdayFileSystem.normalizeScopedPath(copyPath);
     const copyStoragePath =
-      normalizedCopyPath && dustFs.toMountFilePath(normalizedCopyPath);
+      normalizedCopyPath && udayFs.toMountFilePath(normalizedCopyPath);
     if (!copyStoragePath) {
       return new Err(
         new Error("This file's storage does not support revisions.")

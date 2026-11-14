@@ -42,7 +42,7 @@ export const Linked: Story = {
   args: {
     icon: FigmaLogo,
     label: "Figma MCP is now available",
-    href: "https://dust.tt",
+    href: "https://uday.prossimatech.com",
   },
 };
 
@@ -67,6 +67,6 @@ export const WithIcon: Story = {
   args: {
     icon: Stars02,
     label: "Skills can now be shared with your team",
-    href: "https://dust.tt",
+    href: "https://uday.prossimatech.com",
   },
 };

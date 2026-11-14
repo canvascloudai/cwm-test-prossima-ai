@@ -7,14 +7,14 @@ import {
   getFolderBreadcrumbSegments,
   ROOT_FOLDER_LABEL,
 } from "@app/components/file_explorer/utils";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Breadcrumb,
   BreadcrumbButton,
   BreadcrumbItem,
   BreadcrumbPage,
   cn,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import type React from "react";
 
 interface BreadcrumbDropZoneProps {

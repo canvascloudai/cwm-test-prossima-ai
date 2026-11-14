@@ -1,7 +1,7 @@
-import { Check, Clock, Icon, Lock01 } from "@dust-tt/sparkle";
-import { OpenDustButton } from "@marketing/components/home/OpenDustButton";
+import { Check, Clock, Icon, Lock01 } from "@uday-tt/sparkle";
+import { OpenUdayButton } from "@marketing/components/home/OpenUdayButton";
 import { LandingEmailSignup } from "@marketing/components/home/content/Landing/LandingEmailSignup";
-import { DUST_HAS_SESSION, hasSessionIndicator } from "@marketing/lib/cookies";
+import { UDAY_HAS_SESSION, hasSessionIndicator } from "@marketing/lib/cookies";
 import { TRACKING_AREAS } from "@marketing/lib/tracking";
 import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
@@ -30,11 +30,11 @@ export function CompetitiveHeroSection({
   trackingObject = "glean_hero",
   animationWidget,
 }: CompetitiveHeroSectionProps) {
-  const [cookies] = useCookies([DUST_HAS_SESSION], { doNotParse: true });
+  const [cookies] = useCookies([UDAY_HAS_SESSION], { doNotParse: true });
   const [hasSession, setHasSession] = useState(false);
 
   useEffect(() => {
-    setHasSession(hasSessionIndicator(cookies[DUST_HAS_SESSION]));
+    setHasSession(hasSessionIndicator(cookies[UDAY_HAS_SESSION]));
   }, [cookies]);
 
   return (
@@ -100,11 +100,11 @@ export function CompetitiveHeroSection({
           {/* Email CTA */}
           <div className="mt-2 w-full max-w-lg">
             {hasSession ? (
-              <OpenDustButton
+              <OpenUdayButton
                 variant="highlight"
                 size="md"
                 trackingArea={TRACKING_AREAS.COMPETITIVE}
-                trackingObject={`${trackingObject}_open_dust`}
+                trackingObject={`${trackingObject}_open_uday`}
                 showWelcome
               />
             ) : (

@@ -11,7 +11,7 @@ type BigQueryOptionsWithInterceptors = BigQueryOptions & {
 };
 
 /**
- * Builds `@google-cloud/bigquery` options that route API traffic through Dust's
+ * Builds `@google-cloud/bigquery` options that route API traffic through Uday's
  * static IP proxy when `PROXY_*` env vars are configured (same egress path as
  * Snowflake). teeny-request honors `reqOpts.proxy` via an interceptor.
  */

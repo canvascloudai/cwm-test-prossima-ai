@@ -310,8 +310,8 @@ msgid "Allow a workflow"
 msgstr "Autoriser un workflow"
 
 #: front/components/workspace/analytics/automations/SlackWorkflowsTab.tsx
-msgid "Connect the Dust Slack bot to let Slack workflows summon agents."
-msgstr "Connectez le bot Slack de Dust pour permettre aux workflows Slack de solliciter des agents."
+msgid "Connect the Uday Slack bot to let Slack workflows summon agents."
+msgstr "Connectez le bot Slack de Uday pour permettre aux workflows Slack de solliciter des agents."
 
 #: front/components/workspace/analytics/automations/SlackWorkflowsTab.tsx
 msgid "No Slack workflow can summon agents yet."

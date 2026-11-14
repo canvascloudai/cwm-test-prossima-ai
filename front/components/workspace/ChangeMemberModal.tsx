@@ -15,6 +15,7 @@ import { handleMembersRoleChange } from "@app/lib/client/members";
 import { useWorkspaceGrantedRoles } from "@app/lib/swr/groups";
 import type { ActiveRoleType, LightWorkspaceType } from "@app/types/user";
 import { isActiveRoleType, isAdmin } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Avatar,
   Button,
@@ -33,8 +34,7 @@ import {
   SheetHeader,
   SheetTitle,
   Spinner,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useState } from "react";
 
 /**

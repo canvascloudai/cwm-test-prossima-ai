@@ -10,6 +10,7 @@ import { useIsMobile } from "@app/lib/swr/useIsMobile";
 import type { LightAgentConfigurationType } from "@app/types/assistant/agent";
 import type { RichAgentMentionCandidate } from "@app/types/assistant/mentions";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Avatar,
   Button,
@@ -26,8 +27,7 @@ import {
   Robot,
   StarFilled,
   XClose,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useState } from "react";
 
 function AgentPickerLoadingRows({ count }: { count: number }) {

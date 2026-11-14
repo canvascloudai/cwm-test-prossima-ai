@@ -12,7 +12,7 @@ import {
   getAgentsDataRetention,
   getConversationsDataRetention,
 } from "@app/lib/data_retention";
-import { DustError } from "@app/lib/error";
+import { UdayError } from "@app/lib/error";
 import { getActiveSubscriberAuth } from "@app/lib/notifications";
 import {
   conversationUsesAgentsWithRetention,
@@ -290,7 +290,7 @@ const runConversationSummaryToolCall = async (
 ): Promise<
   Result<
     Record<string, unknown>,
-    DustError<"no_whitelisted_model_found" | "generation_failed">
+    UdayError<"no_whitelisted_model_found" | "generation_failed">
   >
 > => {
   const owner = auth.getNonNullableWorkspace();
@@ -298,7 +298,7 @@ const runConversationSummaryToolCall = async (
   const model = await getSmallWhitelistedModel(auth);
   if (!model) {
     return new Err(
-      new DustError("no_whitelisted_model_found", "No whitelisted model found")
+      new UdayError("no_whitelisted_model_found", "No whitelisted model found")
     );
   }
 
@@ -339,13 +339,13 @@ const runConversationSummaryToolCall = async (
   );
 
   if (res.isErr()) {
-    return new Err(new DustError("generation_failed", res.error.message));
+    return new Err(new UdayError("generation_failed", res.error.message));
   }
 
   const args = res.value.actions?.[0]?.arguments;
   if (!args) {
     return new Err(
-      new DustError("generation_failed", "No tool call result generated")
+      new UdayError("generation_failed", "No tool call result generated")
     );
   }
 
@@ -364,7 +364,7 @@ const unreadSummarySpecification: AgentActionSpecification = {
       conversation_summary: {
         type: "string",
         description:
-          'A 1-2 sentence summary of the unread messages only, addressed to the recipient as "you". Start with the substance (e.g. "@Dust answered your question: ..."), never with "You received". Never "the user", never narrate who asked what.',
+          'A 1-2 sentence summary of the unread messages only, addressed to the recipient as "you". Start with the substance (e.g. "@Uday answered your question: ..."), never with "You received". Never "the user", never narrate who asked what.',
       },
     },
     required: ["conversation_summary"],
@@ -380,7 +380,7 @@ export const generateUnreadMessagesSummary = async ({
 }): Promise<
   Result<
     string,
-    DustError<
+    UdayError<
       | "conversation_not_found"
       | "no_unread_messages_found"
       | "no_whitelisted_model_found"
@@ -397,11 +397,11 @@ export const generateUnreadMessagesSummary = async ({
   const auth = await getActiveSubscriberAuth(subscriberId, payload.workspaceId);
   if (!auth) {
     return new Err(
-      new DustError("user_not_found", "User is not a member of the workspace")
+      new UdayError("user_not_found", "User is not a member of the workspace")
     );
   }
 
-  // oxlint-disable-next-line dust/noExpensiveConversationFetch -- message content is needed to compute unread messages.
+  // oxlint-disable-next-line uday/noExpensiveConversationFetch -- message content is needed to compute unread messages.
   const conversationRes = await getLightConversation(
     auth,
     payload.conversationId
@@ -409,7 +409,7 @@ export const generateUnreadMessagesSummary = async ({
 
   if (conversationRes.isErr()) {
     return new Err(
-      new DustError("conversation_not_found", "Failed to get conversation")
+      new UdayError("conversation_not_found", "Failed to get conversation")
     );
   }
 
@@ -421,7 +421,7 @@ export const generateUnreadMessagesSummary = async ({
 
   if (unreadMessages.length === 0) {
     return new Err(
-      new DustError("no_unread_messages_found", "No unread messages")
+      new UdayError("no_unread_messages_found", "No unread messages")
     );
   }
 
@@ -432,7 +432,7 @@ export const generateUnreadMessagesSummary = async ({
 
   if (!user || !userFullName) {
     return new Err(
-      new DustError("user_not_found", "User not found for summary generation")
+      new UdayError("user_not_found", "User not found for summary generation")
     );
   }
   // Generate LLM summary
@@ -456,7 +456,7 @@ export const generateUnreadMessagesSummary = async ({
     `6. **Result phrasing**: Use neutral outcomes - "Draft is ready", "Meeting scheduled", "Sarah needs..."\n` +
     `7. **Use names**: Refer to other participants by name, never "the user"\n` +
     `8. **Accurate attribution**: Only include information actually in the messages\n` +
-    `9. **Narrator voice**: You are not a participant. Never write "I" or speak for the agent: write "@Dust can add it as a tab", not "I can add it"\n` +
+    `9. **Narrator voice**: You are not a participant. Never write "I" or speak for the agent: write "@Uday can add it as a tab", not "I can add it"\n` +
     `10. **No filler openers**: Never start with "You received", "You got", or "Here is". Start with the substance\n\n` +
     `# Examples\n\n` +
     `## Action Needed (someone waiting on the recipient)\n` +
@@ -472,7 +472,7 @@ export const generateUnreadMessagesSummary = async ({
     `"Three design mockups are ready with Sarah's feedback. She's waiting on your approval to move forward."\n\n` +
     `## Agent replies (the recipient asked an agent something and left before it answered)\n` +
     `"@analyst explained where to find the summary Google Sheet you couldn't see. The enriched CSV is ready with Net Sales of $723,548.60."\n` +
-    `"@Dust listed the steps to open the Copilot pane in Excel, with example prompts and a fix if the Copilot button is missing."\n\n` +
+    `"@Uday listed the steps to open the Copilot pane in Excel, with example prompts and a fix if the Copilot button is missing."\n\n` +
     `# Your Task\n` +
     `Read the UNREAD messages below and write a 1-2 sentence summary following ALL rules above.\n` +
     `Prioritize any actions needed from the recipient first, then updates. Include key specifics.\n` +
@@ -521,6 +521,6 @@ export const generateUnreadMessagesSummary = async ({
   }
 
   return new Err(
-    new DustError("generation_failed", "No conversation summary generated")
+    new UdayError("generation_failed", "No conversation summary generated")
   );
 };

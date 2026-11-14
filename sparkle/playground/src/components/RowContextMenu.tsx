@@ -11,7 +11,7 @@ import {
   type MenuItem,
   ScrollArea,
   ScrollBar,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import React from "react";
 
 export type { MenuItem };

@@ -18,8 +18,8 @@ msgid "Default agent"
 msgstr "Default agent"
 
 #: front/components/assistant/details/AgentDetailsBody.tsx
-msgid "Default agents provided by Dust."
-msgstr "Default agents provided by Dust."
+msgid "Default agents provided by Uday."
+msgstr "Default agents provided by Uday."
 
 #: front/components/assistant/details/AgentDetailsBody.tsx
 msgid "Not published"
@@ -205,8 +205,8 @@ msgid "No groups"
 msgstr "No groups"
 
 #: front/components/assistant/details/MemberDetails.tsx
-msgid "Dust role"
-msgstr "Dust role"
+msgid "Uday role"
+msgstr "Uday role"
 
 #: front/components/assistant/details/MemberDetails.tsx
 msgid "Former member"

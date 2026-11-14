@@ -69,7 +69,7 @@ jobs:
           client-id: ${{ secrets.INFRA_DISPATCH_APP_ID }}
           private-key: ${{ secrets.INFRA_DISPATCH_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
-          repositories: dust-infra
+          repositories: uday-infra
 
       - name: Post the deployment card
         id: card
@@ -99,7 +99,7 @@ jobs:
         with:
           create_credentials_file: true
           workload_identity_provider: "projects/357744735673/locations/global/workloadIdentityPools/github-pool-apps/providers/github-provider-apps"
-          service_account: "github-build-invoker@dust-infra.iam.gserviceaccount.com"
+          service_account: "github-build-invoker@uday-infra.iam.gserviceaccount.com"
 
       - name: "Set up Cloud SDK"
         uses: "google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db" # v3.0.1
@@ -112,7 +112,7 @@ jobs:
             front-edge) IMAGE="front-api-edge" ;;
             *) IMAGE="${{ inputs.component }}" ;;
           esac
-          IMAGE_REPO="us-central1-docker.pkg.dev/dust-infra/dust-images/${IMAGE}"
+          IMAGE_REPO="us-central1-docker.pkg.dev/uday-infra/uday-images/${IMAGE}"
 
           echo "Validating image tag ${{ inputs.image_tag }} exists in ${IMAGE_REPO}"
 
@@ -154,16 +154,16 @@ jobs:
           client-id: ${{ secrets.INFRA_DISPATCH_APP_ID }}
           private-key: ${{ secrets.INFRA_DISPATCH_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
-          repositories: dust-infra
+          repositories: uday-infra
 
-      - name: Trigger dust-infra workflow
+      - name: Trigger uday-infra workflow
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           github-token: ${{ steps.generate-token.outputs.token }}
           script: |
             await github.rest.repos.createDispatchEvent({
               owner: '${{ github.repository_owner }}',
-              repo: 'dust-infra',
+              repo: 'uday-infra',
               event_type: 'trigger-component-revert',
               client_payload: {
                 cells: '${{ inputs.cells }}',

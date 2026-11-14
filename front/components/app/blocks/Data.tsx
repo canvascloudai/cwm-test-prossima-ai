@@ -7,8 +7,8 @@ import type {
 } from "@app/types/app";
 import type { BlockType, RunType } from "@app/types/run";
 import type { WorkspaceType } from "@app/types/user";
-import { Button, Edit04, Label } from "@dust-tt/sparkle";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { Button, Edit04, Label } from "@uday-tt/sparkle";
 
 import Block from "./Block";
 

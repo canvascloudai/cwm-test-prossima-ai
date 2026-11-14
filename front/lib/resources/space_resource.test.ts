@@ -1,7 +1,7 @@
 import { loadAllModels } from "@app/admin/db";
 import { hardDeleteSpace } from "@app/lib/api/spaces";
 import { Authenticator } from "@app/lib/auth";
-import { DustError } from "@app/lib/error";
+import { UdayError } from "@app/lib/error";
 import { ConversationSelectedSpaceModel } from "@app/lib/models/agent/conversation_selected_space";
 import { WebhookRequestTriggerModel } from "@app/lib/models/agent/triggers/webhook_request_trigger";
 import { GroupPermissionResource } from "@app/lib/resources/group_permission_resource";
@@ -21,8 +21,8 @@ import { KeyFactory } from "@app/tests/utils/KeyFactory";
 import { MembershipFactory } from "@app/tests/utils/MembershipFactory";
 import { SandboxEnvVarFactory } from "@app/tests/utils/SandboxEnvVarFactory";
 import { SpaceFactory } from "@app/tests/utils/SpaceFactory";
-import { getNamespace } from "@app/tests/utils/test_cls";
 import { TriggerFactory } from "@app/tests/utils/TriggerFactory";
+import { getNamespace } from "@app/tests/utils/test_cls";
 import { UserFactory } from "@app/tests/utils/UserFactory";
 import { WebhookSourceViewFactory } from "@app/tests/utils/WebhookSourceViewFactory";
 import { WorkspaceFactory } from "@app/tests/utils/WorkspaceFactory";
@@ -310,7 +310,7 @@ describe("SpaceResource", () => {
 
         expect(result.isErr()).toBe(true);
         if (result.isErr()) {
-          expect(result.error).toBeInstanceOf(DustError);
+          expect(result.error).toBeInstanceOf(UdayError);
           expect(result.error.code).toBe("unauthorized");
           expect(result.error.message).toBe(
             "You do not have permission to update space permissions."
@@ -330,7 +330,7 @@ describe("SpaceResource", () => {
 
         expect(result.isErr()).toBe(true);
         if (result.isErr()) {
-          expect(result.error).toBeInstanceOf(DustError);
+          expect(result.error).toBeInstanceOf(UdayError);
           expect(result.error.code).toBe("unauthorized");
         }
       });
@@ -918,7 +918,7 @@ describe("SpaceResource", () => {
 
         expect(result.isErr()).toBe(true);
         if (result.isErr()) {
-          expect(result.error).toBeInstanceOf(DustError);
+          expect(result.error).toBeInstanceOf(UdayError);
         }
       });
 

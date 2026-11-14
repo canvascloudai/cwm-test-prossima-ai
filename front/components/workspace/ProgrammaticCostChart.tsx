@@ -27,6 +27,9 @@ import { getActiveLocale } from "@app/lib/i18n/active_locale";
 import { formatCurrency, formatDate } from "@app/lib/i18n/format";
 import { useWorkspaceProgrammaticCost } from "@app/lib/swr/workspaces";
 import { assertNever } from "@app/types/shared/utils/assert_never";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   ChevronLeft,
@@ -37,10 +40,7 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Area,

@@ -25,7 +25,7 @@ import {
   TemporalLogo,
   useCopyToClipboard,
   XClose,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import { useState } from "react";
 
 const ONE_HOUR_MS = 60 * 60 * 1000;

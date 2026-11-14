@@ -28,10 +28,10 @@ import { Err, Ok } from "@app/types/shared/result";
 import type {
   APIError,
   ConversationPublicType,
-  DustAPI,
   PublicPostContentFragmentRequestBody,
   PublicPostMessagesRequestBody,
-} from "@dust-tt/client";
+  UdayAPI,
+} from "@uday-tt/client";
 
 // Typed as `string` because the public client's error type union does not list every type front
 // returns. The conversation types are the ones `postUserMessage` returned as
@@ -87,7 +87,7 @@ async function cleanupSubConversationAfterSetupFailure(
 }
 
 async function postMessageAndFetchConversation(
-  api: DustAPI,
+  api: UdayAPI,
   {
     conversationId,
     message,
@@ -145,7 +145,7 @@ async function postMessageAndFetchConversation(
 }
 
 export async function getOrCreateConversation(
-  api: DustAPI,
+  api: UdayAPI,
   auth: Authenticator,
   agentLoopContext: AgentLoopRunContext,
   {

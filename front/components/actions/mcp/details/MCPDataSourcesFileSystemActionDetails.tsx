@@ -10,7 +10,8 @@ import {
 } from "@app/lib/content_nodes";
 import { getSafeSourceUrl, openSourceUrl } from "@app/lib/utils/source_urls";
 import { formatDataSourceDisplayName } from "@app/types/core/utils";
-import type { BreadcrumbsItem } from "@dust-tt/sparkle";
+import { Trans, useLingui } from "@lingui/react/macro";
+import type { BreadcrumbsItem } from "@uday-tt/sparkle";
 import {
   Breadcrumbs,
   Citation,
@@ -20,8 +21,7 @@ import {
   Icon,
   Markdown,
   MarkerPin01,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 
 export function DataSourceNodeContentDetails({
   toolOutput,

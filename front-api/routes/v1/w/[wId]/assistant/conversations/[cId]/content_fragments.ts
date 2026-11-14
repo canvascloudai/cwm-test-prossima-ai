@@ -11,15 +11,15 @@ import {
   isInteractiveContentType,
   isSandboxFunctionContentType,
 } from "@app/types/files";
-import {
-  type PostContentFragmentResponseType,
-  PublicPostContentFragmentRequestBodySchema,
-} from "@dust-tt/client";
 import { apiErrorForConversation } from "@front-api/lib/api/assistant/conversation/helper";
 import { publicApiApp } from "@front-api/middlewares/ctx";
 import type { HandlerResult } from "@front-api/middlewares/utils";
 import { apiError } from "@front-api/middlewares/utils";
 import { validate } from "@front-api/middlewares/validator";
+import {
+  type PostContentFragmentResponseType,
+  PublicPostContentFragmentRequestBodySchema,
+} from "@uday-tt/client";
 import { z } from "zod";
 
 const ParamsSchema = z.object({
@@ -80,7 +80,7 @@ app.post(
     const auth = ctx.get("auth");
     const { cId } = ctx.req.valid("param");
 
-    // oxlint-disable-next-line dust/noExpensiveConversationFetch -- intentional full conversation load
+    // oxlint-disable-next-line uday/noExpensiveConversationFetch -- intentional full conversation load
     const conversationRes = await getConversation(auth, cId);
     if (conversationRes.isErr()) {
       return apiErrorForConversation(ctx, conversationRes.error);

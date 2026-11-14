@@ -72,7 +72,7 @@ const config: KnipConfig = {
       ignoreFiles: [
         "**/vite.config.js",
         "**/esbuild.worker.ts",
-        "components/home/content/Product/BlogSection.tsx", // Temporarily disabled due to broken blog.dust.tt images
+        "components/home/content/Product/BlogSection.tsx", // Temporarily disabled due to broken blog.uday.prossimatech.com images
       ],
       project: [
         "**/*.{js,jsx,ts,tsx}!",
@@ -86,7 +86,7 @@ const config: KnipConfig = {
         "yalc",
         "pino-pretty",
         "posthog-node",
-        "@dust-tt/client",
+        "@uday-tt/client",
         "lefthook", // used as pre-commit hook
       ],
       ignoreBinaries: ["sleep"],
@@ -128,7 +128,7 @@ const config: KnipConfig = {
       project: ["{src,worker}/**/*.{ts,tsx}!"],
       paths: {
         "@spa/*": ["./src/*"],
-        "@dust-tt/front/*": ["../front/*"],
+        "@uday-tt/front/*": ["../front/*"],
         "@app/*": ["../front/*"],
       },
     },
@@ -160,7 +160,7 @@ const config: KnipConfig = {
     // Temporal reads workflow files' exports by name (workflow types, `interceptors`).
     "front/**/workflows.ts": ["exports"],
     // Live-LLM test harness. `STREAM_ENDPOINT_SETUPS` is only there for its `satisfies` check,
-    // which fails the typecheck when an endpoint has no test setup (see the dust-llm skill).
+    // which fails the typecheck when an endpoint has no test setup (see the uday-llm skill).
     "front/lib/model_constructors/test/**": ["exports", "types"],
     // Copied into Frame sandboxes and loaded there (e.g. the oxlint plugin), not imported.
     "front/lib/resources/skill/code_defined/global/frames/assets/**": [

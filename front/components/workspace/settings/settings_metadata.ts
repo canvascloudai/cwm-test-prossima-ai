@@ -3,10 +3,10 @@ import { ASSISTANT_EMAIL_SUBDOMAIN } from "@app/lib/api/assistant/email/constant
 export const CONVERSATION_EXTERNAL_NOTIFICATIONS_LABEL =
   "Email and Slack notifications";
 export const CONVERSATION_EXTERNAL_NOTIFICATIONS_DESCRIPTION =
-  "Whether members can receive conversation notifications by email or Slack. In-app Dust notifications are not affected.";
+  "Whether members can receive conversation notifications by email or Slack. In-app Uday notifications are not affected.";
 
-export const DUST_MCP_SERVER_LABEL = "MCP server";
-export const DUST_MCP_SERVER_DESCRIPTION =
+export const UDAY_MCP_SERVER_LABEL = "MCP server";
+export const UDAY_MCP_SERVER_DESCRIPTION =
   "Whether external MCP clients can connect to this workspace";
 
 export const EMAIL_AGENTS_LABEL = "Email agents";
@@ -20,13 +20,13 @@ export const INACTIVE_AGENT_ARCHIVAL_DESCRIPTION =
 export const MESSAGING_APP_METADATA = {
   slack_bot: {
     name: "Slack bot",
-    description: "Whether the Dust bot can be used in Slack",
-    documentationUrl: "https://docs.dust.tt/docs/slack",
+    description: "Whether the Uday bot can be used in Slack",
+    documentationUrl: "https://uday.prossimatech.com/docs/slack",
   },
   microsoft_bot: {
     name: "Microsoft Teams bot",
-    description: "Whether the Dust bot can be used in Microsoft Teams",
-    documentationUrl: "https://docs.dust.tt/docs/dust-in-teams",
+    description: "Whether the Uday bot can be used in Microsoft Teams",
+    documentationUrl: "https://uday.prossimatech.com/docs/uday-in-teams",
   },
 } as const;
 

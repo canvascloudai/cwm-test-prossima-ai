@@ -1,4 +1,4 @@
-import { DustFileSystem } from "@app/lib/api/file_system/dust_file_system";
+import { UdayFileSystem } from "@app/lib/api/file_system/uday_file_system";
 import { WRITE_CANONICAL_FILE_CONTENT_MAX_BYTES } from "@app/lib/api/files/file_system_ops";
 import type { WorkspaceAccessError } from "@app/lib/api/workspace_validation";
 import { validateWorkspaceAccess } from "@app/lib/api/workspace_validation";
@@ -13,7 +13,7 @@ export interface CollabAccess {
   auth: Authenticator;
   workspaceId: string;
   canonicalPath: string;
-  dustFs: DustFileSystem;
+  udayFs: UdayFileSystem;
   canWrite: boolean;
 }
 
@@ -42,7 +42,7 @@ export async function openCollabAccess(
   }
   // A trailing slash survives normalization but names the same file.
   if (
-    DustFileSystem.normalizeScopedPath(canonicalPath) !== canonicalPath ||
+    UdayFileSystem.normalizeScopedPath(canonicalPath) !== canonicalPath ||
     canonicalPath.endsWith("/")
   ) {
     return new Err({
@@ -51,11 +51,11 @@ export async function openCollabAccess(
     });
   }
 
-  const dustFs = await DustFileSystem.fromScopedPath(auth, canonicalPath);
-  if (dustFs.isErr()) {
-    return new Err({ code: "unavailable", message: dustFs.error.message });
+  const udayFs = await UdayFileSystem.fromScopedPath(auth, canonicalPath);
+  if (udayFs.isErr()) {
+    return new Err({ code: "unavailable", message: udayFs.error.message });
   }
-  const stat = await dustFs.value.stat(canonicalPath);
+  const stat = await udayFs.value.stat(canonicalPath);
   if (stat.isErr()) {
     return new Err({ code: "unavailable", message: stat.error.message });
   }
@@ -80,8 +80,8 @@ export async function openCollabAccess(
     auth,
     workspaceId: workspace.sId,
     canonicalPath,
-    dustFs: dustFs.value,
-    canWrite: dustFs.value.checkWriteAccess(canonicalPath).isOk(),
+    udayFs: udayFs.value,
+    canWrite: udayFs.value.checkWriteAccess(canonicalPath).isOk(),
   });
 }
 
@@ -188,11 +188,11 @@ export async function recheckCollabAccess(
   }
   // TODO(co-edition step 8): a file deleted or moved during a session keeps it open, failing to
   // save; the per-file lock and the stable file id end those sessions.
-  const dustFs = await DustFileSystem.fromScopedPath(auth, canonicalPath);
-  if (dustFs.isErr()) {
-    return new Err({ code: "unavailable", message: dustFs.error.message });
+  const udayFs = await UdayFileSystem.fromScopedPath(auth, canonicalPath);
+  if (udayFs.isErr()) {
+    return new Err({ code: "unavailable", message: udayFs.error.message });
   }
-  if (dustFs.value.checkWriteAccess(canonicalPath).isErr()) {
+  if (udayFs.value.checkWriteAccess(canonicalPath).isErr()) {
     return new Err(READ_ONLY);
   }
   return new Ok(undefined);

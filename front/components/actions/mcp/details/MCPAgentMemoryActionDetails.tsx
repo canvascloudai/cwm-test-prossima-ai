@@ -1,18 +1,18 @@
 import { ActionDetailsWrapper } from "@app/components/actions/ActionDetailsWrapper";
 import type { ToolExecutionDetailsProps } from "@app/components/actions/mcp/details/types";
-import {
-  Card,
-  ContentMessage,
-  Icon,
-  Lightbulb04,
-  Markdown,
-} from "@dust-tt/sparkle";
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import type {
   CallToolResult,
   TextContent,
 } from "@modelcontextprotocol/sdk/types.js";
+import {
+  Card,
+  ContentMessage,
+  Icon,
+  Lightbulb04,
+  Markdown,
+} from "@uday-tt/sparkle";
 import { useMemo } from "react";
 
 export function MCPAgentMemoryRetrieveActionDetails({

@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@app/lib/api/config", () => ({
   default: {
-    getAppUrl: () => "https://dust.tt",
+    getAppUrl: () => "https://uday.prossimatech.com",
     getDevOAuthRedirectBaseUrl: () => undefined,
   },
 }));
@@ -40,7 +40,7 @@ describe("ShopifyOAuthProvider", () => {
       "read_all_orders,read_customers,read_orders,read_products"
     );
     expect(url.searchParams.get("redirect_uri")).toBe(
-      "https://dust.tt/oauth/shopify/finalize"
+      "https://uday.prossimatech.com/oauth/shopify/finalize"
     );
     expect(url.searchParams.get("state")).toBe("con_shopify");
   });
@@ -90,21 +90,18 @@ describe("ShopifyOAuthProvider", () => {
     ["", ""],
     ["client", ""],
     ["", "secret"],
-  ])(
-    "rejects incomplete app credentials: client_id=%s, client_secret=%s",
-    (clientId, clientSecret) => {
-      expect(
-        new ShopifyOAuthProvider().isExtraConfigValid(
-          {
-            shopify_store_domain: "my-store.myshopify.com",
-            client_id: clientId,
-            client_secret: clientSecret,
-          },
-          "platform_actions"
-        )
-      ).toBe(false);
-    }
-  );
+  ])("rejects incomplete app credentials: client_id=%s, client_secret=%s", (clientId, clientSecret) => {
+    expect(
+      new ShopifyOAuthProvider().isExtraConfigValid(
+        {
+          shopify_store_domain: "my-store.myshopify.com",
+          client_id: clientId,
+          client_secret: clientSecret,
+        },
+        "platform_actions"
+      )
+    ).toBe(false);
+  });
 });
 
 describe("isValidShopifyCallback", () => {

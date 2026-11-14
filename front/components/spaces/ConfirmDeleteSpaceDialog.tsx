@@ -1,6 +1,8 @@
 import { getSpaceName } from "@app/lib/spaces";
 import type { SpaceCategoryInfo } from "@app/types/api/spaces";
 import type { SpaceType } from "@app/types/space";
+import { plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   ContentMessage,
@@ -13,9 +15,7 @@ import {
   DialogTrigger,
   Spinner,
   Trash01,
-} from "@dust-tt/sparkle";
-import { plural } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 
 interface ConfirmDeleteSpaceDialogProps {
   space: SpaceType;

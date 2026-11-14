@@ -1,7 +1,9 @@
 import { formatCurrency } from "@app/lib/i18n/format";
 import type { MembershipSeatType } from "@app/types/memberships";
 import { toBaseSeatType } from "@app/types/memberships";
-import type { Chip } from "@dust-tt/sparkle";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import type { Chip } from "@uday-tt/sparkle";
 import {
   AlertCircle,
   CoinsStacked01,
@@ -9,9 +11,7 @@ import {
   LayerSingle,
   LayersThree01,
   LayersTwo01,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
+} from "@uday-tt/sparkle";
 import type React from "react";
 import type { ComponentType } from "react";
 

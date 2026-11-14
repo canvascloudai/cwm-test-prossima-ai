@@ -1,9 +1,9 @@
 import { EditorContent } from "@app/components/editor/EditorContent";
 import type { SuggestionDiffLayout } from "@app/components/shared/SuggestionFieldEditSection";
-import { DiffBlock } from "@dust-tt/sparkle";
 import { Trans } from "@lingui/react/macro";
 import type { Extensions } from "@tiptap/react";
 import { useEditor } from "@tiptap/react";
+import { DiffBlock } from "@uday-tt/sparkle";
 
 interface SuggestionNewInstructionsBlockProps {
   instructionsHtml: string;

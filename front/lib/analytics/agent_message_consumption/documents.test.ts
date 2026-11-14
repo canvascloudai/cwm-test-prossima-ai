@@ -127,7 +127,7 @@ async function setupSettledMessage({
     {
       completedAt,
       costCredits: 5,
-      runIds: [run.dustRunId],
+      runIds: [run.udayRunId],
       status: "succeeded",
     },
     {
@@ -168,7 +168,7 @@ async function setupLlmAndToolConsumptionScenario(
     workspace: context.workspace,
     conversationModelId: context.conversation.id,
     agentMessageModelId: context.agentMessageModelId,
-    dustRunId: context.run.dustRunId,
+    udayRunId: context.run.udayRunId,
     status: "succeeded",
   });
 
@@ -376,7 +376,7 @@ describe("buildAgentMessageConsumptionAnalyticsDocuments", () => {
         workspace: context.workspace,
         conversationModelId: context.conversation.id,
         agentMessageModelId: context.agentMessageModelId,
-        dustRunId: context.run.dustRunId,
+        udayRunId: context.run.udayRunId,
         status: "succeeded",
         mcpServerName: "sandbox",
         toolName: "bash",
@@ -388,7 +388,7 @@ describe("buildAgentMessageConsumptionAnalyticsDocuments", () => {
         workspace: context.workspace,
         conversationModelId: context.conversation.id,
         agentMessageModelId: context.agentMessageModelId,
-        dustRunId: context.run.dustRunId,
+        udayRunId: context.run.udayRunId,
         status: "succeeded",
         mcpServerName: "interactive_content",
         toolName: "create_interactive_content_file",
@@ -489,7 +489,7 @@ describe("buildAgentMessageConsumptionAnalyticsDocuments", () => {
         workspace: context.workspace,
         conversationModelId: context.conversation.id,
         agentMessageModelId: context.agentMessage.agentMessageId!,
-        dustRunId: context.run.dustRunId,
+        udayRunId: context.run.udayRunId,
         status: "succeeded",
       }
     );
@@ -499,7 +499,7 @@ describe("buildAgentMessageConsumptionAnalyticsDocuments", () => {
         workspace: context.workspace,
         conversationModelId: context.conversation.id,
         agentMessageModelId: context.agentMessage.agentMessageId!,
-        dustRunId: context.run.dustRunId,
+        udayRunId: context.run.udayRunId,
         status: "succeeded",
       }
     );
@@ -610,7 +610,7 @@ describe("buildAgentMessageConsumptionAnalyticsDocuments", () => {
       workspace: context.workspace,
       conversationModelId: context.conversation.id,
       agentMessageModelId: context.agentMessageModelId,
-      dustRunId: context.run.dustRunId,
+      udayRunId: context.run.udayRunId,
     });
     await AgentMessageConsumptionItemResource.recordItemsIdempotently(
       context.auth,
@@ -658,7 +658,7 @@ describe("buildAgentMessageConsumptionAnalyticsDocuments", () => {
     });
     await AgentMessageModel.update(
       {
-        runIds: [context.run.dustRunId, unbilledRun.dustRunId],
+        runIds: [context.run.udayRunId, unbilledRun.udayRunId],
         status: "failed",
       },
       {
@@ -740,7 +740,7 @@ describe("buildAgentMessageConsumptionAnalyticsDocuments", () => {
       workspace: context.workspace,
       conversationModelId: context.conversation.id,
       agentMessageModelId: context.agentMessage.agentMessageId!,
-      dustRunId: context.run.dustRunId,
+      udayRunId: context.run.udayRunId,
       status: "succeeded",
       toolServerId: server.sId,
     });
@@ -856,7 +856,7 @@ describe("buildAgentMessageConsumptionAnalyticsDocuments", () => {
       workspace: context.workspace,
       conversationModelId: context.conversation.id,
       agentMessageModelId: context.agentMessageModelId,
-      dustRunId: context.run.dustRunId,
+      udayRunId: context.run.udayRunId,
       status: "succeeded",
       toolName: "disabled_tool",
       toolServerId: server.sId,
@@ -918,7 +918,7 @@ describe("buildAgentMessageConsumptionAnalyticsDocuments", () => {
       workspace: context.workspace,
       conversationModelId: context.conversation.id,
       agentMessageModelId: context.agentMessageModelId,
-      dustRunId: context.run.dustRunId,
+      udayRunId: context.run.udayRunId,
       status: "succeeded",
       functionCallName: "skill_management__enable_skill",
       toolName: "enable_skill",
@@ -991,7 +991,7 @@ describe("buildAgentMessageConsumptionAnalyticsDocuments", () => {
     });
     await AgentMessageModel.update(
       {
-        runIds: [context.run.dustRunId, lastRun.dustRunId],
+        runIds: [context.run.udayRunId, lastRun.udayRunId],
         status: "cancelled",
       },
       {
@@ -1007,7 +1007,7 @@ describe("buildAgentMessageConsumptionAnalyticsDocuments", () => {
         workspace: context.workspace,
         conversationModelId: context.conversation.id,
         agentMessageModelId: context.agentMessageModelId,
-        dustRunId: run.dustRunId,
+        udayRunId: run.udayRunId,
         status: "succeeded",
       });
       actions.push(action);
@@ -1072,7 +1072,7 @@ describe("buildAgentMessageConsumptionAnalyticsDocuments", () => {
       context.auth
     );
     await AgentMessageModel.update(
-      { runIds: [context.run.dustRunId, unavailableRun.dustRunId] },
+      { runIds: [context.run.udayRunId, unavailableRun.udayRunId] },
       {
         where: {
           id: context.agentMessageModelId,
@@ -1084,7 +1084,7 @@ describe("buildAgentMessageConsumptionAnalyticsDocuments", () => {
       workspace: context.workspace,
       conversationModelId: context.conversation.id,
       agentMessageModelId: context.agentMessageModelId,
-      dustRunId: unavailableRun.dustRunId,
+      udayRunId: unavailableRun.udayRunId,
       status: "succeeded",
     });
 

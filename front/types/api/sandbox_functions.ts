@@ -28,13 +28,13 @@ export type SandboxFunctionUserIdentityPolicy =
 
 // How an invocation reaches the sandbox.
 //
-// `durable` runs through a Temporal workflow, which is what a function calling Dust tools needs: a
+// `durable` runs through a Temporal workflow, which is what a function calling Uday tools needs: a
 // tool call can wait on an approval or on personal authentication for as long as the user takes,
 // across sandbox stops and restarts.
 //
 // `fast` is for everything else, and the line is narrower than it sounds. A fast function still
 // reads and writes pod state, spawns local binaries, and makes outbound HTTP calls; what it cannot
-// do is call a Dust tool through `dsbx tools`, the one thing that can block on a person. The rest
+// do is call a Uday tool through `dsbx tools`, the one thing that can block on a person. The rest
 // is merely slow, which the ceiling on an inline invocation covers, so its invocation does not need
 // to outlive the request that starts it.
 export const SANDBOX_FUNCTION_EXECUTION_MODES = ["fast", "durable"] as const;
@@ -88,11 +88,11 @@ export type SandboxFunctionInvocationOrigin =
 // manifest name is a single segment), and no prefixed slug exists in either region.
 //
 // Stays deliberately stricter than dsbx's own `[A-Za-z0-9_-]+` (is_valid_name in
-// cli/dust-sandbox/src/commands/function/mod.rs), which is what lets `<slug>.ts` resolve in the flat
-// $DUST_FUNCTIONS_DIR mount without any CLI change.
+// cli/uday-sandbox/src/commands/function/mod.rs), which is what lets `<slug>.ts` resolve in the flat
+// $UDAY_FUNCTIONS_DIR mount without any CLI change.
 export const SANDBOX_FUNCTION_SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
-// Mirrors DB_NAME_REGEX in cli/dust-sandbox/functions-runner/types/db.ts. Regex values cannot
+// Mirrors DB_NAME_REGEX in cli/uday-sandbox/functions-runner/types/db.ts. Regex values cannot
 // be type-checked and front cannot runtime-import cli code; equality is asserted in
 // build_on_sandbox.test.ts.
 export const SANDBOX_DATABASE_NAME_REGEX = /^[a-z][a-z0-9_]{0,63}$/;

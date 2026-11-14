@@ -21,6 +21,7 @@ import type {
 } from "@app/types/assistant/models/types";
 import type { LightWorkspaceType } from "@app/types/user";
 import { isAdmin } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Collapsible,
@@ -29,8 +30,7 @@ import {
   ContentMessage,
   InfoCircle,
   RefreshCw02,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 
 interface ErrorMessageProps {
   owner: LightWorkspaceType;

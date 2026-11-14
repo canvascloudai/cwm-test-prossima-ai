@@ -29,9 +29,9 @@ import { CAP_ELIGIBLE_GROUP_KINDS } from "@app/types/groups";
 import type { KeyType } from "@app/types/key";
 import { isCreditPricedPlan } from "@app/types/plan";
 import type { WorkspaceType } from "@app/types/user";
-import { BookOpen01, Button, LoadingBlock, Page } from "@dust-tt/sparkle";
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { BookOpen01, Button, LoadingBlock, Page } from "@uday-tt/sparkle";
 import { useMemo, useState } from "react";
 import { useSWRConfig } from "swr";
 
@@ -198,7 +198,7 @@ export function APIKeysPageContent({ owner, period }: APIKeysPageContentProps) {
           setIsNewApiKeyCreatedOpen(true);
           sendNotification({
             title: t`API key created`,
-            description: t`Your API key will remain visible for 10 minutes only. You can use it to authenticate with the Dust API.`,
+            description: t`Your API key will remain visible for 10 minutes only. You can use it to authenticate with the Uday API.`,
             type: "success",
           });
           return;
@@ -306,7 +306,7 @@ export function APIKeysPageContent({ owner, period }: APIKeysPageContentProps) {
             size="sm"
             variant="outline"
             icon={BookOpen01}
-            href="https://docs.dust.tt/reference"
+            href="https://uday.prossimatech.com/reference"
             target="_blank"
             rel="noreferrer"
           />
@@ -386,11 +386,11 @@ export function APIKeysPage() {
             <div className="flex w-full flex-col justify-between gap-4 sm:flex-row sm:items-start">
               <div className="flex max-w-2xl flex-col gap-1">
                 <Page.H variant="h3">
-                  <Trans>Dust API keys</Trans>
+                  <Trans>Uday API keys</Trans>
                 </Page.H>
                 <Page.P variant="secondary">
                   <Trans>
-                    Create and manage keys to access the Dust API, track their
+                    Create and manage keys to access the Uday API, track their
                     usage, and control their monthly spend.
                   </Trans>
                 </Page.P>

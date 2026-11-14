@@ -15,10 +15,11 @@ import {
   MCP_TOOL_STAKE_SHORT_LABELS,
 } from "@app/lib/actions/tool_stakes_descriptions";
 import type { MCPServerViewType } from "@app/lib/api/mcp";
-import { getMcpServerViewDisplayDescription } from "@app/lib/dust_provided_descriptions";
 import { formatDate } from "@app/lib/i18n/format";
+import { getMcpServerViewDisplayDescription } from "@app/lib/uday_provided_descriptions";
 import { asDisplayName } from "@app/types/shared/utils/string_utils";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Chip,
   Collapsible,
@@ -26,8 +27,7 @@ import {
   CollapsibleTrigger,
   Separator,
   Tooltip,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useMemo } from "react";
 
 type MCPServerDetailsGeneralProps = {

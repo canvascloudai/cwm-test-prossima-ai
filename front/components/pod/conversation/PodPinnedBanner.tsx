@@ -7,6 +7,7 @@ import logger from "@app/logger/logger";
 import { getFrameFunctionReferenceKind } from "@app/types/api/frame_function_reference";
 import type { RichSpaceType } from "@app/types/api/spaces";
 import type { WorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   cn,
@@ -14,8 +15,7 @@ import {
   Maximize01,
   Minimize01,
   Pin02,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 

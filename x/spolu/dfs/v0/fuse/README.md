@@ -1,6 +1,6 @@
 # Linux FUSE client
 
-`dfs-fuse` uses `fuser` 0.18, matching `cli/dust-sandbox`. Mounting requires Linux, `/dev/fuse`, and
+`dfs-fuse` uses `fuser` 0.18, matching `cli/uday-sandbox`. Mounting requires Linux, `/dev/fuse`, and
 mount permissions. The shared `dfs-protocol` and blocking `dfs-client` build on macOS without a FUSE
 driver. macFUSE is excluded for now.
 
@@ -128,7 +128,7 @@ cargo test --locked --workspace
 cargo build --locked -p dfs-server --bin dfs-server --example local_server
 # Build the Linux image/client above first.
 python3 tests/fuse_e2e.py
-python3 tests/fuse_e2e.py --bucket dust-dev-dfs-poc-spolu-20260930 --prefix dfs-dev/spolu
+python3 tests/fuse_e2e.py --bucket uday-dev-dfs-poc-spolu-20260930 --prefix dfs-dev/spolu
 ```
 
 The harness prints report paths and timings. [Recorded baseline](../bench/FUSE.md).

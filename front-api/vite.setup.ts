@@ -8,13 +8,14 @@ import "../front/vite.setup.ts";
 vi.mock("@app/components/dev/devModeConstants", () => {
   return {
     DEV_MODE_ACTIVE: false,
-    DEV_MODE_STORAGE_KEY: "dust_dev_mode",
+    DEV_MODE_STORAGE_KEY: "uday_dev_mode",
   };
 });
 
 vi.mock("@app/lib/api/config", async (importOriginal) => {
-  const { createAppConfigMock } =
-    await import("@app/tests/utils/mocks/app_config");
+  const { createAppConfigMock } = await import(
+    "@app/tests/utils/mocks/app_config"
+  );
   return createAppConfigMock(importOriginal, {
     getAcademyJwtSecret: () => "test-academy-jwt-secret",
     getApiBaseUrl: () => "http://localhost:3000",
@@ -30,7 +31,7 @@ vi.mock("@app/lib/api/config", async (importOriginal) => {
     }),
     getDocumentRendererUrl: () => "http://localhost:3100",
     getEgressPolicyBucket: () => "test-egress-policy-bucket",
-    getDustInviteTokenSecret: () => "test-invite-secret-32chars!!!!!",
+    getUdayInviteTokenSecret: () => "test-invite-secret-32chars!!!!!",
     getOAuthAPIConfig: () => ({
       url: "https://oauth-api.example.com",
       apiKey: "test-api-key",
@@ -38,11 +39,11 @@ vi.mock("@app/lib/api/config", async (importOriginal) => {
     getPokeAppUrl: () => "http://localhost:3000/poke",
     getSendgridApiKey: () => "SG.test",
     getSupportEmailAddress: () => ({
-      name: "Dust team",
-      email: "test@dust.tt",
+      name: "Uday team",
+      email: "test@prossimatech.com",
     }),
     getVizJwtSecret: () => "test-secret",
-    getVizPublicUrl: () => "https://viz.dust.tt",
+    getVizPublicUrl: () => "https://viz.uday.prossimatech.com",
   });
 });
 

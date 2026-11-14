@@ -22,11 +22,11 @@ export function buildMCPGlobalSharingReconfigurationEmailCopy(
 ): TransactionalEmailCopy {
   return {
     subject: i18n._(
-      msg`[Dust] Agents to reconfigure after sharing ${toolName}`
+      msg`[Uday] Agents to reconfigure after sharing ${toolName}`
     ),
     content: [
       i18n._(
-        msg`You're receiving this as an admin of the Dust workspace ${workspaceName}.`
+        msg`You're receiving this as an admin of the Uday workspace ${workspaceName}.`
       ),
       i18n._(
         msg`The tool ${toolName} was just made available to all workspace members.`

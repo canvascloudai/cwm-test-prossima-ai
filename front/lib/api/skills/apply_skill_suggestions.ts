@@ -1,6 +1,6 @@
 import {
-  DustFileSystem,
   sanitizeFileSystemName,
+  UdayFileSystem,
 } from "@app/lib/api/file_system";
 import type { ProcessAndStoreFileError } from "@app/lib/api/files/processing";
 import {
@@ -29,8 +29,8 @@ import {
   applyInstructionEditsToHtml,
   convertMarkdownToBlockHtml,
 } from "@app/lib/editor/skill_instructions_html";
-import type { DustErrorCode } from "@app/lib/error";
-import { DustError } from "@app/lib/error";
+import type { UdayErrorCode } from "@app/lib/error";
+import { UdayError } from "@app/lib/error";
 import { extractKnowledgeTagReferences } from "@app/lib/knowledge/format";
 import { DataSourceViewResource } from "@app/lib/resources/data_source_view_resource";
 import type { FileResource } from "@app/lib/resources/file_resource";
@@ -82,13 +82,13 @@ const APPLY_SKILL_SUGGESTIONS_ERROR_CODES = [
   "file_type_not_supported",
   "file_is_empty",
   "internal_error",
-] as const satisfies readonly DustErrorCode[];
+] as const satisfies readonly UdayErrorCode[];
 
 export type ApplySkillSuggestionsErrorCode =
   (typeof APPLY_SKILL_SUGGESTIONS_ERROR_CODES)[number];
 
 export type ApplySkillSuggestionsError =
-  DustError<ApplySkillSuggestionsErrorCode>;
+  UdayError<ApplySkillSuggestionsErrorCode>;
 
 function nameChangeErrorCode(
   code: SkillNameChangeErrorCode
@@ -224,7 +224,7 @@ function resolveInstructions(
   );
   if (applied.isErr()) {
     return new Err(
-      new DustError("skill_suggestion_outdated", applied.error.message)
+      new UdayError("skill_suggestion_outdated", applied.error.message)
     );
   }
 
@@ -255,7 +255,7 @@ export async function resolveSkillFileAttachments(
 
   if (skill.status === "archived") {
     return new Err(
-      new DustError(
+      new UdayError(
         "skill_archived",
         "This skill is archived; its files cannot be changed."
       )
@@ -268,7 +268,7 @@ export async function resolveSkillFileAttachments(
   ];
   if (notAttached.length > 0) {
     return new Err(
-      new DustError(
+      new UdayError(
         "skill_file_not_attached",
         `These files are not attached to the skill: ${notAttached.join(", ")}.`
       )
@@ -285,7 +285,7 @@ export async function resolveSkillFileAttachments(
     const fileName = skillFileNameFromPath(filePath);
     if (fileNames.has(fileName)) {
       return new Err(
-        new DustError(
+        new UdayError(
           "skill_file_already_exists",
           `The skill already has a file named "${fileName}".`
         )
@@ -293,17 +293,17 @@ export async function resolveSkillFileAttachments(
     }
     fileNames.add(fileName);
 
-    const fsRes = await DustFileSystem.fromScopedPath(auth, filePath);
+    const fsRes = await UdayFileSystem.fromScopedPath(auth, filePath);
     if (fsRes.isErr()) {
-      return new Err(new DustError("file_not_found", fsRes.error.message));
+      return new Err(new UdayError("file_not_found", fsRes.error.message));
     }
     const statRes = await fsRes.value.stat(filePath);
     if (statRes.isErr()) {
-      return new Err(new DustError("file_not_found", statRes.error.message));
+      return new Err(new UdayError("file_not_found", statRes.error.message));
     }
     if (!statRes.value) {
       return new Err(
-        new DustError("file_not_found", `File not found: ${filePath}.`)
+        new UdayError("file_not_found", `File not found: ${filePath}.`)
       );
     }
     const { sizeBytes } = statRes.value;
@@ -316,7 +316,7 @@ export async function resolveSkillFileAttachments(
     });
     if (validation.isErr()) {
       return new Err(
-        new DustError(
+        new UdayError(
           fileUploadErrorCode(validation.error.code),
           validation.error.message
         )
@@ -329,11 +329,11 @@ export async function resolveSkillFileAttachments(
 
     const readRes = await fsRes.value.read(filePath);
     if (readRes.isErr()) {
-      return new Err(new DustError("file_not_found", readRes.error.message));
+      return new Err(new UdayError("file_not_found", readRes.error.message));
     }
     if (!readRes.value) {
       return new Err(
-        new DustError("file_not_found", `File not found: ${filePath}.`)
+        new UdayError("file_not_found", `File not found: ${filePath}.`)
       );
     }
 
@@ -354,7 +354,7 @@ export async function resolveSkillFileAttachments(
     });
     if (uploaded.isErr()) {
       return new Err(
-        new DustError(
+        new UdayError(
           fileUploadErrorCode(uploaded.error.code),
           uploaded.error.message
         )
@@ -425,7 +425,7 @@ async function resolveInstructionAttachments(
 
   if (unresolved.length > 0) {
     return new Err(
-      new DustError(
+      new UdayError(
         "skill_instructions_reference_unavailable",
         `These instructions reference resources you cannot use: ` +
           `${unresolved.join(", ")}. ` +
@@ -475,7 +475,7 @@ async function resolveSkillFieldEdits(
     const validation = await validateSkillNameChange(auth, skill, { name });
     if (validation.isErr()) {
       return new Err(
-        new DustError(
+        new UdayError(
           nameChangeErrorCode(validation.error.code),
           validation.error.message
         )
@@ -555,7 +555,7 @@ async function writeEditorsChange(
   const addRes = await skill.addEditors(auth, usersToAdd, { auditMetadata });
   if (addRes.isErr()) {
     return new Err(
-      new DustError(
+      new UdayError(
         editorsWriteErrorCode(addRes.error.code),
         addRes.error.message
       )
@@ -567,7 +567,7 @@ async function writeEditorsChange(
   });
   if (removeRes.isErr()) {
     return new Err(
-      new DustError(
+      new UdayError(
         editorsWriteErrorCode(removeRes.error.code),
         removeRes.error.message
       )
@@ -609,7 +609,7 @@ async function resolveSkillEdits(
     });
     if (validation.isErr()) {
       return new Err(
-        new DustError(
+        new UdayError(
           availabilityChangeErrorCode(validation.error.code),
           validation.error.message
         )
@@ -627,7 +627,7 @@ async function resolveSkillEdits(
     );
     if (validation.isErr()) {
       return new Err(
-        new DustError(
+        new UdayError(
           editorsChangeErrorCode(validation.error.code),
           validation.error.message
         )
@@ -653,7 +653,7 @@ async function resolveSkillCreation(
 ): Promise<Result<ResolvedSkillChange, ApplySkillSuggestionsError>> {
   if (skill.status !== "pending") {
     return new Err(
-      new DustError(
+      new UdayError(
         "skill_already_created",
         "The skill this suggestion targets has already been created."
       )
@@ -671,7 +671,7 @@ async function resolveSkillCreation(
     parsed.data.kind !== "create"
   ) {
     return new Err(
-      new DustError(
+      new UdayError(
         "skill_suggestion_invalid",
         "A skill is created from a single valid create suggestion."
       )
@@ -712,7 +712,7 @@ function resolveSkillDeletion(
   const validation = validateSkillDeletion(auth, skill);
   if (validation.isErr()) {
     return new Err(
-      new DustError(
+      new UdayError(
         deletionErrorCode(validation.error.code),
         validation.error.message
       )
@@ -735,7 +735,7 @@ export async function resolveSkillSuggestions(
   const [action] = actions;
   if (!action || actions.size > 1) {
     return new Err(
-      new DustError(
+      new UdayError(
         "skill_suggestion_invalid",
         "Suggestions applied together must all create, edit or delete the skill."
       )
@@ -838,7 +838,7 @@ export async function writeSkillChange(
         });
         if (editorsAccessError) {
           return new Err(
-            new DustError(
+            new UdayError(
               "skill_editors_missing_space_access",
               editorsAccessError
             )

@@ -13,7 +13,9 @@ import {
 import type { SlackWorkflowType } from "@app/types/api/slack/workflows";
 import { GLOBAL_SPACE_NAME } from "@app/types/groups";
 import type { LightWorkspaceType } from "@app/types/user";
-import type { DataTableSkeletonCellProps } from "@dust-tt/sparkle";
+import { Trans, useLingui } from "@lingui/react/macro";
+import type { ColumnDef, PaginationState } from "@tanstack/react-table";
+import type { DataTableSkeletonCellProps } from "@uday-tt/sparkle";
 import {
   Button,
   cn,
@@ -24,9 +26,7 @@ import {
   SearchInput,
   Tooltip,
   Trash01,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
-import type { ColumnDef, PaginationState } from "@tanstack/react-table";
+} from "@uday-tt/sparkle";
 import { useCallback, useContext, useMemo, useState } from "react";
 
 const WORKFLOWS_PAGE_SIZE = 25;
@@ -346,7 +346,7 @@ function SlackWorkflowsTableBody({
     return (
       <div className="text-sm text-muted-foreground">
         <Trans>
-          Connect the Dust Slack bot to let Slack workflows summon agents.
+          Connect the Uday Slack bot to let Slack workflows summon agents.
         </Trans>
       </div>
     );

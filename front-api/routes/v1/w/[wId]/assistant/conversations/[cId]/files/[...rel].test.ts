@@ -25,7 +25,7 @@ async function setup() {
   );
 
   const conversation = await ConversationFactory.create(userAuth, {
-    agentConfigurationId: GLOBAL_AGENTS_SID.DUST,
+    agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
     messagesCreatedAt: [new Date()],
   });
   return { workspace, key, conversation };

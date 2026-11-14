@@ -156,7 +156,7 @@ describe("E2BSandboxProvider", () => {
 
     const result = await provider.create(
       {
-        imageId: { imageName: "dust-base", tag: "0.8.30" },
+        imageId: { imageName: "uday-base", tag: "0.8.30" },
         network: { mode: "deny_all" },
         resources: { vcpu: 2, memoryMb: 2048 },
       },
@@ -172,7 +172,7 @@ describe("E2BSandboxProvider", () => {
       `PATH='${SANDBOX_ROOT_SAFE_PATH}' HOME=/root`
     );
     expect(hardeningCommand).toContain("/bin/bash --noprofile --norc -c");
-    expect(hardeningCommand).toContain("zz-dust-root-safe-path.sh");
+    expect(hardeningCommand).toContain("zz-uday-root-safe-path.sh");
     expect(mockCreateCommandRun).toHaveBeenCalledWith(
       expect.stringContaining(
         "usermod --lock --expiredate 1 --shell /usr/sbin/nologin user"
@@ -191,13 +191,13 @@ describe("E2BSandboxProvider", () => {
     expect(hardeningCommand).toContain("/usr/bin/systemd-analyze unit-paths");
     expect(hardeningCommand).toContain("systemd unit path must be absolute");
     expect(hardeningCommand).toContain(
-      "for path in /opt/bin/dsbx /usr/local/bin/dust-install-trust-bundle"
+      "for path in /opt/bin/dsbx /usr/local/bin/uday-install-trust-bundle"
     );
     expect(hardeningCommand).toContain(
       "/usr/bin/chown -R root:agent /home/agent"
     );
     expect(hardeningCommand).toContain("/usr/bin/chown -R root:root /opt/venv");
-    expect(hardeningCommand).toContain("/bin/chmod 644 /opt/dust/profile/*.sh");
+    expect(hardeningCommand).toContain("/bin/chmod 644 /opt/uday/profile/*.sh");
     expect(hardeningCommand).toContain("privileged primary group");
     expect(mockKill).not.toHaveBeenCalled();
   });
@@ -410,7 +410,7 @@ describe("E2BSandboxProvider", () => {
 
     const result = await provider.create(
       {
-        imageId: { imageName: "dust-base", tag: "0.8.30" },
+        imageId: { imageName: "uday-base", tag: "0.8.30" },
         network: { mode: "deny_all" },
         resources: { vcpu: 2, memoryMb: 2048 },
       },
@@ -443,7 +443,7 @@ describe("E2BSandboxProvider", () => {
 
     const result = await provider.create(
       {
-        imageId: { imageName: "dust-base", tag: "0.8.30" },
+        imageId: { imageName: "uday-base", tag: "0.8.30" },
         network: { mode: "deny_all" },
         resources: { vcpu: 2, memoryMb: 2048 },
       },
@@ -493,8 +493,8 @@ describe("E2BSandboxProvider", () => {
     expect(wrappedCommand).toContain(command);
     // The payload travels in the environment and is unexported before the command starts. What it
     // must never reach is argv, which is world-readable through /proc.
-    expect(wrappedCommand).toContain(`printf '%s' "$__dust_stdin"`);
-    expect(wrappedCommand).toContain("unset DUST_EXEC_STDIN");
+    expect(wrappedCommand).toContain(`printf '%s' "$__uday_stdin"`);
+    expect(wrappedCommand).toContain("unset UDAY_EXEC_STDIN");
     expect(wrappedCommand).not.toContain(stdin);
     // `exec` keeps the pid envd started as the pid running the workload. Without it envd holds a
     // wrapper shell, and killing that on timeout leaves the workload running as a grandchild.
@@ -504,7 +504,7 @@ describe("E2BSandboxProvider", () => {
       wrappedCommand,
       expect.objectContaining({
         background: true,
-        envs: expect.objectContaining({ DUST_EXEC_STDIN: stdin }),
+        envs: expect.objectContaining({ UDAY_EXEC_STDIN: stdin }),
         timeoutMs: 5_000,
         user: "agent-proxied",
       })
@@ -624,7 +624,7 @@ describe("E2BSandboxProvider", () => {
     const result = await provider.execRoot(
       "provider-id",
       rootCommand.unsafeShell(
-        "install -m 600 /dev/stdin /run/dust/egress-secrets.json",
+        "install -m 600 /dev/stdin /run/uday/egress-secrets.json",
         "test legacy stdin root command"
       ),
       { stdin: "secret-json".repeat(8_192), timeoutMs: 5_000 },

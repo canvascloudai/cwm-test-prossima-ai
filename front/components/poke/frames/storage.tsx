@@ -7,7 +7,7 @@ import {
   PokeTableRow,
 } from "@app/components/poke/shadcn/ui/table";
 import type { PokeFrameStorageLocation } from "@app/lib/api/poke/frames";
-import { Button, LinkExternal01 } from "@dust-tt/sparkle";
+import { Button, LinkExternal01 } from "@uday-tt/sparkle";
 
 interface FrameStorageTableProps {
   storage: PokeFrameStorageLocation[];

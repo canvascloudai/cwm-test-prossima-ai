@@ -1,8 +1,8 @@
 import { GovernanceSettingRowLayout } from "@app/components/pages/workspace/governance/GovernanceSettingRowLayout";
 import { useExtensionMcpToolsToggle } from "@app/hooks/useExtensionMcpToolsToggle";
 import type { LightWorkspaceType } from "@app/types/user";
-import { SliderToggle } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { SliderToggle } from "@uday-tt/sparkle";
 
 interface ExtensionMcpToolsSectionProps {
   owner: LightWorkspaceType;
@@ -18,7 +18,7 @@ export function ExtensionMcpToolsSection({
   return (
     <GovernanceSettingRowLayout
       label={t`Browser extension tools`}
-      description={t`Whether the Dust browser extension is allowed to list and read browser tabs.`}
+      description={t`Whether the Uday browser extension is allowed to list and read browser tabs.`}
       action={
         <SliderToggle
           selected={isEnabled}

@@ -25,8 +25,8 @@
     "search_repeats": 10
   },
   "scope": "full GitHub clone attempt, validated checkout search when successful",
-  "source_url_requested": "git@github.com:dust-tt/dust",
-  "source_url_used": "https://github.com/dust-tt/dust.git",
+  "source_url_requested": "git@github.com:uday-tt/uday",
+  "source_url_used": "https://github.com/prossima-ai/Beta-App-ProssimaAI.git",
   "transport_reason": "Benchmark hosts have no GitHub SSH identity; public HTTPS reaches the same repository without copying credentials.",
   "git_version": "git version 2.43.0",
   "clone_mount_command": [
@@ -49,8 +49,8 @@
     "command": [
       "git",
       "clone",
-      "https://github.com/dust-tt/dust.git",
-      "/srv/dfs/mount/files/dust"
+      "https://github.com/prossima-ai/Beta-App-ProssimaAI.git",
+      "/srv/dfs/mount/files/uday"
     ],
     "exit_code": 128,
     "elapsed_ms": 394073.045936,

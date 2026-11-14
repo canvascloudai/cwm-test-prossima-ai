@@ -32,7 +32,7 @@ const CARDS: FeatureCard[] = [
     number: "01",
     title: "Agents with company context",
     subtitle:
-      "Connect Dust to 70+ connectors, including Slack, Notion, Google Drive, GitHub, Salesforce, and Zendesk. Give agents the context they need to get work done.",
+      "Connect Uday to 70+ connectors, including Slack, Notion, Google Drive, GitHub, Salesforce, and Zendesk. Give agents the context they need to get work done.",
     accent: "text-blue-500",
     hoverVideoSrc: "/static/landing/home/features/knows-your-company.mp4",
   },
@@ -40,7 +40,7 @@ const CARDS: FeatureCard[] = [
     number: "02",
     title: "Multiplayer AI for cross-functional work",
     subtitle:
-      "Bring people and agents into the same workflow. Dust helps teams coordinate complex work across departments using shared context, reusable skills, connected tools, and human review.",
+      "Bring people and agents into the same workflow. Uday helps teams coordinate complex work across departments using shared context, reusable skills, connected tools, and human review.",
     accent: "text-rose-500",
     hoverVideoSrc: "/static/landing/home/features/team-sport.mp4",
   },
@@ -220,7 +220,7 @@ export function HomeAgentsImproveSection() {
               size="sm"
               className="max-w-[680px] text-center text-muted-foreground"
             >
-              Dust brings your systems, models, and teams together so agents can
+              Uday brings your systems, models, and teams together so agents can
               coordinate complex work across your company. Teams get the
               flexibility to build and adapt agents, with the security and
               control enterprise AI requires.

@@ -1,4 +1,4 @@
-import { Building04, Lock01, Server03 } from "@dust-tt/sparkle";
+import { Building04, Lock01, Server03 } from "@uday-tt/sparkle";
 import type { ComponentType } from "react";
 
 import type { Space } from "./types";

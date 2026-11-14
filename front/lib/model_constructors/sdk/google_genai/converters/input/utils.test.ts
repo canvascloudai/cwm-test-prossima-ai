@@ -83,7 +83,7 @@ describe("conversationToContents — function responses", () => {
         {
           role: "user",
           type: "text",
-          content: { value: "<dust_system>Skill instructions.</dust_system>" },
+          content: { value: "<uday_system>Skill instructions.</uday_system>" },
         },
       ],
     };
@@ -119,7 +119,7 @@ describe("conversationToContents — function responses", () => {
       },
       {
         role: "user",
-        parts: [{ text: "<dust_system>Skill instructions.</dust_system>" }],
+        parts: [{ text: "<uday_system>Skill instructions.</uday_system>" }],
       },
     ]);
   });

@@ -1,4 +1,4 @@
-import { Button, Rocket02 } from "@dust-tt/sparkle";
+import { Button, Rocket02 } from "@uday-tt/sparkle";
 import { H1, P } from "@marketing/components/home/ContentComponents";
 import {
   HomeReveal,
@@ -20,7 +20,7 @@ export function ProductIntroSection() {
           </HomeReveal>
           <HomeReveal delay={80}>
             <P size="lg" className="text-base text-muted-foreground sm:text-lg">
-              Dust is multiplayer, multi-model AI that gives digital teams of
+              Uday is multiplayer, multi-model AI that gives digital teams of
               people and agents a single place to work together in parallel,
               with shared knowledge, tools, and skills, and governed by design.
             </P>
@@ -34,7 +34,7 @@ export function ProductIntroSection() {
                 <Button
                   variant="outline"
                   size="md"
-                  label="Try Dust Now"
+                  label="Try Uday Now"
                   icon={Rocket02}
                 />
               </Link>

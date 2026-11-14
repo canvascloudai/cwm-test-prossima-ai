@@ -11,7 +11,7 @@ const MAX_OUTPUT_TOKENS = 128_000;
 const DEFAULT_REASONING_EFFORT = "none";
 
 // gpt-5.4-nano accepts none/low/medium/high/xhigh. "minimal" and the top "max"
-// tier (Dust's universal "maximal") are unsupported and surface as an input
+// tier (Uday's universal "maximal") are unsupported and surface as an input
 // configuration error.
 const GPT_5_4_NANO_REASONING_EFFORTS = [
   "low",
@@ -45,7 +45,9 @@ const configSchema = z.union([
 
 // Mixin carrying shared config; runtime base differs per surface.
 export function WithOpenAIGptFiveDotFourNanoConfig<
-  TBase extends abstract new (...args: any[]) => object,
+  TBase extends abstract new (
+    ...args: any[]
+  ) => object,
 >(Base: TBase) {
   abstract class OpenAIGptFiveDotFourNano extends Base {
     static readonly model = GPT_5_4_NANO;

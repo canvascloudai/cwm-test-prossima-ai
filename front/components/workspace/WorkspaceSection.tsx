@@ -1,6 +1,6 @@
 import { AdminSectionAnchor } from "@app/components/layouts/AdminSectionAnchor";
 import type { AdminSectionId } from "@app/lib/admin/adminSectionIds";
-import { Icon, Page } from "@dust-tt/sparkle";
+import { Icon, Page } from "@uday-tt/sparkle";
 import type React from "react";
 import type { ComponentType } from "react";
 

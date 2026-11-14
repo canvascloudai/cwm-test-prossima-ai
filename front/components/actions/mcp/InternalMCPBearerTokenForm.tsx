@@ -1,13 +1,13 @@
 import type { MCPServerFormValues } from "@app/components/actions/mcp/forms/mcpServerFormSchema";
 import { MCPServerHeaders } from "@app/components/actions/mcp/MCPServerHeaders";
 import { getTokenFieldLabel } from "@app/lib/actions/mcp_internal_actions/server_token_labels";
+import { Trans } from "@lingui/react/macro";
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
   Input,
-} from "@dust-tt/sparkle";
-import { Trans } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useFormContext, useWatch } from "react-hook-form";
 
 interface InternalMCPBearerTokenFormProps {

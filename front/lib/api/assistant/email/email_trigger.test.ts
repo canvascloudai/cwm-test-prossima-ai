@@ -53,11 +53,11 @@ const TEST_EMAIL_AUTH = { SPF: "pass", dkim: [], dkimRaw: "" };
 beforeEach(() => {
   vi.clearAllMocks();
 
-  mockGetAppUrl.mockReturnValue("https://dust.tt");
+  mockGetAppUrl.mockReturnValue("https://uday.prossimatech.com");
   mockGetCurrentCell.mockReturnValue({
     name: "cell-00001",
     region: "europe-west1",
-    url: "https://eu.dust.tt",
+    url: "https://uday.prossimatech.com",
   });
   mockGetEmailValidationSecret.mockReturnValue("test-email-validation-secret");
   mockSendEmail.mockResolvedValue(undefined);
@@ -76,14 +76,20 @@ describe("buildEmailUserMessage", () => {
           references: null,
         },
         sender: {
-          email: "sender@dust.tt",
-          full: "Sender <sender@dust.tt>",
+          email: "sender@prossimatech.com",
+          full: "Sender <sender@prossimatech.com>",
         },
         envelope: {
-          from: "bounce@mailer.dust.tt",
-          to: [`agent@${ASSISTANT_EMAIL_SUBDOMAIN}`, "teammate@dust.tt"],
-          cc: [`other-agent@${ASSISTANT_EMAIL_SUBDOMAIN}`, "observer@dust.tt"],
-          bcc: ["hidden@dust.tt"],
+          from: "bounce@mailer.uday.prossimatech.com",
+          to: [
+            `agent@${ASSISTANT_EMAIL_SUBDOMAIN}`,
+            "teammate@prossimatech.com",
+          ],
+          cc: [
+            `other-agent@${ASSISTANT_EMAIL_SUBDOMAIN}`,
+            "observer@prossimatech.com",
+          ],
+          bcc: ["hidden@prossimatech.com"],
         },
         attachments: [],
       },
@@ -93,16 +99,16 @@ describe("buildEmailUserMessage", () => {
     });
 
     expect(message).toContain(
-      `<email_to>agent@${ASSISTANT_EMAIL_SUBDOMAIN}, teammate@dust.tt</email_to>`
+      `<email_to>agent@${ASSISTANT_EMAIL_SUBDOMAIN}, teammate@prossimatech.com</email_to>`
     );
     expect(message).toContain(
-      `<email_cc>other-agent@${ASSISTANT_EMAIL_SUBDOMAIN}, observer@dust.tt</email_cc>`
+      `<email_cc>other-agent@${ASSISTANT_EMAIL_SUBDOMAIN}, observer@prossimatech.com</email_cc>`
     );
     expect(message).toContain(
-      `<dust_agent_recipients>agent@${ASSISTANT_EMAIL_SUBDOMAIN}, other-agent@${ASSISTANT_EMAIL_SUBDOMAIN}</dust_agent_recipients>`
+      `<uday_agent_recipients>agent@${ASSISTANT_EMAIL_SUBDOMAIN}, other-agent@${ASSISTANT_EMAIL_SUBDOMAIN}</uday_agent_recipients>`
     );
     expect(message).toContain(
-      "<email_response_to>sender@dust.tt</email_response_to>"
+      "<email_response_to>sender@prossimatech.com</email_response_to>"
     );
     expect(message).not.toContain("<email_response_cc>");
     expect(message).toContain("only to me, the sender above.");
@@ -115,11 +121,11 @@ describe("parseEmailReplyContext", () => {
       JSON.stringify({
         subject: "Test",
         originalText: "Hello",
-        fromEmail: "sender@dust.tt",
-        fromFull: "Sender <sender@dust.tt>",
-        replyTo: ["sender@dust.tt", "observer@dust.tt"],
-        replyCc: ["security@dust.tt"],
-        threadingMessageId: "<incoming-message-id@dust.tt>",
+        fromEmail: "sender@prossimatech.com",
+        fromFull: "Sender <sender@prossimatech.com>",
+        replyTo: ["sender@prossimatech.com", "observer@prossimatech.com"],
+        replyCc: ["security@prossimatech.com"],
+        threadingMessageId: "<incoming-message-id@prossimatech.com>",
         threadingInReplyTo: null,
         threadingReferences: null,
         agentConfigurationId: "agent-config-1",
@@ -131,7 +137,7 @@ describe("parseEmailReplyContext", () => {
     );
 
     expect(parsed).toMatchObject({
-      fromEmail: "sender@dust.tt",
+      fromEmail: "sender@prossimatech.com",
       agentConfigurationId: "agent-config-1",
       workspaceId: "workspace-1",
       conversationId: "conversation-1",
@@ -148,16 +154,16 @@ describe("buildReplyThreadingHeaders", () => {
       text: "Hello",
       auth: TEST_EMAIL_AUTH,
       threadingHeaders: {
-        messageId: "<incoming-message-id@dust.tt>",
+        messageId: "<incoming-message-id@prossimatech.com>",
         inReplyTo: null,
         references: null,
       },
       sender: {
-        email: "sender@dust.tt",
-        full: "Sender <sender@dust.tt>",
+        email: "sender@prossimatech.com",
+        full: "Sender <sender@prossimatech.com>",
       },
       envelope: {
-        from: "bounce@mailer.dust.tt",
+        from: "bounce@mailer.uday.prossimatech.com",
         to: [],
         cc: [],
         bcc: [],
@@ -166,8 +172,8 @@ describe("buildReplyThreadingHeaders", () => {
     });
 
     expect(threadingHeaders).toEqual({
-      inReplyTo: "<incoming-message-id@dust.tt>",
-      references: "<incoming-message-id@dust.tt>",
+      inReplyTo: "<incoming-message-id@prossimatech.com>",
+      references: "<incoming-message-id@prossimatech.com>",
     });
   });
 
@@ -177,16 +183,16 @@ describe("buildReplyThreadingHeaders", () => {
       text: "Hello",
       auth: TEST_EMAIL_AUTH,
       threadingHeaders: {
-        messageId: "<incoming-message-id@dust.tt>",
+        messageId: "<incoming-message-id@prossimatech.com>",
         inReplyTo: null,
-        references: "<older-message-id@dust.tt>",
+        references: "<older-message-id@prossimatech.com>",
       },
       sender: {
-        email: "sender@dust.tt",
-        full: "Sender <sender@dust.tt>",
+        email: "sender@prossimatech.com",
+        full: "Sender <sender@prossimatech.com>",
       },
       envelope: {
-        from: "bounce@mailer.dust.tt",
+        from: "bounce@mailer.uday.prossimatech.com",
         to: [],
         cc: [],
         bcc: [],
@@ -195,8 +201,9 @@ describe("buildReplyThreadingHeaders", () => {
     });
 
     expect(threadingHeaders).toEqual({
-      inReplyTo: "<incoming-message-id@dust.tt>",
-      references: "<older-message-id@dust.tt> <incoming-message-id@dust.tt>",
+      inReplyTo: "<incoming-message-id@prossimatech.com>",
+      references:
+        "<older-message-id@prossimatech.com> <incoming-message-id@prossimatech.com>",
     });
   });
 
@@ -206,16 +213,17 @@ describe("buildReplyThreadingHeaders", () => {
       text: "Hello",
       auth: TEST_EMAIL_AUTH,
       threadingHeaders: {
-        messageId: "<incoming-message-id@dust.tt>",
+        messageId: "<incoming-message-id@prossimatech.com>",
         inReplyTo: null,
-        references: "<older-message-id@dust.tt> <incoming-message-id@dust.tt>",
+        references:
+          "<older-message-id@prossimatech.com> <incoming-message-id@prossimatech.com>",
       },
       sender: {
-        email: "sender@dust.tt",
-        full: "Sender <sender@dust.tt>",
+        email: "sender@prossimatech.com",
+        full: "Sender <sender@prossimatech.com>",
       },
       envelope: {
-        from: "bounce@mailer.dust.tt",
+        from: "bounce@mailer.uday.prossimatech.com",
         to: [],
         cc: [],
         bcc: [],
@@ -224,8 +232,9 @@ describe("buildReplyThreadingHeaders", () => {
     });
 
     expect(threadingHeaders).toEqual({
-      inReplyTo: "<incoming-message-id@dust.tt>",
-      references: "<older-message-id@dust.tt> <incoming-message-id@dust.tt>",
+      inReplyTo: "<incoming-message-id@prossimatech.com>",
+      references:
+        "<older-message-id@prossimatech.com> <incoming-message-id@prossimatech.com>",
     });
   });
 });
@@ -235,8 +244,8 @@ describe("splitThreadContent", () => {
     const { userMessage, restOfThread } = await splitThreadContent(
       "Can you go deeper on point 2?\n" +
         "\n" +
-        "On Mon, Jun 8, 2026 at 10:12 AM agent (Dust agent)\n" +
-        "<agent@dust.team> wrote:\n" +
+        "On Mon, Jun 8, 2026 at 10:12 AM agent (Uday agent)\n" +
+        "<agent@uday.team> wrote:\n" +
         "> Here is my answer.\n"
     );
 
@@ -332,7 +341,7 @@ describe("sendToolValidationEmail", () => {
     expect(sendEmail).toHaveBeenCalledOnce();
 
     const [[recipient, message]] = mockSendEmail.mock.calls;
-    expect(recipient).toBe("sender@dust.tt");
+    expect(recipient).toBe("sender@prossimatech.com");
     expect(message).toMatchObject({ html: expect.any(String) });
 
     const validationUrls = [...message.html.matchAll(/href="([^"]+)"/g)]
@@ -343,7 +352,7 @@ describe("sendToolValidationEmail", () => {
     const approvalStates = validationUrls.map((href) => {
       const url = new URL(href);
       expect(url.origin + url.pathname).toBe(
-        "https://dust.tt/email/validation"
+        "https://uday.prossimatech.com/email/validation"
       );
       expect(url.searchParams.get("cell")).toBe("cell-00001");
       expect(url.searchParams.has("region")).toBe(false);
@@ -367,16 +376,16 @@ function makeInboundEmail(): InboundEmail {
     text: "Please approve the pending tool.",
     auth: TEST_EMAIL_AUTH,
     threadingHeaders: {
-      messageId: "<incoming-message-id@dust.tt>",
+      messageId: "<incoming-message-id@prossimatech.com>",
       inReplyTo: null,
       references: null,
     },
     sender: {
-      email: "sender@dust.tt",
-      full: "Sender <sender@dust.tt>",
+      email: "sender@prossimatech.com",
+      full: "Sender <sender@prossimatech.com>",
     },
     envelope: {
-      from: "bounce@mailer.dust.tt",
+      from: "bounce@mailer.uday.prossimatech.com",
       to: [`approvals@${ASSISTANT_EMAIL_SUBDOMAIN}`],
       cc: [],
       bcc: [],

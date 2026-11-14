@@ -2,8 +2,8 @@ import { onAgentEdit } from "@app/lib/client/collab/agents";
 import { caretColor } from "@app/lib/client/collab/messages";
 import datadogLogger from "@app/logger/datadogLogger";
 import type {
-  CollabAgent,
   AgentEditMessage,
+  CollabAgent,
   InsertedIdRange,
 } from "@app/types/collab";
 import { normalizeError } from "@app/types/shared/utils/error_utils";

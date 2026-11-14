@@ -1,8 +1,8 @@
 import "@uiw/react-textarea-code-editor/dist.css";
 
 import ModelPicker from "@app/components/app/ModelPicker";
-import { useTheme } from "@app/components/sparkle/ThemeContext";
 import { SuspensedCodeEditor } from "@app/components/SuspensedCodeEditor";
+import { useTheme } from "@app/components/sparkle/ThemeContext";
 import { supportsResponseFormat } from "@app/lib/providers";
 import { classNames, shallowBlockClone } from "@app/lib/utils";
 import type {
@@ -12,6 +12,7 @@ import type {
 } from "@app/types/app";
 import type { BlockType, RunType } from "@app/types/run";
 import type { WorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Checkbox,
   Collapsible,
@@ -20,8 +21,7 @@ import {
   Input,
   Label,
   XClose,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useState } from "react";
 
 import Block from "./Block";

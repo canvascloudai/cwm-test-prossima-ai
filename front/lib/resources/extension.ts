@@ -22,7 +22,8 @@ export type GetExtensionConfigResponseBody = {
 
 // Attributes are marked as read-only to reflect the stateless nature of our Resource.
 // This design will be moved up to BaseResource once we transition away from Sequelize.
-export interface ExtensionConfigurationResource extends ReadonlyAttributesType<ExtensionConfigurationModel> {}
+export interface ExtensionConfigurationResource
+  extends ReadonlyAttributesType<ExtensionConfigurationModel> {}
 export class ExtensionConfigurationResource extends BaseResource<ExtensionConfigurationModel> {
   static model: ModelStaticWorkspaceAware<ExtensionConfigurationModel> =
     ExtensionConfigurationModel;
@@ -125,7 +126,7 @@ export class ExtensionConfigurationResource extends BaseResource<ExtensionConfig
       },
       // WORKSPACE_ISOLATION_BYPASS: exceptional case where we need to fetch the blacklistedDomains \
       // across multiple workspaces in the login flow.
-      // oxlint-disable-next-line dust/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
+      // oxlint-disable-next-line uday/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
       dangerouslyBypassWorkspaceIsolationSecurity: true,
     });
 

@@ -25,9 +25,9 @@ server time is 24 ms at the median:
 
 | Users and region                         | p50    | p95      |
 | ---------------------------------------- | ------ | -------- |
-| France, EU workspaces (`eu.dust.tt`)     | 163 ms | 1,206 ms |
+| France, EU workspaces (`uday.prossimatech.com`)     | 163 ms | 1,206 ms |
 | Germany, EU workspaces                   | 173 ms | 1,070 ms |
-| United States, US workspaces (`dust.tt`) | 199 ms | 912 ms   |
+| United States, US workspaces (`uday.prossimatech.com`) | 199 ms | 912 ms   |
 | France, US workspaces                    | 329 ms | 1,113 ms |
 
 Each HTTP request carries about 140 ms of overhead in region (Cloudflare, load balancer,
@@ -400,7 +400,7 @@ To a first local demo, two browsers editing live:
 4. **Collab server skeleton.** `front-api/collab_server.ts` (Hono plus Hocuspocus), a new esbuild
    target next to `server.ts`, documents loaded from the `.md` and kept in memory, dev-only token
    auth.
-5. **Run it in `dust-hive`.** A process, a port and a proxy route passing WebSocket upgrades.
+5. **Run it in `uday-hive`.** A process, a port and a proxy route passing WebSocket upgrades.
 6. **Bind the editor.** A `collaboration` mode on `Document`: provider, Collaboration and caret
    extensions on the `body` fragment, y-prosemirror undo, the Yjs document kept in IndexedDB
    until the server has stored it, no autosave; mounted when `co_edition_live` is on.

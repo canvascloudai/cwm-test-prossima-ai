@@ -5,7 +5,7 @@ import {
   hasWorkosSessionCookie,
 } from "@marketing/lib/api/authContext";
 import config from "@marketing/lib/api/config";
-import { DUST_SKIP_LANDING, shouldSkipLanding } from "@marketing/lib/cookies";
+import { UDAY_SKIP_LANDING, shouldSkipLanding } from "@marketing/lib/cookies";
 import type { NewsItem } from "@marketing/lib/homepage_news";
 import { fetchHomepageNews } from "@marketing/lib/homepage_news";
 import { extractUTMParams } from "@marketing/lib/utils/utm";
@@ -73,7 +73,7 @@ export const getServerSideProps: GetServerSideProps<HomeProps> = async (
   const { inviteToken } = context.query;
 
   // On the marketing root, redirect straight to the product only for visitors
-  // who explicitly asked for it via the "Always open Dust" prompt. Everyone else
+  // who explicitly asked for it via the "Always open Uday" prompt. Everyone else
   // gets the landing page. Doing it server-side, before rendering, avoids the
   // render + hydrate + client fetch round-trip. The skip-preference check comes
   // first because it is a plain cookie lookup, which keeps the auth-context
@@ -82,7 +82,7 @@ export const getServerSideProps: GetServerSideProps<HomeProps> = async (
   // the redirect intent doesn't depend on it.
   const cookieHeader = context.req.headers.cookie ?? "";
   if (
-    shouldSkipLanding(context.req.cookies[DUST_SKIP_LANDING]) &&
+    shouldSkipLanding(context.req.cookies[UDAY_SKIP_LANDING]) &&
     hasWorkosSessionCookie(cookieHeader)
   ) {
     const destination = await resolveAuthedRedirectDestination(
@@ -117,7 +117,7 @@ export const getServerSideProps: GetServerSideProps<HomeProps> = async (
   };
 };
 
-// oxlint-disable-next-line dust/nextjsPageComponentNaming -- pre-existing
+// oxlint-disable-next-line uday/nextjsPageComponentNaming -- pre-existing
 export default function Home({ news }: HomeProps) {
   return <Landing news={news} />;
 }

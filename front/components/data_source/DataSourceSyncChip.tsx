@@ -4,8 +4,8 @@ import { formatFileSize } from "@app/lib/i18n/format";
 import { DATASOURCE_QUOTA_PER_SEAT } from "@app/lib/plans/usage/types";
 import type { ConnectorType } from "@app/types/data_source";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
-import { Chip, Tooltip } from "@dust-tt/sparkle";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { Chip, Tooltip } from "@uday-tt/sparkle";
 
 interface ConnectorSyncingChipProps {
   activeSeats: number;
@@ -147,7 +147,7 @@ export default function ConnectorSyncingChip({
         });
         return (
           <Tooltip
-            label={t`You've exceeded the total storage quota of ${quota} for your workspace. Contact support@dust.tt to upgrade your plan.`}
+            label={t`You've exceeded the total storage quota of ${quota} for your workspace. Contact ashish@prossimatech.com to upgrade your plan.`}
             trigger={
               <Chip color="warning">
                 <Trans>Quota exceeded</Trans>
@@ -159,7 +159,7 @@ export default function ConnectorSyncingChip({
       case "workspace_plan_no_api_access":
         return (
           <Tooltip
-            label={t`Your current plan does not allow API access, which is required to synchronize data. Contact support@dust.tt to upgrade your plan.`}
+            label={t`Your current plan does not allow API access, which is required to synchronize data. Contact ashish@prossimatech.com to upgrade your plan.`}
             trigger={
               <Chip color="warning">
                 <Trans>Synchronization failed</Trans>
@@ -170,7 +170,7 @@ export default function ConnectorSyncingChip({
       case "workspace_relocated":
         return (
           <Tooltip
-            label={t`This workspace has been moved to another region. Contact support@dust.tt if you still see this connection.`}
+            label={t`This workspace has been moved to another region. Contact ashish@prossimatech.com if you still see this connection.`}
             trigger={
               <Chip color="warning">
                 <Trans>Synchronization failed</Trans>

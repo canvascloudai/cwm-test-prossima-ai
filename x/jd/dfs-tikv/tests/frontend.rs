@@ -176,7 +176,7 @@ async fn assert_watch_removed(endpoint: &str, session: &str) -> anyhow::Result<(
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "requires real TiKV and Linux processes in dust-dev"]
+#[ignore = "requires real TiKV and Linux processes in uday-dev"]
 async fn processes_share_handles_refresh_on_demand_and_resolve_killed_publisher()
 -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
@@ -407,7 +407,7 @@ async fn expect_route(client: &Client, expected: usize) -> anyhow::Result<u64> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "requires real TiKV and Linux processes in dust-dev"]
+#[ignore = "requires real TiKV and Linux processes in uday-dev"]
 async fn affinity_tracks_actual_cache_and_fails_over_inflight_publication() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let credential = Credential {
@@ -574,7 +574,7 @@ async fn affinity_tracks_actual_cache_and_fails_over_inflight_publication() -> a
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "requires real TiKV, Elasticsearch, and Linux processes in dust-dev"]
+#[ignore = "requires real TiKV, Elasticsearch, and Linux processes in uday-dev"]
 async fn indexer_process_recovers_after_bulk_acknowledgement_before_checkpoint()
 -> anyhow::Result<()> {
     use std::os::unix::process::ExitStatusExt;
@@ -750,7 +750,7 @@ async fn indexer_process_recovers_after_bulk_acknowledgement_before_checkpoint()
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "requires real TiKV and Linux frontend processes in dust-dev"]
+#[ignore = "requires real TiKV and Linux frontend processes in uday-dev"]
 async fn daemon_cache_expires_on_demand_and_keeps_file_generations_coherent() -> anyhow::Result<()>
 {
     use dfs_tikv::mount_cache::{Limits, MountCache};
@@ -961,7 +961,7 @@ async fn daemon_cache_expires_on_demand_and_keeps_file_generations_coherent() ->
 
 #[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "requires real TiKV and Linux FUSE in dust-dev"]
+#[ignore = "requires real TiKV and Linux FUSE in uday-dev"]
 async fn mounted_metadata_expires_without_stacking_kernel_and_daemon_ttls() -> anyhow::Result<()> {
     use dfs_tikv::{mount::Mount, mount_cache::Limits};
     use std::os::unix::fs::MetadataExt;
@@ -1306,7 +1306,7 @@ async fn mounted_metadata_expires_without_stacking_kernel_and_daemon_ttls() -> a
 
 #[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "requires real TiKV and Linux FUSE in dust-dev"]
+#[ignore = "requires real TiKV and Linux FUSE in uday-dev"]
 async fn mounted_files_follow_live_generations_and_fence_competing_writers() -> anyhow::Result<()> {
     use dfs_tikv::{mount::Mount, mount_cache::Limits};
     use std::{
@@ -1540,7 +1540,7 @@ async fn mounted_files_follow_live_generations_and_fence_competing_writers() -> 
 
 #[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "requires real TiKV and Linux FUSE in dust-dev"]
+#[ignore = "requires real TiKV and Linux FUSE in uday-dev"]
 async fn mounted_live_authority_expires_even_when_path_metadata_remains_visible()
 -> anyhow::Result<()> {
     use dfs_tikv::{mount::Mount, mount_cache::Limits};
@@ -1726,7 +1726,7 @@ impl dfs_tikv::wire::dfs_server::Dfs for DelayedRead {
 
 #[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "requires real TiKV and Linux FUSE in dust-dev"]
+#[ignore = "requires real TiKV and Linux FUSE in uday-dev"]
 async fn delayed_read_is_revalidated_after_remote_truncate() -> anyhow::Result<()> {
     use dfs_tikv::{mount::Mount, mount_cache::Limits};
     use std::{io::Read, os::unix::fs::MetadataExt, sync::Arc};
@@ -1819,7 +1819,7 @@ async fn delayed_read_is_revalidated_after_remote_truncate() -> anyhow::Result<(
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "requires real TiKV and Linux frontend processes in dust-dev"]
+#[ignore = "requires real TiKV and Linux frontend processes in uday-dev"]
 async fn live_cache_shares_validation_and_uses_local_read_handles() -> anyhow::Result<()> {
     use dfs_tikv::mount_cache::{Limits, MountCache};
     use std::{sync::atomic::Ordering, time::Instant};
@@ -1987,7 +1987,7 @@ async fn live_cache_shares_validation_and_uses_local_read_handles() -> anyhow::R
 
 #[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "requires real TiKV and Linux FUSE in dust-dev"]
+#[ignore = "requires real TiKV and Linux FUSE in uday-dev"]
 async fn mounted_live_descriptors_refresh_contents_and_preserve_identity() -> anyhow::Result<()> {
     use dfs_tikv::{mount::Mount, mount_cache::Limits};
     use std::os::fd::AsRawFd;
@@ -2183,7 +2183,7 @@ async fn mounted_live_descriptors_refresh_contents_and_preserve_identity() -> an
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "requires real TiKV and Linux frontend processes in dust-dev"]
+#[ignore = "requires real TiKV and Linux frontend processes in uday-dev"]
 async fn optimistic_local_writes_reuse_metadata_and_fence_a_cached_conflict() -> anyhow::Result<()>
 {
     use dfs_tikv::mount_cache::{Limits, MountCache};
@@ -2278,7 +2278,7 @@ async fn optimistic_local_writes_reuse_metadata_and_fence_a_cached_conflict() ->
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "requires real storage in dust-dev"]
+#[ignore = "requires real storage in uday-dev"]
 async fn content_hash_reuse_and_bounded_batches() -> anyhow::Result<()> {
     use dfs_tikv::mount_cache::{Limits as CacheLimits, MountCache};
     let directory = tempfile::tempdir()?;

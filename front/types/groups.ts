@@ -16,7 +16,7 @@ import { isRoleType } from "./user";
  * to provisioned groups whose membership is synced from an external identity
  * provider). They come in two flavors depending on how the group was created:
  *
- * regular_auto group: Created implicitly by Dust (e.g. agent editors, space
+ * regular_auto group: Created implicitly by Uday (e.g. agent editors, space
  * members).
  *
  * regular_manual group: Created manually by the user via the UI. They can be used
@@ -154,12 +154,12 @@ export const GroupKindCodec = z.enum([
   "provisioned",
 ]);
 
-const DustGroupIdsHeader = "X-Dust-Group-Ids";
+const UdayGroupIdsHeader = "X-Uday-Group-Ids";
 
 export function getGroupIdsFromHeaders(
   headers: Record<string, string | string[] | undefined>
 ): string[] | undefined {
-  const groupIds = headers[DustGroupIdsHeader.toLowerCase()];
+  const groupIds = headers[UdayGroupIdsHeader.toLowerCase()];
   if (typeof groupIds === "string" && groupIds.trim().length > 0) {
     return groupIds
       .split(",")
@@ -170,12 +170,12 @@ export function getGroupIdsFromHeaders(
   }
 }
 
-const DustRoleHeader = "X-Dust-Role";
+const UdayRoleHeader = "X-Uday-Role";
 
 export function getRoleFromHeaders(
   headers: Record<string, string | string[] | undefined>
 ): RoleType | undefined {
-  let role = headers[DustRoleHeader.toLowerCase()];
+  let role = headers[UdayRoleHeader.toLowerCase()];
   if (typeof role === "string") {
     role = role.trim();
     if (role.length > 0 && isRoleType(role)) {
@@ -193,7 +193,7 @@ export function getHeaderFromRole(role: RoleType | undefined) {
     return undefined;
   }
   return {
-    [DustRoleHeader]: role,
+    [UdayRoleHeader]: role,
   };
 }
 
@@ -205,8 +205,8 @@ export function getHeadersFromRequestedGroupIds(
     return undefined;
   }
   return {
-    [DustGroupIdsHeader]: groupIds.join(","),
-    [DustRoleHeader]: role,
+    [UdayGroupIdsHeader]: groupIds.join(","),
+    [UdayRoleHeader]: role,
   };
 }
 

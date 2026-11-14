@@ -15,7 +15,7 @@ type MemorySnapshot = ReturnType<typeof process.memoryUsage>;
 export type GoogleDriveContentPhase =
   | "download_export"
   | "extraction"
-  | "dust_upsert";
+  | "uday_upsert";
 
 export type GoogleDriveContentPayloadKind =
   | "google_response"

@@ -57,12 +57,12 @@ vi.mock("@app/hooks/useDocumentTitle", () => ({
 
 vi.mock("@app/lib/api/config", () => ({
   default: {
-    getApiBaseUrl: () => "https://dust.tt",
+    getApiBaseUrl: () => "https://uday.prossimatech.com",
   },
 }));
 
 vi.mock("@app/lib/cookies", () => ({
-  DUST_HAS_SESSION: "dust-has-session",
+  UDAY_HAS_SESSION: "uday-has-session",
   hasSessionIndicator: () => mocks.hasSession,
 }));
 
@@ -86,10 +86,10 @@ vi.mock("@app/lib/swr/share", () => ({
       logoUrl: null,
       ogImageUrl: null,
       requiresEmailVerification: mocks.requiresEmailVerification,
-      shareUrl: "https://dust.tt/share/frame/share-token",
+      shareUrl: "https://uday.prossimatech.com/share/frame/share-token",
       showSignUpCta: false,
       title: "Quarterly review",
-      vizUrl: "https://viz.dust.tt",
+      vizUrl: "https://viz.uday.prossimatech.com",
       workspaceId: "w_123",
       workspaceName: "Acme",
     },
@@ -109,7 +109,7 @@ vi.mock("@app/lib/utils", () => ({
   getFaviconPath: () => "/favicon.png",
 }));
 
-vi.mock("@dust-tt/sparkle", () => ({
+vi.mock("@uday-tt/sparkle", () => ({
   LogIn01: () => null,
   Spinner: () => <div>loading</div>,
 }));
@@ -168,7 +168,7 @@ describe("SharedFramePage", () => {
     ).toBeDefined();
     expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute(
       "href",
-      "https://dust.tt/api/workos/login?returnTo=%2Fshare%2Fframe%2Fshare-token%3Fsource%3Demail%23section"
+      "https://uday.prossimatech.com/api/workos/login?returnTo=%2Fshare%2Fframe%2Fshare-token%3Fsource%3Demail%23section"
     );
     expect(screen.queryByText("frame content")).toBeNull();
   });
@@ -211,19 +211,19 @@ describe("SharedFramePage", () => {
     expect(screen.queryByText("Sign in to open this Frame")).toBeNull();
   });
 
-  it.each(["light", "dark"])(
-    "provides the saved %s theme to an anonymous viewer's Frame",
-    (theme) => {
-      localStorage.setItem("theme", theme);
+  it.each([
+    "light",
+    "dark",
+  ])("provides the saved %s theme to an anonymous viewer's Frame", (theme) => {
+    localStorage.setItem("theme", theme);
 
-      render(<SharedFramePage />);
+    render(<SharedFramePage />);
 
-      expect(screen.getByText("frame content")).toHaveAttribute(
-        "data-theme",
-        theme
-      );
-    }
-  );
+    expect(screen.getByText("frame content")).toHaveAttribute(
+      "data-theme",
+      theme
+    );
+  });
 
   it("offers sign-in on the 404 a logged-out viewer gets from the metadata endpoint", () => {
     mocks.shareMetadataError = new Error("not found");
@@ -234,7 +234,7 @@ describe("SharedFramePage", () => {
     expect(screen.getByText("404: Page not found")).toBeDefined();
     expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute(
       "href",
-      "https://dust.tt/api/workos/login?returnTo=%2Fshare%2Fframe%2Fshare-token"
+      "https://uday.prossimatech.com/api/workos/login?returnTo=%2Fshare%2Fframe%2Fshare-token"
     );
   });
 

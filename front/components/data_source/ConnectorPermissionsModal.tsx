@@ -60,7 +60,10 @@ import type {
   LightWorkspaceType,
   WorkspaceType,
 } from "@app/types/user";
-import type { NotificationType } from "@dust-tt/sparkle";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg, plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
+import type { NotificationType } from "@uday-tt/sparkle";
 import {
   Avatar,
   Button,
@@ -89,10 +92,7 @@ import {
   SheetTitle,
   Spinner,
   Trash01,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg, plural } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import type React from "react";
 import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import ReactMarkdown from "react-markdown";
@@ -233,7 +233,7 @@ export async function updateConnectorConnectionId(
   return {
     success: false,
     error: t(
-      msg`Failed to update the permissions of the data source. Please retry to reconnect, or contact support@dust.tt for assistance if the problem persists.`
+      msg`Failed to update the permissions of the data source. Please retry to reconnect, or contact ashish@prossimatech.com for assistance if the problem persists.`
     ),
   };
 }
@@ -446,7 +446,7 @@ function UpdateConnectionOAuthModal({
               >
                 <Trans>
                   You are using a legacy way to connect your Slack workspace to
-                  Dust. Starting December 2025, all Slack connections require
+                  Uday. Starting December 2025, all Slack connections require
                   customers to create their own Slack app. This change ensures
                   optimal performance and reliable real-time syncing.
                 </Trans>
@@ -456,7 +456,7 @@ function UpdateConnectionOAuthModal({
                   Please follow the instructions of the section{" "}
                   <b>"Setting up the Connection"</b> in our{" "}
                   <Hoverable
-                    href="https://docs.dust.tt/docs/slack-connection#setting-up-the-connection"
+                    href="https://uday.prossimatech.com/docs/slack-connection#setting-up-the-connection"
                     target="_blank"
                     variant="highlight"
                   >
@@ -477,7 +477,7 @@ function UpdateConnectionOAuthModal({
               </div>
               <div className="copy-sm p-4 text-info-900">
                 <Trans>
-                  <b>Editing</b> can break the existing data structure in Dust
+                  <b>Editing</b> can break the existing data structure in Uday
                   and agents using them.
                 </Trans>
               </div>
@@ -541,7 +541,7 @@ function UpdateConnectionOAuthModal({
             >
               <Trans>
                 Editing permission rights with a different account will likely
-                break the existing data structure in Dust and agents using them.
+                break the existing data structure in Uday and agents using them.
               </Trans>
               {connectorUIConfiguration.guideLink && (
                 <div>
@@ -732,8 +732,11 @@ function DataSourceDeletionModal({
               <Trans>
                 Removing a connection permanently deletes its synced data and
                 may break agents or spaces that rely on it. Contact{" "}
-                <Hoverable href="mailto:support@dust.tt" variant="highlight">
-                  support@dust.tt
+                <Hoverable
+                  href="mailto:ashish@prossimatech.com"
+                  variant="highlight"
+                >
+                  ashish@prossimatech.com
                 </Hoverable>{" "}
                 to be assisted with the removal of this connection.
               </Trans>
@@ -1338,7 +1341,7 @@ export function ConnectorPermissionsModal({
           case "slack_bot":
           case "microsoft_bot":
             return null;
-          case "dust_project":
+          case "uday_project":
             return null;
           default:
             assertNeverAndIgnore(c.type);

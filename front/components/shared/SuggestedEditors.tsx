@@ -2,8 +2,8 @@ import type { SuggestedChangeAction } from "@app/components/shared/SuggestedChan
 import { SuggestedChangeRow } from "@app/components/shared/SuggestedChangeRow";
 import type { MemberDisplayInfo } from "@app/lib/swr/assistants";
 import { useMemberDetails } from "@app/lib/swr/assistants";
-import { Avatar } from "@dust-tt/sparkle";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { Avatar } from "@uday-tt/sparkle";
 import { useMemo } from "react";
 
 interface SuggestedEditorRowProps {

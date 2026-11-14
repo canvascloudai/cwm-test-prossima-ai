@@ -53,7 +53,6 @@ import { WebhookSourcesViewModel } from "@app/lib/models/agent/triggers/webhook_
 import { BatchSuggestionModel } from "@app/lib/models/batch_suggestion";
 import { DfsTenantModel } from "@app/lib/models/dfs_tenant";
 import { DfsUserFolderModel } from "@app/lib/models/dfs_user_folder";
-import { DustAppSecretModel } from "@app/lib/models/dust_app_secret";
 import { ExtensionConfigurationModel } from "@app/lib/models/extension";
 import { FeatureFlagModel } from "@app/lib/models/feature_flag";
 import { GlobalFeatureFlagModel } from "@app/lib/models/global_feature_flag";
@@ -76,6 +75,7 @@ import { SkillReferenceModel } from "@app/lib/models/skill/skill_reference";
 import { SkillSuggestionModel } from "@app/lib/models/skill/skill_suggestion";
 import { SkillUserFavoriteModel } from "@app/lib/models/skill/skill_user_favorite";
 import { TagModel } from "@app/lib/models/tags";
+import { UdayAppSecretModel } from "@app/lib/models/uday_app_secret";
 import { WorkspaceSensitivityLabelConfigModel } from "@app/lib/models/workspace_sensitivity_label_config";
 import { frontSequelize } from "@app/lib/resources/storage";
 import { AcademyChapterVisitModel } from "@app/lib/resources/storage/models/academy_chapter_visit";
@@ -193,7 +193,7 @@ export function loadAllModels() {
     AuthorizedFileAccessModel,
     SharingGrantModel,
     ExternalViewerSessionModel,
-    DustAppSecretModel,
+    UdayAppSecretModel,
     GroupPermissionModel,
     WebhookSourceModel,
     WebhookSourcesViewModel,
@@ -309,7 +309,7 @@ function patchShowIndexForCoveringIndexes() {
     tableName: TableName,
     options?: QueryOptions
   ) =>
-    // oxlint-disable-next-line dust/noRawSql -- catalog query replacing Sequelize's showIndex
+    // oxlint-disable-next-line uday/noRawSql -- catalog query replacing Sequelize's showIndex
     frontSequelize.query(
       "SELECT indexname AS name FROM pg_indexes WHERE schemaname = :schema AND tablename = :table",
       {
@@ -343,8 +343,9 @@ async function main() {
   // Seed pro plans so they're available before parallel test workers start.
   // This avoids deadlocks from concurrent upserts in WorkspaceFactory.
   const { upsertProPlans } = await import("@app/lib/plans/pro_plans");
-  const { upsertCreditPricedPlans } =
-    await import("@app/lib/plans/credit_priced_plans");
+  const { upsertCreditPricedPlans } = await import(
+    "@app/lib/plans/credit_priced_plans"
+  );
   await upsertProPlans();
   await upsertCreditPricedPlans();
 

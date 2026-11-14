@@ -36,7 +36,7 @@ export type SessionReplayClient = Pick<
  * override argument, so the PostHog project's replay settings (enabled flag, triggers, sampling,
  * linked flags) remain the activation control. When false, recording MUST be stopped and left
  * disabled in the client config so it cannot resume later in the page's lifetime. It MUST NOT opt
- * the visitor out of capturing: PostHog persistence is shared across dust.tt subdomains, and an
+ * the visitor out of capturing: PostHog persistence is shared across uday.prossimatech.com subdomains, and an
  * opt-out would leak into the app and onboarding tracking.
  */
 export function applyMarketingSessionReplayDecision(

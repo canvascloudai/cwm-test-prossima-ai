@@ -48,7 +48,7 @@ export function buildAgentMessageConsumptionAnalyticsDocuments(
   const allocationResult = buildLatestMessageConsumptionAllocation({
     actions: input.actions,
     billedCredits: input.billedCredits,
-    dustRunIds: input.dustRunIds,
+    udayRunIds: input.udayRunIds,
     hasUnbilledExecution: input.hasUnbilledExecution,
     items: input.items,
     runs: input.runs,

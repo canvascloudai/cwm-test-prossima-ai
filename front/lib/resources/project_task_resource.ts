@@ -1,5 +1,5 @@
 import type { Authenticator } from "@app/lib/auth";
-import { DustError } from "@app/lib/error";
+import { UdayError } from "@app/lib/error";
 import { ConversationModel } from "@app/lib/models/agent/conversation";
 import { BaseResource } from "@app/lib/resources/base_resource";
 import {
@@ -67,7 +67,8 @@ export type UpdateBlob = Partial<
 >;
 
 // Attributes are marked as read-only to reflect the stateless nature of our Resource.
-export interface ProjectTaskResource extends ReadonlyAttributesType<ProjectTaskModel> {}
+export interface ProjectTaskResource
+  extends ReadonlyAttributesType<ProjectTaskModel> {}
 
 export class ProjectTaskResource extends BaseResource<ProjectTaskModel> {
   static model: ModelStaticWorkspaceAware<ProjectTaskModel> = ProjectTaskModel;
@@ -820,7 +821,7 @@ export class ProjectTaskResource extends BaseResource<ProjectTaskModel> {
   ): Promise<
     Result<
       { updatedCount: number },
-      DustError<"invalid_id" | "project_task_not_found">
+      UdayError<"invalid_id" | "project_task_not_found">
     >
   > {
     if (sIds.length === 0) {
@@ -831,7 +832,7 @@ export class ProjectTaskResource extends BaseResource<ProjectTaskModel> {
     for (const sId of sIds) {
       const id = getResourceIdFromSId(sId);
       if (id === null) {
-        return new Err(new DustError("invalid_id", `Invalid todo id: ${sId}`));
+        return new Err(new UdayError("invalid_id", `Invalid todo id: ${sId}`));
       }
       ids.push(id);
     }
@@ -845,7 +846,7 @@ export class ProjectTaskResource extends BaseResource<ProjectTaskModel> {
 
     if (todos.length !== sIds.length) {
       return new Err(
-        new DustError(
+        new UdayError(
           "project_task_not_found",
           "Some todos were not found or not accessible."
         )

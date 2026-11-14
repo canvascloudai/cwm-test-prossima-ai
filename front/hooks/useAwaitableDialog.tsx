@@ -1,4 +1,5 @@
-import type { Button } from "@dust-tt/sparkle";
+import { useLingui } from "@lingui/react/macro";
+import type { Button } from "@uday-tt/sparkle";
 import {
   Dialog,
   DialogContainer,
@@ -6,8 +7,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import type React from "react";
 import { useState } from "react";
 

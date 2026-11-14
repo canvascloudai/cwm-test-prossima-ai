@@ -37,9 +37,9 @@ import { isString } from "@app/types/shared/utils/general";
 import { hasRedactedHeaderValue } from "@app/types/shared/utils/http_headers";
 import type { WorkspaceType } from "@app/types/user";
 import { isAdmin } from "@app/types/user";
-import { Avatar, buttonVariants, Icon, LinkExternal01 } from "@dust-tt/sparkle";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { Avatar, buttonVariants, Icon, LinkExternal01 } from "@uday-tt/sparkle";
 import { useContext, useMemo } from "react";
 import { useForm } from "react-hook-form";
 

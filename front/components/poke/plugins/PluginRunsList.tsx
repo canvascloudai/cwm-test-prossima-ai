@@ -6,7 +6,7 @@ import type {
   PluginResourceTarget,
   PluginRunType,
 } from "@app/types/poke/plugins";
-import { Button, cn } from "@dust-tt/sparkle";
+import { Button, cn } from "@uday-tt/sparkle";
 import { Clock, User } from "lucide-react";
 import { useState } from "react";
 

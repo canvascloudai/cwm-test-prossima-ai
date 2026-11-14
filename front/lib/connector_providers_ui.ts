@@ -4,8 +4,8 @@ import { GithubCodeEnableView } from "@app/components/data_source/GithubCodeEnab
 import { GongOptionComponent } from "@app/components/data_source/gong/GongOptionComponent";
 import { IntercomConfigView } from "@app/components/data_source/IntercomConfigView";
 import { MicrosoftOAuthExtraConfig } from "@app/components/data_source/MicrosoftOAuthExtraConfig";
-import { SalesforceOauthExtraConfig } from "@app/components/data_source/salesforce/SalesforceOAuthExtractConfig";
 import { SlackOAuthExtraConfig } from "@app/components/data_source/SlackOAuthExtraConfig";
+import { SalesforceOauthExtraConfig } from "@app/components/data_source/salesforce/SalesforceOAuthExtractConfig";
 import { ZendeskConfigView } from "@app/components/data_source/ZendeskConfigView";
 import { ZendeskOAuthExtraConfig } from "@app/components/data_source/ZendeskOAuthExtraConfig";
 import { SensitivityLabelsConfig } from "@app/components/shared/labels/SensitivityLabelsConfig";
@@ -15,11 +15,12 @@ import type { ConnectorPermission } from "@app/types/connectors/connectors_api";
 import type { ConnectorProvider, DataSourceType } from "@app/types/data_source";
 import type { PlanType } from "@app/types/plan";
 import type { LightWorkspaceType, WorkspaceType } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
 import {
   BigQueryLogo,
   ConfluenceLogo,
   DriveLogo,
-  DustLogoSquare,
   Folder,
   GithubLogo,
   Globe01,
@@ -30,10 +31,9 @@ import {
   SalesforceLogo,
   SlackLogo,
   SnowflakeLogo,
+  UdayLogoSquare,
   ZendeskLogo,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
+} from "@uday-tt/sparkle";
 import type React from "react";
 import type { ComponentType } from "react";
 
@@ -137,8 +137,8 @@ export const CONNECTOR_UI_CONFIGURATIONS: Record<
   confluence: {
     ...CONNECTOR_METADATA.confluence,
     hide: false,
-    limitations: msg`Dust indexes pages in selected global spaces without any view restrictions. If a page, or its parent pages, have view restrictions, it won't be indexed.`,
-    mismatchError: msg`You cannot select another Confluence domain.\nPlease contact us at support@dust.tt if you initially selected the wrong domain.`,
+    limitations: msg`Uday indexes pages in selected global spaces without any view restrictions. If a page, or its parent pages, have view restrictions, it won't be indexed.`,
+    mismatchError: msg`You cannot select another Confluence domain.\nPlease contact us at ashish@prossimatech.com if you initially selected the wrong domain.`,
     selectLabel: msg`Select pages`,
     getLogoComponent: () => {
       return ConfluenceLogo;
@@ -153,7 +153,7 @@ export const CONNECTOR_UI_CONFIGURATIONS: Record<
     ...CONNECTOR_METADATA.notion,
     hide: false,
     limitations: msg`External files and content behind links are not indexed.`,
-    mismatchError: msg`You cannot select another Notion workspace.\nPlease contact us at support@dust.tt if you initially selected a wrong workspace.`,
+    mismatchError: msg`You cannot select another Notion workspace.\nPlease contact us at ashish@prossimatech.com if you initially selected a wrong workspace.`,
     selectLabel: msg`Synchronized content`,
     getLogoComponent: () => {
       return NotionLogo;
@@ -167,14 +167,14 @@ export const CONNECTOR_UI_CONFIGURATIONS: Record<
   google_drive: {
     ...CONNECTOR_METADATA.google_drive,
     hide: false,
-    limitations: msg`Files with empty text content or with more than 750KB of extracted text are ignored. By default, PDF files are not indexed. Email us at support@dust.tt to enable PDF indexing.`,
-    mismatchError: msg`You cannot select another Google Drive domain.\nPlease contact us at support@dust.tt if you initially selected a wrong shared Drive.`,
+    limitations: msg`Files with empty text content or with more than 750KB of extracted text are ignored. By default, PDF files are not indexed. Email us at ashish@prossimatech.com to enable PDF indexing.`,
+    mismatchError: msg`You cannot select another Google Drive domain.\nPlease contact us at ashish@prossimatech.com if you initially selected a wrong shared Drive.`,
     selectLabel: msg`Select folders and files`,
     getLogoComponent: () => {
       return DriveLogo;
     },
     optionsComponent: createConnectorOptionsPdfEnabled(
-      msg`When enabled, PDF documents from your Google Drive will be synced and processed by Dust.`
+      msg`When enabled, PDF documents from your Google Drive will be synced and processed by Uday.`
     ),
     isNested: true,
     permissions: {
@@ -187,7 +187,7 @@ export const CONNECTOR_UI_CONFIGURATIONS: Record<
     // TODO(slack 2025-06-19): Hide the Slack connector until we publish the new app.
     hide: true,
     limitations: msg`External files and content behind links are not indexed.`,
-    mismatchError: msg`You cannot select another Slack team.\nPlease contact us at support@dust.tt if you initially selected the wrong team.`,
+    mismatchError: msg`You cannot select another Slack team.\nPlease contact us at ashish@prossimatech.com if you initially selected the wrong team.`,
     selectLabel: msg`Select channels`,
     getLogoComponent: () => {
       return SlackLogo;
@@ -208,8 +208,8 @@ export const CONNECTOR_UI_CONFIGURATIONS: Record<
     permissionsDisabledPlaceholder: msg`N/A`,
     description: "N/A",
     limitations: msg`N/A`,
-    mismatchError: msg`You cannot select another Slack team.\nPlease contact us at support@dust.tt if you initially selected the wrong team.`,
-    guideLink: "https://docs.dust.tt/docs/slack-connection",
+    mismatchError: msg`You cannot select another Slack team.\nPlease contact us at ashish@prossimatech.com if you initially selected the wrong team.`,
+    guideLink: "https://uday.prossimatech.com/docs/slack-connection",
     selectLabel: msg`N/A`,
     getLogoComponent: () => {
       return SlackLogo;
@@ -225,8 +225,8 @@ export const CONNECTOR_UI_CONFIGURATIONS: Record<
   github: {
     ...CONNECTOR_METADATA.github,
     hide: false,
-    limitations: msg`Dust gathers data from issues, discussions, and pull-requests (top-level discussion, but not in-code comments). It synchronizes your code only if enabled. At this time, Dust cannot sync code repositories over 10GB, or individual files over 4MB. Please contact support@dust.tt if you need to sync larger repositories.`,
-    mismatchError: msg`You cannot select another GitHub organization.\nPlease contact us at support@dust.tt if you initially selected a wrong organization or if you completely uninstalled the GitHub app.`,
+    limitations: msg`Uday gathers data from issues, discussions, and pull-requests (top-level discussion, but not in-code comments). It synchronizes your code only if enabled. At this time, Uday cannot sync code repositories over 10GB, or individual files over 4MB. Please contact ashish@prossimatech.com if you need to sync larger repositories.`,
+    mismatchError: msg`You cannot select another GitHub organization.\nPlease contact us at ashish@prossimatech.com if you initially selected a wrong organization or if you completely uninstalled the GitHub app.`,
     selectLabel: msg`Authorized content`,
     getLogoComponent: () => {
       return GithubLogo;
@@ -241,8 +241,8 @@ export const CONNECTOR_UI_CONFIGURATIONS: Record<
   intercom: {
     ...CONNECTOR_METADATA.intercom,
     hide: false,
-    limitations: msg`Dust will index only the conversations from the selected Teams that were initiated within the past 90 days and concluded (marked as closed). For the Help Center data, Dust will index every Article published within a selected Collection.`,
-    mismatchError: msg`You cannot select another Intercom workspace.\nPlease contact us at support@dust.tt if you initially selected a wrong workspace.`,
+    limitations: msg`Uday will index only the conversations from the selected Teams that were initiated within the past 90 days and concluded (marked as closed). For the Help Center data, Uday will index every Article published within a selected Collection.`,
+    mismatchError: msg`You cannot select another Intercom workspace.\nPlease contact us at ashish@prossimatech.com if you initially selected a wrong workspace.`,
     selectLabel: msg`Select pages`,
     getLogoComponent: () => {
       return IntercomLogo;
@@ -257,15 +257,15 @@ export const CONNECTOR_UI_CONFIGURATIONS: Record<
   microsoft: {
     ...CONNECTOR_METADATA.microsoft,
     hide: false,
-    limitations: msg`Dust will only index documents accessible to the account used when making the connection. Only organizational accounts are supported (Sharepoint). At the time, OneDrive cannot be synced.`,
-    mismatchError: msg`You cannot select another Microsoft account.\nPlease contact us at support@dust.tt if you initially selected a wrong account.`,
+    limitations: msg`Uday will only index documents accessible to the account used when making the connection. Only organizational accounts are supported (Sharepoint). At the time, OneDrive cannot be synced.`,
+    mismatchError: msg`You cannot select another Microsoft account.\nPlease contact us at ashish@prossimatech.com if you initially selected a wrong account.`,
     selectLabel: msg`Select folders and files`,
     emptyNodeLabel: msg`Select the folder to enable file synchronization.`,
     getLogoComponent: () => {
       return MicrosoftLogo;
     },
     optionsComponent: createConnectorOptionsPdfEnabled(
-      msg`When enabled, PDF documents from your Microsoft OneDrive and SharePoint will be synced and processed by Dust.`
+      msg`When enabled, PDF documents from your Microsoft OneDrive and SharePoint will be synced and processed by Uday.`
     ),
     advancedOptionsComponent: SensitivityLabelsConfig,
     isNested: true,
@@ -279,10 +279,10 @@ export const CONNECTOR_UI_CONFIGURATIONS: Record<
   microsoft_bot: {
     hide: true,
     description:
-      "Enable your Microsoft Teams bot integration to interact with Dust directly from Teams.",
+      "Enable your Microsoft Teams bot integration to interact with Uday directly from Teams.",
     limitations: msg`Bot must be enabled in organization settings.`,
-    mismatchError: msg`You cannot select another Microsoft tenant.\nPlease contact us at support@dust.tt if you initially selected a wrong tenant.`,
-    guideLink: "https://docs.dust.tt/docs/dust-in-teams",
+    mismatchError: msg`You cannot select another Microsoft tenant.\nPlease contact us at ashish@prossimatech.com if you initially selected a wrong tenant.`,
+    guideLink: "https://uday.prossimatech.com/docs/uday-in-teams",
     selectLabel: msg`Bot configuration`,
     getLogoComponent: () => {
       return MicrosoftLogo;
@@ -327,8 +327,8 @@ export const CONNECTOR_UI_CONFIGURATIONS: Record<
   zendesk: {
     ...CONNECTOR_METADATA.zendesk,
     hide: false,
-    limitations: msg`Dust will index the content accessible to the authorized account only. Attachments are not indexed.`,
-    mismatchError: msg`You cannot select another Zendesk workspace.\nPlease contact us at support@dust.tt if you initially selected a wrong workspace.`,
+    limitations: msg`Uday will index the content accessible to the authorized account only. Attachments are not indexed.`,
+    mismatchError: msg`You cannot select another Zendesk workspace.\nPlease contact us at ashish@prossimatech.com if you initially selected a wrong workspace.`,
     getLogoComponent: () => {
       return ZendeskLogo;
     },
@@ -384,17 +384,17 @@ export const CONNECTOR_UI_CONFIGURATIONS: Record<
       selected: "read",
       unselected: "none",
     },
-    limitations: msg`OAuth requires Gong administrator access. All transcripts from the workspace will be synchronized with Dust, except those marked as private in Gong. A Permission Profile can be selected to restrict synced calls to participants from that profile.`,
+    limitations: msg`OAuth requires Gong administrator access. All transcripts from the workspace will be synchronized with Uday, except those marked as private in Gong. A Permission Profile can be selected to restrict synced calls to participants from that profile.`,
     mismatchError: msg`You cannot change the Gong account. Please add a new Gong connection instead.`,
   },
-  dust_project: {
+  uday_project: {
     hide: true,
-    description: "Use Dust Pod as a data source.",
+    description: "Use Uday Pod as a data source.",
     limitations: null,
-    mismatchError: msg`You cannot change the Dust Pod. Please add a new Dust Pod connection instead.`,
+    mismatchError: msg`You cannot change the Uday Pod. Please add a new Uday Pod connection instead.`,
     guideLink: null,
     getLogoComponent: () => {
-      return DustLogoSquare;
+      return UdayLogoSquare;
     },
     isNested: false,
     permissions: {

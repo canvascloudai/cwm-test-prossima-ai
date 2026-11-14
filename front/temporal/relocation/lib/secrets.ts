@@ -14,7 +14,7 @@ export const RELOCATED_SECRET_COLUMNS = {
     column: "encryptedKey",
     useCase: "mcp_server_credentials",
   },
-  dust_app_secrets: {
+  uday_app_secrets: {
     // Despite its name, the column holds the encrypted secret, not a hash.
     column: "hash",
     useCase: "developer_secret",
@@ -62,7 +62,7 @@ function deriveRelocationTransportKey(workflowId: string): Buffer {
       "sha256",
       config.getRelocationTransportSecret(),
       workflowId,
-      "dust-relocation-transport",
+      "uday-relocation-transport",
       32
     )
   );

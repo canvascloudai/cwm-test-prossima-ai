@@ -10,8 +10,8 @@ import {
 import { CONNECTOR_UI_CONFIGURATIONS } from "@app/lib/connector_providers_ui";
 import {
   getDisplayNameForDataSource,
-  isDustProjectDataSource,
   isManaged,
+  isUdayProjectDataSource,
 } from "@app/lib/data_sources";
 import { clientFetch } from "@app/lib/egress/client";
 import { useAppRouter } from "@app/lib/platform";
@@ -28,6 +28,8 @@ import type { APIError } from "@app/types/error";
 import { removeNulls } from "@app/types/shared/utils/general";
 import type { SpaceType } from "@app/types/space";
 import type { WorkspaceType } from "@app/types/user";
+import { plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   ContentMessage,
@@ -41,9 +43,7 @@ import {
   InfoCircle,
   Plus,
   Tooltip,
-} from "@dust-tt/sparkle";
-import { plural } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 
 interface EditSpaceManagedDataSourcesViewsProps {
@@ -124,12 +124,12 @@ export function EditSpaceManagedDataSourcesViews({
     [systemSpaceDataSourceViews, dataSourceView]
   );
 
-  // Exclude dust_project: it is Pod-owned (files/conversations), not selectable in the
+  // Exclude uday_project: it is Pod-owned (files/conversations), not selectable in the
   // connections modal, and must survive connected-data selection updates.
   const filteredDataSourceViews = spaceDataSourceViews.filter(
     (dsv) =>
       (!dataSourceView || dsv.sId === dataSourceView.sId) &&
-      !isDustProjectDataSource(dsv.dataSource)
+      !isUdayProjectDataSource(dsv.dataSource)
   );
 
   const updateSpaceDataSourceViews = async (
@@ -139,7 +139,7 @@ export function EditSpaceManagedDataSourcesViews({
     // comparing the data source.  If so, delete it.
     const deletedViews = filteredDataSourceViews.filter(
       (dsv) =>
-        !isDustProjectDataSource(dsv.dataSource) &&
+        !isUdayProjectDataSource(dsv.dataSource) &&
         !Object.values(selectionConfigurations).find(
           (sc) => sc.dataSourceView.dataSource.sId === dsv.dataSource.sId
         )

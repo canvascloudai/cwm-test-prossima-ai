@@ -5,15 +5,15 @@ import {
   Table,
   Terminal,
   Type01,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import type { ComponentType } from "react";
 
 import type { Agent } from "./types";
 
 // The agent new conversations fall back to when a Pod sets no default.
-export const DUST_DEFAULT_AGENT: Agent = {
-  id: "agent-dust",
-  name: "dust",
+export const UDAY_DEFAULT_AGENT: Agent = {
+  id: "agent-uday",
+  name: "uday",
   emoji: "✨",
   backgroundColor: "bg-primary-100",
   description: "The generalist agent, with access to every Pod tool.",
@@ -71,7 +71,7 @@ export const mockSkills: Skill[] = [
 export const DEFAULT_POD_SKILL_IDS = ["skill-web-search", "skill-tables"];
 
 // Groups attached to a Pod. `kind` mirrors the two group kinds users actually
-// see: provisioned ones come from the IdP, manual ones are managed in Dust.
+// see: provisioned ones come from the IdP, manual ones are managed in Uday.
 export type PodGroupKind = "provisioned" | "manual";
 
 export type PodGroup = {
@@ -132,7 +132,7 @@ export const MOCK_POD_ENV_VARS: PodEnvVar[] = [
     updatedBy: "Sacha Morel",
   },
   {
-    name: "DUST_SANDBOX_REGION",
+    name: "UDAY_SANDBOX_REGION",
     kind: "config",
     updatedAgo: "5 hours",
     updatedBy: "Marie Dupont",

@@ -5,7 +5,7 @@ import { CLAUDE_SONNET_5_5 } from "@app/lib/model_constructors/types/models";
 
 import { z } from "zod";
 
-// Real model spec. The Dust product cap (250k) is applied in the llms layer.
+// Real model spec. The Uday product cap (250k) is applied in the llms layer.
 // https://platform.claude.com/docs/en/models/sonnet-5-5/overview (2026-09-28).
 const CONTEXT_SIZE = 1_000_000;
 const MAX_OUTPUT_TOKENS = 128_000;
@@ -27,7 +27,7 @@ const DEFAULT_REASONING_EFFORT = "high";
 //     `thinking.type.between_tools` as the lowest setting, so effort "none" is
 //     out. `between_tools` is not modeled by the converter.
 //   - Any `temperature` other than `1` returns a 400, as on Sonnet 5. Hence
-//     `z.literal(1)`; the Dust layer drops it anyway via `dropTemperature`.
+//     `z.literal(1)`; the Uday layer drops it anyway via `dropTemperature`.
 //   - low/medium/high/xhigh/max are all accepted. "minimal" has no Anthropic
 //     equivalent and `assertNever`s in the converter.
 const configSchema = anthropicBaseConfigSchema.extend({
@@ -43,7 +43,9 @@ const configSchema = anthropicBaseConfigSchema.extend({
 export type ClaudeSonnetFiveDotFive = z.infer<typeof configSchema>;
 
 export function WithAnthropicClaudeSonnetFiveDotFiveConfig<
-  TBase extends abstract new (...args: any[]) => object,
+  TBase extends abstract new (
+    ...args: any[]
+  ) => object,
 >(Base: TBase) {
   abstract class AnthropicClaudeSonnetFiveDotFive extends Base {
     declare ["constructor"]: BaseEndpointConfiguration<ClaudeSonnetFiveDotFive>;
@@ -56,9 +58,9 @@ export function WithAnthropicClaudeSonnetFiveDotFiveConfig<
       unknown
     > = configSchema;
 
-    // Typed as `number` (not the literal) so the Dust layer can cap it.
+    // Typed as `number` (not the literal) so the Uday layer can cap it.
     static readonly contextSize: number = CONTEXT_SIZE;
-    // Typed as `number` (not the literal) so the Dust layer can cap it.
+    // Typed as `number` (not the literal) so the Uday layer can cap it.
     static readonly maxOutputTokens: number = MAX_OUTPUT_TOKENS;
   }
 

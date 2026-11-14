@@ -7,8 +7,8 @@ import type { ContentNodesViewType } from "@app/types/connectors/content_nodes";
 import type { CoreAPIContentNode } from "@app/types/core/content_node";
 import type { DataSourceViewType } from "@app/types/data_source_view";
 import { assertNever } from "@app/types/shared/utils/assert_never";
-// oxlint-disable-next-line dust/enforceClientTypesInPublicApi -- existing usage
-import { INTERNAL_MIME_TYPES } from "@dust-tt/client";
+// oxlint-disable-next-line uday/enforceClientTypesInPublicApi -- existing usage
+import { INTERNAL_MIME_TYPES } from "@uday-tt/client";
 
 const NON_EXPANDABLE_NODES_MIME_TYPES = [
   INTERNAL_MIME_TYPES.GITHUB.DISCUSSIONS,
@@ -64,7 +64,7 @@ export function getContentNodeInternalIdFromTableId(
     case "slack":
     case "webcrawler":
     case "zendesk":
-    case "dust_project":
+    case "uday_project":
       throw new Error(
         `Provider ${dataSource.connectorProvider} is not supported`
       );

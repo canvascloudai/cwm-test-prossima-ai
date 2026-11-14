@@ -6,6 +6,7 @@ import {
   AllTabContent,
   useTagClick,
 } from "@app/components/assistant/conversation/agent_browser/shared";
+import { useLingui } from "@lingui/react/macro";
 import {
   Button,
   DropdownMenu,
@@ -13,8 +14,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
   Spinner,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 
 export function MobileOrExtensionAgentBrowser({
   owner,

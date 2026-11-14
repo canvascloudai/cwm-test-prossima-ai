@@ -39,12 +39,12 @@ describe("CommentBodyMarkdown", () => {
       <AuthContext.Provider value={context}>
         <CommentBodyMarkdown
           owner={owner}
-          body="Can :mention[dust]{sId=dust} ask :mention_user[Yuka]{sId=usr_yuka} about **this**?"
+          body="Can :mention[uday]{sId=uday} ask :mention_user[Yuka]{sId=usr_yuka} about **this**?"
         />
       </AuthContext.Provider>
     );
 
-    expect(screen.getByText("@dust")).toBeDefined();
+    expect(screen.getByText("@Uday")).toBeDefined();
     expect(screen.getByText("@Yuka")).toBeDefined();
     expect(screen.queryByText(/:mention/)).toBeNull();
     expect(screen.getByText("this").tagName).toBe("STRONG");

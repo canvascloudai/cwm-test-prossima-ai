@@ -3,8 +3,8 @@ import {
   rebuildConversationRequirements,
 } from "@app/lib/api/assistant/conversation/permissions";
 import { Authenticator } from "@app/lib/auth";
-import type { DustErrorCode } from "@app/lib/error";
-import { DustError } from "@app/lib/error";
+import type { UdayErrorCode } from "@app/lib/error";
+import { UdayError } from "@app/lib/error";
 import {
   AgentMessageModel,
   MessageModel,
@@ -41,14 +41,14 @@ import { Op } from "sequelize";
 // not-found, and a destroy failure is internal — fail closed, the
 // association is unchanged and the kill request left behind lets the next
 // access finish the sandbox reset.
-function toMoveError<E extends DustError<DustErrorCode>>(
+function toMoveError<E extends UdayError<UdayErrorCode>>(
   error: E | ConversationGoneError | ScopeTransitionDestroyError
-): E | DustError<"conversation_not_found" | "internal_error"> {
+): E | UdayError<"conversation_not_found" | "internal_error"> {
   if (error instanceof ConversationGoneError) {
-    return new DustError("conversation_not_found", "Conversation not found");
+    return new UdayError("conversation_not_found", "Conversation not found");
   }
   if (error instanceof ScopeTransitionDestroyError) {
-    return new DustError(
+    return new UdayError(
       "internal_error",
       `Could not recycle the conversation's sandbox for the move: ${error.message}`
     );
@@ -70,7 +70,7 @@ export async function moveConversationToProject(
 ): Promise<
   Result<
     void,
-    DustError<
+    UdayError<
       | "internal_error"
       | "unauthorized"
       | "conversation_not_found"
@@ -85,7 +85,7 @@ export async function moveConversationToProject(
     conversation.sId !== currentAgentConversationId
   ) {
     return new Err(
-      new DustError(
+      new UdayError(
         "conversation_agent_running",
         "Wait for the agent to finish before moving this conversation."
       )
@@ -97,12 +97,12 @@ export async function moveConversationToProject(
   const project = await SpaceResource.fetchById(auth, spaceId);
 
   if (!project || !project.isProject()) {
-    return new Err(new DustError("space_not_found", "Space not found"));
+    return new Err(new UdayError("space_not_found", "Space not found"));
   }
 
   if (!project.isMember(auth)) {
     return new Err(
-      new DustError(
+      new UdayError(
         "unauthorized",
         `You must be a member of "${project.name}".`
       )
@@ -123,7 +123,7 @@ export async function moveConversationToProject(
       ): Promise<
         Result<
           undefined,
-          DustError<
+          UdayError<
             | "internal_error"
             | "invalid_request_error"
             | "space_not_found"
@@ -134,7 +134,7 @@ export async function moveConversationToProject(
         const sourceSpaceId = freshConversation.spaceSId;
         if (sourceSpaceId === project.sId) {
           return new Err(
-            new DustError(
+            new UdayError(
               "internal_error",
               "Conversation is already in the project"
             )
@@ -147,12 +147,12 @@ export async function moveConversationToProject(
           );
           if (!previousProject) {
             return new Err(
-              new DustError("space_not_found", "Previous project not found")
+              new UdayError("space_not_found", "Previous project not found")
             );
           }
           if (!auth.can("admin", previousProject)) {
             return new Err(
-              new DustError(
+              new UdayError(
                 "unauthorized",
                 `You must be an editor of "${previousProject.name}".`
               )
@@ -235,7 +235,7 @@ export async function moveConversationOutOfProject(
 ): Promise<
   Result<
     void,
-    DustError<
+    UdayError<
       | "internal_error"
       | "unauthorized"
       | "conversation_not_found"
@@ -264,7 +264,7 @@ export async function moveConversationOutOfProject(
             oldUpdatedAt: Date;
             participants: (UserType & { lastReadAt: Date | null })[];
           },
-          DustError<
+          UdayError<
             | "internal_error"
             | "invalid_request_error"
             | "space_not_found"
@@ -275,16 +275,16 @@ export async function moveConversationOutOfProject(
         const sourceSpaceId = freshConversation.spaceSId;
         if (!sourceSpaceId) {
           return new Err(
-            new DustError("internal_error", "Conversation is not in a project")
+            new UdayError("internal_error", "Conversation is not in a project")
           );
         }
         const project = await SpaceResource.fetchById(auth, sourceSpaceId);
         if (!project) {
-          return new Err(new DustError("space_not_found", "Project not found"));
+          return new Err(new UdayError("space_not_found", "Project not found"));
         }
         if (!auth.can("admin", project)) {
           return new Err(
-            new DustError(
+            new UdayError(
               "unauthorized",
               `You must be an editor of "${project.name}".`
             )

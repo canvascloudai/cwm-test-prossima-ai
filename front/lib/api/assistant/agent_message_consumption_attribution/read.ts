@@ -134,12 +134,12 @@ export async function getAgentMessageConsumptionWithModels(
     totalBilledCredits,
     details: null,
   };
-  if (facts.items.length === 0 || facts.dustRunIds.length === 0) {
+  if (facts.items.length === 0 || facts.udayRunIds.length === 0) {
     return unavailableResponse;
   }
 
-  const runs = await RunResource.listByDustRunIds(auth, {
-    dustRunIds: facts.dustRunIds,
+  const runs = await RunResource.listByUdayRunIds(auth, {
+    udayRunIds: facts.udayRunIds,
   });
   // Unavailable usages carry the tool items of the calls they emitted (see `isUnavailableRunUsage`).
   const usages = await RunResource.listRunUsagesForRuns(auth, {
@@ -187,7 +187,7 @@ export async function getAgentMessageConsumptionWithModels(
   const details = buildLatestAvailableMessageConsumptionDetails({
     actions: facts.actions,
     billedCredits: facts.billedCredits,
-    dustRunIds: facts.dustRunIds,
+    udayRunIds: facts.udayRunIds,
     items: facts.items,
     runs,
     toolDetailsOverridesByActionModelId,

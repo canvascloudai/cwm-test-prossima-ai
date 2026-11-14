@@ -5,15 +5,15 @@ import {
 } from "@app/components/editor/document/DocumentImage";
 import { asOwnUndoStep } from "@app/components/editor/document/undoSteps";
 import { useEditorLayoutVersion } from "@app/components/editor/document/useEditorLayoutVersion";
+import { useLingui } from "@lingui/react/macro";
+import type { Editor } from "@tiptap/core";
 import {
   Button,
   HoveringBar,
   ReverseLeft,
   Slider,
   Trash01,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
-import type { Editor } from "@tiptap/core";
+} from "@uday-tt/sparkle";
 import type React from "react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 

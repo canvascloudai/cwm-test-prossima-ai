@@ -4,8 +4,8 @@ import { getConversationRoute } from "@app/lib/utils/router";
 import type { PodConversationListItemType } from "@app/types/api/assistant/conversation/spaces";
 import { stripMarkdown } from "@app/types/shared/utils/markdown";
 import type { WorkspaceType } from "@app/types/user";
-import { ConversationListItem, ReplySection } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { ConversationListItem, ReplySection } from "@uday-tt/sparkle";
 
 interface PodConversationListItemProps {
   conversation: PodConversationListItemType;

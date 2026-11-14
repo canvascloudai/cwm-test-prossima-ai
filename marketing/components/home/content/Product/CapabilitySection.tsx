@@ -29,7 +29,7 @@ export function CapabilitySection() {
               </H2>
               <img
                 src="/static/landing/product/product-screen-chat.png"
-                alt="Dust chat interface with conversation history, projects, and an agent ready to help"
+                alt="Uday chat interface with conversation history, projects, and an agent ready to help"
                 className="aspect-[2/1] w-full max-w-[1040px] rounded-t-2xl object-cover object-top shadow-lg"
               />
             </div>

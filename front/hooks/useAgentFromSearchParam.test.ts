@@ -240,7 +240,7 @@ describe("useAgentFromSearchParam", () => {
   it("does not mirror a selected agent into the URL while ?user= is present", () => {
     setUrl("?user=user_1");
     userSearchParamHolder.current = "user_1";
-    selectedSingleAgentHolder.current = makeMention("dust");
+    selectedSingleAgentHolder.current = makeMention("uday");
 
     renderHook(() => useAgentFromSearchParam("w_1"));
 
@@ -250,7 +250,7 @@ describe("useAgentFromSearchParam", () => {
 
   it("does not mirror a selected agent while suppressDefaultAgent is set", () => {
     suppressDefaultAgentHolder.current = true;
-    selectedSingleAgentHolder.current = makeMention("dust");
+    selectedSingleAgentHolder.current = makeMention("uday");
 
     renderHook(() => useAgentFromSearchParam("w_1"));
 
@@ -259,10 +259,10 @@ describe("useAgentFromSearchParam", () => {
   });
 
   it("does not apply ?agent= from the URL while ?user= is present", () => {
-    setUrl("?user=user_1&agent=dust");
+    setUrl("?user=user_1&agent=uday");
     userSearchParamHolder.current = "user_1";
-    searchParamHolder.current = "dust";
-    agentConfigurationHolder.current = makeAgentConfiguration("dust");
+    searchParamHolder.current = "uday";
+    agentConfigurationHolder.current = makeAgentConfiguration("uday");
 
     renderHook(() => useAgentFromSearchParam("w_1"));
 
@@ -320,7 +320,7 @@ describe("useAgentFromSearchParam", () => {
     // Enter new conversation, then simulate the homepage default winning the race
     // before the URL agent is re-applied.
     activeConversationIdHolder.current = null;
-    selectedSingleAgentHolder.current = makeMention("dust");
+    selectedSingleAgentHolder.current = makeMention("uday");
     agentConfigurationHolder.current = makeAgentConfiguration("agent_1");
     rerender();
 

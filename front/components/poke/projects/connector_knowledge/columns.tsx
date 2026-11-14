@@ -3,8 +3,8 @@ import type { PokeProjectKnowledgeFromConnectorItem } from "@app/lib/api/poke/pr
 import { formatTimestampToFriendlyDate } from "@app/lib/client/friendly_date";
 import { getSafeSourceUrl } from "@app/lib/utils/source_urls";
 import type { LightWorkspaceType } from "@app/types/user";
-import { Chip, LinkWrapper, Tooltip } from "@dust-tt/sparkle";
 import type { ColumnDef } from "@tanstack/react-table";
+import { Chip, LinkWrapper, Tooltip } from "@uday-tt/sparkle";
 
 function sourceCell(
   item: PokeProjectKnowledgeFromConnectorItem,

@@ -1,5 +1,5 @@
-import type { FetcherWithBodyFn } from "@app/lib/swr/fetcher";
 import { FetcherProvider } from "@app/lib/swr/FetcherContext";
+import type { FetcherWithBodyFn } from "@app/lib/swr/fetcher";
 import {
   useSearchSkills,
   useSearchSkillsInfinite,

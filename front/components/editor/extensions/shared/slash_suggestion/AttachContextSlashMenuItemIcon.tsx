@@ -7,7 +7,7 @@ import {
   isWebsite,
 } from "@app/lib/data_sources";
 import { getFileTypeIcon } from "@app/lib/file_icon_utils";
-import { DoubleIcon, Icon } from "@dust-tt/sparkle";
+import { DoubleIcon, Icon } from "@uday-tt/sparkle";
 
 export function AttachContextSlashMenuItemIcon({
   item,

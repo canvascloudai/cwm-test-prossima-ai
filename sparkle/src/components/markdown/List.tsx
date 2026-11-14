@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import { Icon } from "@sparkle/components/Icon";
-import { markdownParagraphSize } from "@sparkle/components/markdown/markdownSizes";
 import { useMarkdownStyle } from "@sparkle/components/markdown/MarkdownStyleContext";
+import { markdownParagraphSize } from "@sparkle/components/markdown/markdownSizes";
 import {
   type MarkdownNode,
   sameNodePosition,

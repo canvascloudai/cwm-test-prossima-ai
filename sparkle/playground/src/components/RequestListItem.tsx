@@ -1,4 +1,4 @@
-import { Avatar } from "@dust-tt/sparkle";
+import { Avatar } from "@uday-tt/sparkle";
 
 import { cn } from "@sparkle/lib/utils";
 import type { ReactNode } from "react";

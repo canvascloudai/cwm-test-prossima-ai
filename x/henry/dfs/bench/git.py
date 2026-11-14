@@ -15,7 +15,7 @@ import time
 
 from harness import Stack, metadata, peak_rss_mib, syncfs
 
-URL = 'https://github.com/dust-tt/dust'
+URL = 'https://github.com/prossima-ai/Beta-App-ProssimaAI'
 
 
 def timed(*command, cwd=None):
@@ -51,11 +51,11 @@ def blobs_match(repo):
 
 def clone(parent, url):
     run = {}
-    run['clone_seconds'], _ = timed('git', 'clone', '--quiet', url, str(parent / 'dust'))
-    run['status_first_seconds'], first = timed('git', 'status', '--porcelain', cwd=parent / 'dust')
-    run['status_warm_seconds'], warm = timed('git', 'status', '--porcelain', cwd=parent / 'dust')
+    run['clone_seconds'], _ = timed('git', 'clone', '--quiet', url, str(parent / 'uday'))
+    run['status_first_seconds'], first = timed('git', 'status', '--porcelain', cwd=parent / 'uday')
+    run['status_warm_seconds'], warm = timed('git', 'status', '--porcelain', cwd=parent / 'uday')
     run['clean'] = first == '' and warm == ''
-    run['head'] = timed('git', 'rev-parse', 'HEAD', cwd=parent / 'dust')[1].strip()
+    run['head'] = timed('git', 'rev-parse', 'HEAD', cwd=parent / 'uday')[1].strip()
     return run
 
 
@@ -86,10 +86,10 @@ def main():
         run['server'] = stack.stop()
         stack.start('validate')
         stack.mount(mount, token)
-        repo = mount / 'work' / 'dust'
+        repo = mount / 'work' / 'uday'
         run['dfs']['status_after_remount_seconds'], status = timed('git', 'status', '--porcelain', cwd=repo)
         head = timed('git', 'rev-parse', 'HEAD', cwd=repo)[1].strip()
-        expected = tree(native / 'dust')
+        expected = tree(native / 'uday')
         run['files'] = len(expected)
         run['same_head'] = head == run['native']['head'] == run['dfs']['head']
         run['blobs_match'] = blobs_match(repo)

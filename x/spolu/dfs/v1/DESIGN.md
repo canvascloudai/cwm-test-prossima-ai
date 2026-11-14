@@ -9,7 +9,7 @@ SlateDB storage, and a thin gRPC FUSE client. Subscriptions and search are futur
 
 ## Architecture
 
-- One server process owns the shard and serves many isolated Dust workspaces. Each sandbox connects
+- One server process owns the shard and serves many isolated Uday workspaces. Each sandbox connects
   to one workspace; Product and FUSE clients use the same operations.
 - **SlateDB backed by GCS stores everything:** metadata, indexes, and file blocks of every file size.
 - Write directly to SlateDB. Its memtables hold visible pending writes, its caches serve reads, and

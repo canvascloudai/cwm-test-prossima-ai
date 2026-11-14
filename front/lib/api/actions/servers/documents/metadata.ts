@@ -33,7 +33,7 @@ export const DOCUMENTS_TOOLS_METADATA = [
     name: DOCUMENTS_ADD_COMMENT_ACTION_NAME,
     description:
       "Add a comment to a Markdown document, anchored on a quoted passage of its text. " +
-      "The comment opens a new thread attributed to you, signed by Dust so readers see it as " +
+      "The comment opens a new thread attributed to you, signed by Uday so readers see it as " +
       "verified, and shows next to the quoted passage in the document editor. " +
       `Read the document first with \`${getPrefixedToolName(DOCUMENTS_SERVER_NAME, DOCUMENTS_READ_DOCUMENT_ACTION_NAME)}\` ` +
       "and quote its Markdown source exactly as returned, syntax included (such as `**` or " +
@@ -74,7 +74,7 @@ export const DOCUMENTS_TOOLS_METADATA = [
     name: DOCUMENTS_REPLY_TO_COMMENT_ACTION_NAME,
     description:
       "Reply in an existing comment thread of a Markdown document, such as one that mentions " +
-      "you. The reply is attributed to you, signed by Dust so readers see it as verified, and " +
+      "you. The reply is attributed to you, signed by Uday so readers see it as verified, and " +
       "shows under the thread's last message in the document editor, and reopens the thread " +
       "if it was resolved. " +
       "Never write comment directives by hand with a file edit: they would read as unverified.",

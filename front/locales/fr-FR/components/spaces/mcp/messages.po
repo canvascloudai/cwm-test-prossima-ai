@@ -58,8 +58,8 @@ msgid "Pick tools"
 msgstr "Choisir des outils"
 
 #: front/components/spaces/mcp/RequestActionsModal.tsx
-msgid "{adminName} is the administrator for the {selectedToolName} tool within Dust. Send an email to {adminName}, explaining your request."
-msgstr "{adminName} est l’administrateur de l’outil {selectedToolName} dans Dust. Envoyez un e-mail à {adminName} pour expliquer votre demande."
+msgid "{adminName} is the administrator for the {selectedToolName} tool within Uday. Send an email to {adminName}, explaining your request."
+msgstr "{adminName} est l’administrateur de l’outil {selectedToolName} dans Uday. Envoyez un e-mail à {adminName} pour expliquer votre demande."
 
 #: front/components/spaces/mcp/RequestActionsModal.tsx
 msgid "Hello"

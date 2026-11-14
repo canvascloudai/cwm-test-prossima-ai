@@ -68,7 +68,7 @@ async fn create(
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "requires real TiKV in dust-dev"]
+#[ignore = "requires real TiKV in uday-dev"]
 async fn sessions_handles_and_logout_cross_frontends() -> anyhow::Result<()> {
     let (first, second) = engines().await?;
     let session = first.login("admin").await?;
@@ -140,7 +140,7 @@ async fn sessions_handles_and_logout_cross_frontends() -> anyhow::Result<()> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "requires real TiKV in dust-dev"]
+#[ignore = "requires real TiKV in uday-dev"]
 async fn identical_append_resolves_once_and_rejects_changed_payload() -> anyhow::Result<()> {
     let (first, second) = engines().await?;
     let session = first.login("admin").await?;
@@ -200,7 +200,7 @@ async fn identical_append_resolves_once_and_rejects_changed_payload() -> anyhow:
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "requires real TiKV in dust-dev"]
+#[ignore = "requires real TiKV in uday-dev"]
 async fn opposing_directory_moves_cannot_form_cycle() -> anyhow::Result<()> {
     let (first, second) = engines().await?;
     let session = first.login("admin").await?;
@@ -238,7 +238,7 @@ async fn opposing_directory_moves_cannot_form_cycle() -> anyhow::Result<()> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "requires real TiKV in dust-dev"]
+#[ignore = "requires real TiKV in uday-dev"]
 async fn cached_history_and_handles_do_not_bypass_group_revocation() -> anyhow::Result<()> {
     let (first, second) = engines().await?;
     let admin = first.login("admin").await?;
@@ -335,7 +335,7 @@ async fn cached_history_and_handles_do_not_bypass_group_revocation() -> anyhow::
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "requires real TiKV in dust-dev"]
+#[ignore = "requires real TiKV in uday-dev"]
 async fn chunk_boundaries_holes_and_stale_base_are_preserved() -> anyhow::Result<()> {
     let (first, second) = engines().await?;
     let session = first.login("admin").await?;
@@ -431,7 +431,7 @@ async fn chunk_boundaries_holes_and_stale_base_are_preserved() -> anyhow::Result
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "requires real TiKV in dust-dev"]
+#[ignore = "requires real TiKV in uday-dev"]
 async fn view_pins_fence_writes_by_version_session_and_current_authority() -> anyhow::Result<()> {
     let (first, second) = engines().await?;
     let admin = first.login("admin").await?;
@@ -529,7 +529,7 @@ async fn view_pins_fence_writes_by_version_session_and_current_authority() -> an
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "requires real TiKV in dust-dev"]
+#[ignore = "requires real TiKV in uday-dev"]
 async fn concurrent_logins_respect_shared_session_capacity() -> anyhow::Result<()> {
     let endpoints = std::env::var("DFS_TIKV_TEST_PD")?;
     let config = support::config(Config::new(
@@ -563,7 +563,7 @@ async fn concurrent_logins_respect_shared_session_capacity() -> anyhow::Result<(
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "requires real TiKV in dust-dev"]
+#[ignore = "requires real TiKV in uday-dev"]
 async fn warm_key_hints_do_not_cache_credential_authority() -> anyhow::Result<()> {
     let (first, second) = engines().await?;
     let session = first.login("admin").await?;

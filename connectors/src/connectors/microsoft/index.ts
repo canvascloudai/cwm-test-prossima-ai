@@ -71,20 +71,20 @@ import type {
 } from "@connectors/types";
 import { concurrentExecutor } from "@connectors/types/shared/utils/async_utils";
 import { isString } from "@connectors/types/shared/utils/general";
+import { Client, GraphError } from "@microsoft/microsoft-graph-client";
+import type { Site } from "@microsoft/microsoft-graph-types";
 import type {
   ConnectorProvider,
   LoggerInterface,
   Result,
-} from "@dust-tt/client";
+} from "@uday-tt/client";
 import {
   assertNever,
   Err,
   normalizeError,
   Ok,
   removeNulls,
-} from "@dust-tt/client";
-import { Client, GraphError } from "@microsoft/microsoft-graph-client";
-import type { Site } from "@microsoft/microsoft-graph-types";
+} from "@uday-tt/client";
 import { decodeJwt } from "jose";
 import { z } from "zod";
 

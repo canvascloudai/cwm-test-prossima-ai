@@ -9,7 +9,9 @@ import type {
   MembershipUpgradeRequestType,
 } from "@app/types/memberships";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
-import type { DataTableSkeletonCellProps } from "@dust-tt/sparkle";
+import { Trans, useLingui } from "@lingui/react/macro";
+import type { CellContext, ColumnDef } from "@tanstack/react-table";
+import type { DataTableSkeletonCellProps } from "@uday-tt/sparkle";
 import {
   Button,
   Check,
@@ -19,11 +21,9 @@ import {
   Spinner,
   Tooltip,
   XClose,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
-import type { CellContext, ColumnDef } from "@tanstack/react-table";
-import { useMemo } from "react";
+} from "@uday-tt/sparkle";
 import type { ReactNode } from "react";
+import { useMemo } from "react";
 
 type RowData = {
   sId: string;

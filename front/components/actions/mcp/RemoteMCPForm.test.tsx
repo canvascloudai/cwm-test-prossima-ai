@@ -6,8 +6,8 @@ import { render, screen } from "@testing-library/react";
 import { FormProvider, useForm } from "react-hook-form";
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("@dust-tt/sparkle", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@dust-tt/sparkle")>();
+vi.mock("@uday-tt/sparkle", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@uday-tt/sparkle")>();
   return {
     ...actual,
     ContentMessage: ({

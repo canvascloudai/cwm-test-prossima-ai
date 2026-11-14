@@ -1,3 +1,4 @@
+import logger from "@app/logger/logger";
 import { execSync } from "child_process";
 import dotenv from "dotenv";
 import DotenvPlugin from "dotenv-webpack";
@@ -10,8 +11,6 @@ import type { Configuration } from "webpack";
 import webpack from "webpack";
 import type { Configuration as DevServerConfiguration } from "webpack-dev-server";
 import WebpackBar from "webpackbar";
-
-import logger from "@app/logger/logger";
 
 import type { Environment } from "../../config/env";
 import { getImportMetaEnv } from "../../config/webpack_env";
@@ -73,11 +72,11 @@ export const getConfig = async ({
   const envPath = resolvePath(
     isDevelopment ? "../../.env.development" : "../../.env.production"
   );
-  // The Dust URLs of the add-in, over the ones of `envPath`. Development only.
+  // The Uday URLs of the add-in, over the ones of `envPath`. Development only.
   const excelEnvPath = resolvePath("../../.env.development.excel");
-  // The dev server proxies `/api` to the local Dust.
-  const localDustUrl = isDevelopment
-    ? dotenv.parse(fs.readFileSync(envPath, "utf8")).DUST_US_URL
+  // The dev server proxies `/api` to the local Uday.
+  const localUdayUrl = isDevelopment
+    ? dotenv.parse(fs.readFileSync(envPath, "utf8")).UDAY_US_URL
     : undefined;
 
   return {
@@ -196,7 +195,7 @@ export const getConfig = async ({
         ),
       }),
       new WebpackBar({
-        name: `DustExcel [${env}]`,
+        name: `UdayExcel [${env}]`,
         color: "#3B82F6",
       }),
       new webpack.EnvironmentPlugin({
@@ -204,11 +203,11 @@ export const getConfig = async ({
         COMMIT_HASH: process.env.COMMIT_HASH || getCommitHash(),
         DATADOG_CLIENT_TOKEN: process.env.DATADOG_CLIENT_TOKEN || "",
         DATADOG_ENV: isDevelopment ? "dev" : "prod",
-        DUST_EXTENSION_VERSION: `excel-${version}`,
-        NEXT_PUBLIC_DUST_APP_URL: process.env.NEXT_PUBLIC_DUST_APP_URL || "",
-        NEXT_PUBLIC_DUST_API_URL: process.env.NEXT_PUBLIC_DUST_API_URL || "",
-        NEXT_PUBLIC_DUST_STATIC_WEBSITE_URL:
-          process.env.NEXT_PUBLIC_DUST_STATIC_WEBSITE_URL || "",
+        UDAY_EXTENSION_VERSION: `excel-${version}`,
+        NEXT_PUBLIC_UDAY_APP_URL: process.env.NEXT_PUBLIC_UDAY_APP_URL || "",
+        NEXT_PUBLIC_UDAY_API_URL: process.env.NEXT_PUBLIC_UDAY_API_URL || "",
+        NEXT_PUBLIC_UDAY_STATIC_WEBSITE_URL:
+          process.env.NEXT_PUBLIC_UDAY_STATIC_WEBSITE_URL || "",
         NEXT_PUBLIC_VIRTUOSO_LICENSE_KEY:
           process.env.NEXT_PUBLIC_VIRTUOSO_LICENSE_KEY || "",
         VIZ_PUBLIC_URL: process.env.VIZ_PUBLIC_URL || "",
@@ -236,7 +235,7 @@ export const getConfig = async ({
     devServer: {
       port: DEV_SERVER_PORT,
       server: getDevServerHttps(),
-      proxy: [{ context: ["/api"], target: localDustUrl }],
+      proxy: [{ context: ["/api"], target: localUdayUrl }],
       hot: true,
       client: {
         overlay: {

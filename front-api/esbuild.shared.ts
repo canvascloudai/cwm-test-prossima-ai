@@ -9,7 +9,7 @@ import { linguiPlugin } from "./esbuild.lingui";
 //
 // Add new entries here as we discover them during migration. Sparkle is here for another reason:
 // Node cannot load its ESM build at all, because of directory imports.
-export const ESM_ONLY_PACKAGES = ["libphonenumber-js", "@dust-tt/sparkle"];
+export const ESM_ONLY_PACKAGES = ["libphonenumber-js", "@uday-tt/sparkle"];
 
 // Externalize every node_modules import (`bare specifier`, i.e. doesn't
 // start with `.` or `/`) by default, except for the packages above which

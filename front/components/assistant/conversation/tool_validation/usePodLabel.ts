@@ -8,11 +8,11 @@ import { useMemo } from "react";
 
 export function usePodLabel({
   owner,
-  dustPodUri,
+  udayPodUri,
   conversationId,
 }: {
   owner: LightWorkspaceType;
-  dustPodUri: string | undefined;
+  udayPodUri: string | undefined;
   conversationId: string | null | undefined;
 }) {
   const { t } = useLingui();
@@ -23,18 +23,18 @@ export function usePodLabel({
   });
 
   const podSpaceId = useMemo(() => {
-    if (dustPodUri) {
-      const parsed = parsePodConfigurationURI(dustPodUri);
+    if (udayPodUri) {
+      const parsed = parsePodConfigurationURI(udayPodUri);
       if (parsed.isOk()) {
         return parsed.value.podId;
       }
       return null;
     }
     return conversation?.spaceId ?? null;
-  }, [conversation?.spaceId, dustPodUri]);
+  }, [conversation?.spaceId, udayPodUri]);
 
   const isWaitingForConversationSpaceId =
-    !dustPodUri && !!conversationId && isConversationLoading;
+    !udayPodUri && !!conversationId && isConversationLoading;
 
   const { spaceInfo, isSpaceInfoLoading } = useSpaceInfo({
     workspaceId: owner.sId,

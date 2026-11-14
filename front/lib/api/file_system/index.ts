@@ -1,9 +1,9 @@
 export {
-  DustFileSystem,
-  DustFileSystemError,
   parseScopedPrefix,
   sanitizeFileSystemName,
-} from "@app/lib/api/file_system/dust_file_system";
+  UdayFileSystem,
+  UdayFileSystemError,
+} from "@app/lib/api/file_system/uday_file_system";
 export {
   SCOPED_PREFIX_CONVERSATION,
   SCOPED_PREFIX_POD,

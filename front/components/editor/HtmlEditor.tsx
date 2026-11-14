@@ -5,11 +5,11 @@ import { HeadingExtension } from "@app/components/editor/extensions/HeadingExten
 import { LinkExtension } from "@app/components/editor/extensions/LinkExtension";
 import { BlockquoteExtension } from "@app/components/editor/input_bar/BlockquoteExtension";
 import { useIsMobile } from "@app/lib/swr/useIsMobile";
-import { cn, markdownStyles, Toolbar } from "@dust-tt/sparkle";
 import type { Extensions } from "@tiptap/core";
 import { generateHTML, generateJSON } from "@tiptap/html";
 import { useEditor } from "@tiptap/react";
 import { StarterKit } from "@tiptap/starter-kit";
+import { cn, markdownStyles, Toolbar } from "@uday-tt/sparkle";
 import { useMemo, useRef } from "react";
 
 function buildHtmlEditorExtensions(): Extensions {

@@ -7,7 +7,7 @@ import {
   useAgentSuggestionTarget,
   useSkillSuggestionTarget,
 } from "@app/components/markdown/suggestion/useSuggestionTarget";
-import { cn, LoadingBlock, Tooltip } from "@dust-tt/sparkle";
+import { cn, LoadingBlock, Tooltip } from "@uday-tt/sparkle";
 import type { ReactElement } from "react";
 import { Fragment } from "react";
 

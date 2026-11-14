@@ -100,7 +100,7 @@ describe("AuthenticatedVisualizationActionIframe", () => {
         agentConfigurationId: null,
         conversationId: null,
         visualization: VisualizationFactory.buildProtected(),
-        vizUrl: "https://viz.dust.tt",
+        vizUrl: "https://viz.uday.prossimatech.com",
         workspaceId: "w_current",
       })
     );

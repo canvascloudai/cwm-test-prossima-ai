@@ -1,4 +1,4 @@
-import { Clock, SyncCloud02 } from "@dust-tt/sparkle";
+import { Clock, SyncCloud02 } from "@uday-tt/sparkle";
 import type { ComponentType } from "react";
 
 import type {

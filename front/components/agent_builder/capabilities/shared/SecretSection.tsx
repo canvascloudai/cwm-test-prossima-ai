@@ -2,8 +2,11 @@ import { useAgentBuilderContext } from "@app/components/agent_builder/AgentBuild
 import type { MCPFormData } from "@app/components/agent_builder/agentBuilderFormSchema";
 import { ConfigurationSectionContainer } from "@app/components/agent_builder/capabilities/shared/ConfigurationSectionContainer";
 import { useFormatErrorDescription } from "@app/hooks/useFormatErrorDescription";
-import { useDustAppSecrets } from "@app/lib/swr/apps";
-import type { DustAppSecretType } from "@app/types/dust_app_secret";
+import { useUdayAppSecrets } from "@app/lib/swr/apps";
+import type { UdayAppSecretType } from "@app/types/uday_app_secret";
+import { KeyIcon, PencilIcon } from "@heroicons/react/20/solid";
+import { Trans, useLingui } from "@lingui/react/macro";
+import type { ColumnDef } from "@tanstack/react-table";
 import {
   Button,
   Card,
@@ -11,15 +14,12 @@ import {
   DataTable,
   InfoCircle,
   Spinner,
-} from "@dust-tt/sparkle";
-import { KeyIcon, PencilIcon } from "@heroicons/react/20/solid";
-import { Trans, useLingui } from "@lingui/react/macro";
-import type { ColumnDef } from "@tanstack/react-table";
+} from "@uday-tt/sparkle";
 import sortBy from "lodash/sortBy";
 import { useMemo } from "react";
 import { useController } from "react-hook-form";
 
-interface SecretTableData extends DustAppSecretType {
+interface SecretTableData extends UdayAppSecretType {
   onClick: () => void;
 }
 
@@ -59,12 +59,12 @@ export function SecretSection({
   });
 
   const { secrets, isSecretsLoading, isSecretsError } =
-    useDustAppSecrets(owner);
+    useUdayAppSecrets(owner);
   const formatErrorDescription = useFormatErrorDescription();
 
   const availableSecrets = useMemo(() => sortBy(secrets, "name"), [secrets]);
 
-  const handleRowClick = (secret: DustAppSecretType) => {
+  const handleRowClick = (secret: UdayAppSecretType) => {
     field.onChange(secret.name);
   };
 

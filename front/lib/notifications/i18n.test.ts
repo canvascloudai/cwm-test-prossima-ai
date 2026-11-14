@@ -38,7 +38,7 @@ describe("getNotificationLocale", () => {
     );
   });
 
-  it("uses the workspace's locale for recipients without a Dust user", async () => {
+  it("uses the workspace's locale for recipients without a Uday user", async () => {
     const workspace = await makeWorkspaceWithLocale("fr-FR");
     const [external] = await emailRecipientsFromAddresses(workspace, [
       "someone-outside@example.com",

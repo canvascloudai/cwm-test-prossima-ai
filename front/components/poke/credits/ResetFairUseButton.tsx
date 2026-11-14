@@ -1,7 +1,7 @@
 import { useSendNotification } from "@app/hooks/useNotification";
 import { useRunPokePlugin } from "@app/poke/swr/plugins";
 import type { WorkspaceType } from "@app/types/user";
-import { Button } from "@dust-tt/sparkle";
+import { Button } from "@uday-tt/sparkle";
 import { useState } from "react";
 
 const RESET_MESSAGE_RATE_LIMIT_PLUGIN_ID = "reset-message-rate-limit";

@@ -1,5 +1,5 @@
-import { Chip } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { Chip } from "@uday-tt/sparkle";
 import type { ReactNode } from "react";
 
 export type SuggestedChangeAction = "add" | "remove";

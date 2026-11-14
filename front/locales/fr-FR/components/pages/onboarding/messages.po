@@ -107,8 +107,8 @@ msgid "Your payment was not processed and you have not been charged. Please try 
 msgstr "Votre paiement n’a pas été traité et vous n’avez pas été débité. Réessayez."
 
 #: front/components/pages/onboarding/CheckoutPage.tsx
-msgid "If the issue persists, contact us at <0>support@dust.tt</0>."
-msgstr "Si le problème persiste, contactez-nous à <0>support@dust.tt</0>."
+msgid "If the issue persists, contact us at <0>ashish@prossimatech.com</0>."
+msgstr "Si le problème persiste, contactez-nous à <0>ashish@prossimatech.com</0>."
 
 #: front/components/pages/onboarding/CheckoutPage.tsx
 msgid "Select payment method"
@@ -180,8 +180,8 @@ msgstr "utilisateur"
 #: front/components/pages/onboarding/InviteChoosePage.tsx
 #: front/components/pages/onboarding/NoWorkspacePage.tsx
 #: front/components/pages/onboarding/SubscribePage.tsx
-msgid "Joining Dust"
-msgstr "Rejoindre Dust"
+msgid "Joining Uday"
+msgstr "Rejoindre Uday"
 
 #: front/components/pages/onboarding/InviteChoosePage.tsx
 #: front/components/pages/onboarding/NoWorkspacePage.tsx
@@ -233,12 +233,12 @@ msgid "Please log in or sign up with your company email to access this conversat
 msgstr "Connectez-vous ou inscrivez-vous avec votre e-mail professionnel pour accéder à cette conversation."
 
 #: front/components/pages/onboarding/JoinPage.tsx
-msgid "You've been invited to join <0>{workspaceName}'s workspace on Dust</0>."
-msgstr "Vous avez été invité à rejoindre <0>le workspace {workspaceName} sur Dust</0>."
+msgid "You've been invited to join <0>{workspaceName}'s workspace on Uday</0>."
+msgstr "Vous avez été invité à rejoindre <0>le workspace {workspaceName} sur Uday</0>."
 
 #: front/components/pages/onboarding/JoinPage.tsx
-msgid "Dust is a platform giving you access to the best AI agents. It's easy to use and it's a great place for teams to collaborate. Learn more about Dust on <0>our website</0>."
-msgstr "Dust est une plateforme qui vous donne accès aux meilleurs agents IA. Elle est simple à utiliser et idéale pour collaborer en équipe. Pour en savoir plus sur Dust, consultez <0>notre site web</0>."
+msgid "Uday is a platform giving you access to the best AI agents. It's easy to use and it's a great place for teams to collaborate. Learn more about Uday on <0>our website</0>."
+msgstr "Uday est une plateforme qui vous donne accès aux meilleurs agents IA. Elle est simple à utiliser et idéale pour collaborer en équipe. Pour en savoir plus sur Uday, consultez <0>notre site web</0>."
 
 #: front/components/pages/onboarding/JoinPage.tsx
 #: front/components/pages/onboarding/LoginErrorPage.tsx
@@ -250,8 +250,8 @@ msgid "Sign up"
 msgstr "S’inscrire"
 
 #: front/components/pages/onboarding/JoinPage.tsx
-msgid "By signing up, you accept Dust's <0>terms and conditions</0>."
-msgstr "En vous inscrivant, vous acceptez les <0>conditions générales</0> de Dust."
+msgid "By signing up, you accept Uday's <0>terms and conditions</0>."
+msgstr "En vous inscrivant, vous acceptez les <0>conditions générales</0> de Uday."
 
 #: front/components/pages/onboarding/LoginErrorPage.tsx
 msgid "We couldn't log you in."
@@ -266,8 +266,8 @@ msgid "The domain attached to your email address is not authorized to join this 
 msgstr "Le domaine associé à votre adresse e-mail n’est pas autorisé à rejoindre ce workspace."
 
 #: front/components/pages/onboarding/LoginErrorPage.tsx
-msgid "Please contact your workspace admin to get access or contact us at support@dust.tt for assistance."
-msgstr "Contactez l’administrateur de votre workspace pour obtenir l’accès, ou contactez-nous à support@dust.tt pour obtenir de l’aide."
+msgid "Please contact your workspace admin to get access or contact us at ashish@prossimatech.com for assistance."
+msgstr "Contactez l’administrateur de votre workspace pour obtenir l’accès, ou contactez-nous à ashish@prossimatech.com pour obtenir de l’aide."
 
 #: front/components/pages/onboarding/LoginErrorPage.tsx
 msgid "Oops! Looks like you're not authorized to access this application yet."
@@ -278,12 +278,12 @@ msgid "To gain access, please ask your workspace administrator to add you or you
 msgstr "Pour obtenir l’accès, demandez à l’administrateur de votre workspace de vous ajouter, vous ou votre domaine."
 
 #: front/components/pages/onboarding/LoginErrorPage.tsx
-msgid "Need more help? Email us at support@dust.tt."
-msgstr "Besoin d’aide ? Écrivez-nous à support@dust.tt."
+msgid "Need more help? Email us at ashish@prossimatech.com."
+msgstr "Besoin d’aide ? Écrivez-nous à ashish@prossimatech.com."
 
 #: front/components/pages/onboarding/LoginErrorPage.tsx
-msgid "Unfortunately, we cannot provide access to Dust at this time."
-msgstr "Malheureusement, nous ne pouvons pas vous donner accès à Dust pour le moment."
+msgid "Unfortunately, we cannot provide access to Uday at this time."
+msgstr "Malheureusement, nous ne pouvons pas vous donner accès à Uday pour le moment."
 
 #: front/components/pages/onboarding/LoginErrorPage.tsx
 msgid "Have a nice day."
@@ -334,8 +334,8 @@ msgid "Contact your workspace administrator to update your role."
 msgstr "Contactez l’administrateur de votre workspace pour mettre à jour votre rôle."
 
 #: front/components/pages/onboarding/LoginErrorPage.tsx
-msgid "Please contact us at support@dust.tt for assistance."
-msgstr "Contactez-nous à support@dust.tt pour obtenir de l’aide."
+msgid "Please contact us at ashish@prossimatech.com for assistance."
+msgstr "Contactez-nous à ashish@prossimatech.com pour obtenir de l’aide."
 
 #: front/components/pages/onboarding/LoginErrorPage.tsx
 msgid "Back to homepage"
@@ -346,16 +346,16 @@ msgid "Sign out"
 msgstr "Se déconnecter"
 
 #: front/components/pages/onboarding/NoWorkspacePage.tsx
-msgid "{companyName} already has a Dust workspace."
-msgstr "{companyName} a déjà un workspace Dust."
+msgid "{companyName} already has a Uday workspace."
+msgstr "{companyName} a déjà un workspace Uday."
 
 #: front/components/pages/onboarding/NoWorkspacePage.tsx
 msgid "To join the existing workspace of your company,<0> please request an invitation from your <1/>colleagues,</0> then use the link provided in the invitation email to access the workspace."
 msgstr "Pour rejoindre le workspace existant de votre entreprise,<0> demandez une invitation à vos <1/>collègues,</0> puis utilisez le lien fourni dans l’e-mail d’invitation pour accéder au workspace."
 
 #: front/components/pages/onboarding/NoWorkspacePage.tsx
-msgid "You no longer have access to {workspaceName}'s Dust workspace."
-msgstr "Vous n’avez plus accès au workspace Dust {workspaceName}."
+msgid "You no longer have access to {workspaceName}'s Uday workspace."
+msgstr "Vous n’avez plus accès au workspace Uday {workspaceName}."
 
 #: front/components/pages/onboarding/NoWorkspacePage.tsx
 msgid "You may have been removed from the workspace or the workspace may have reached its maximum number of users."
@@ -459,8 +459,8 @@ msgid "You're currently on a free trial."
 msgstr "Vous bénéficiez actuellement d’un essai gratuit."
 
 #: front/components/pages/onboarding/SubscribePage.tsx
-msgid "To continue using Dust after your trial ends, subscribe to a paid plan. Select your preferred billing option to get started."
-msgstr "Pour continuer à utiliser Dust après la fin de votre essai, abonnez-vous à un forfait payant. Sélectionnez votre option de facturation pour commencer."
+msgid "To continue using Uday after your trial ends, subscribe to a paid plan. Select your preferred billing option to get started."
+msgstr "Pour continuer à utiliser Uday après la fin de votre essai, abonnez-vous à un forfait payant. Sélectionnez votre option de facturation pour commencer."
 
 #: front/components/pages/onboarding/SubscribePage.tsx
 msgid "Welcome back! You can reactivate your subscription anytime."
@@ -519,8 +519,8 @@ msgid "Credits never reset"
 msgstr "Les crédits ne sont jamais réinitialisés"
 
 #: front/components/pages/onboarding/SubscriptionPlans.tsx
-msgid "Full access to every Dust feature"
-msgstr "Accès complet à toutes les fonctionnalités de Dust"
+msgid "Full access to every Uday feature"
+msgstr "Accès complet à toutes les fonctionnalités de Uday"
 
 #: front/components/pages/onboarding/SubscriptionPlans.tsx
 msgid "One-time phone verification required"
@@ -735,8 +735,8 @@ msgid "Activate trial"
 msgstr "Activer l’essai"
 
 #: front/components/pages/onboarding/VerifyPage.tsx
-msgid "You're in. Welcome to Dust."
-msgstr "C’est parti. Bienvenue sur Dust."
+msgid "You're in. Welcome to Uday."
+msgstr "C’est parti. Bienvenue sur Uday."
 
 #: front/components/pages/onboarding/VerifyPage.tsx
 msgid "You've got <0>{formattedCredits} credits</0> to explore, they never expire, so take your time. Let's put them to work."

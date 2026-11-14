@@ -104,6 +104,9 @@ import type { AgentMessageStatus } from "@app/types/assistant/conversation";
 import { isString } from "@app/types/shared/utils/general";
 import { asDisplayName } from "@app/types/shared/utils/string_utils";
 import type { LightWorkspaceType } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Clock,
   ContentBlockWrapper,
@@ -112,10 +115,7 @@ import {
   Globe01,
   Markdown,
   SearchMd,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useEffect, useState } from "react";
 
 interface MCPActionDetailsProps {

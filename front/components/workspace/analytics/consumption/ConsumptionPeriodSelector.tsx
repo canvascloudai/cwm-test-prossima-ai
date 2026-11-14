@@ -9,6 +9,9 @@ import {
   consumptionPeriodFromKey,
   consumptionPeriodKey,
 } from "@app/lib/analytics/consumption_period";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import {
   Button,
   DropdownMenu,
@@ -16,10 +19,7 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 
 export const CONSUMPTION_GRANULARITY_MESSAGES: Record<
   ConsumptionGranularity,

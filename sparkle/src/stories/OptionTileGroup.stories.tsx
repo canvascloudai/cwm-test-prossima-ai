@@ -140,7 +140,7 @@ export const InSettingsRow: Story = {
       <SettingsList>
         <SettingsList.Row
           title="Theme"
-          description="Choose how Dust looks"
+          description="Choose how Uday looks"
           action={<ThemeTiles />}
         />
         <SettingsList.Row
@@ -170,7 +170,7 @@ export const OnModalSurface: Story = {
       <SettingsList className="dark:border-border-dark dark:divide-border-dark">
         <SettingsList.Row
           title="Theme"
-          description="Choose how Dust looks"
+          description="Choose how Uday looks"
           action={<ThemeTiles />}
         />
         <SettingsList.Row

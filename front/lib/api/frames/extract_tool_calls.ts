@@ -128,7 +128,7 @@ type PodToolsBindings = {
 
 /**
  * True when the call is `local.call(...)` / `ns.tools.call(...)` / `local["call"](...)`
- * for a binding imported from `@dust/pod`.
+ * for a binding imported from `@Uday/pod`.
  */
 function isToolsCallExpression(
   node: ts.CallExpression,
@@ -147,7 +147,7 @@ function isToolsCallExpression(
     return "property";
   }
 
-  // `pod.tools.call(...)` from `import * as pod from "@dust/pod"`.
+  // `pod.tools.call(...)` from `import * as pod from "@Uday/pod"`.
   if (
     ts.isPropertyAccessExpression(expression) &&
     !expression.questionDotToken &&
@@ -190,7 +190,7 @@ function collectPodToolsBindings(sourceFile: ts.SourceFile): PodToolsBindings {
     }
     if (
       !ts.isStringLiteral(statement.moduleSpecifier) ||
-      statement.moduleSpecifier.text !== "@dust/pod"
+      statement.moduleSpecifier.text !== "@Uday/pod"
     ) {
       continue;
     }
@@ -352,7 +352,7 @@ function extractPairsFromSource({
 
 /**
  * Walk a Frame function entry point and its relative import closure, collecting
- * literal `tools.call(server, tool)` pairs from `@dust/pod` bindings.
+ * literal `tools.call(server, tool)` pairs from `@Uday/pod` bindings.
  */
 export function extractFrameFunctionToolCalls({
   entryPoint,

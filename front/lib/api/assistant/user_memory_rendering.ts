@@ -48,12 +48,12 @@ export async function renderUserMemoryUserMessage(
         {
           type: "text",
           text:
-            `<dust_system>\n` +
+            `<uday_system>\n` +
             `Until other users joined the conversation, this message contained a user's ` +
             `personal memory. It has been redacted so that it is not disclosed to them. Your ` +
             `earlier messages and actions in the conversation may have relied on the memory, ` +
             `but it is no longer available: do not reveal details that came from it.\n` +
-            `</dust_system>`,
+            `</uday_system>`,
         },
       ],
     };
@@ -66,10 +66,10 @@ export async function renderUserMemoryUserMessage(
       {
         type: "text",
         text:
-          `<dust_system>\n` +
+          `<uday_system>\n` +
           `The memory of the user, ${user.fullName()}:\n\n` +
           `<user_memory>\n${memory}\n</user_memory>\n` +
-          `</dust_system>`,
+          `</uday_system>`,
       },
     ],
   };

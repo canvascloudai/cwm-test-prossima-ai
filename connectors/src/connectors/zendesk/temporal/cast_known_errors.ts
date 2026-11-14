@@ -3,8 +3,8 @@ import {
   isZendeskForbiddenError,
 } from "@connectors/connectors/zendesk/lib/errors";
 import {
-  DustConnectorWorkflowError,
   ExternalOAuthTokenError,
+  UdayConnectorWorkflowError,
 } from "@connectors/lib/error";
 import type {
   ActivityExecuteInput,
@@ -12,7 +12,9 @@ import type {
   Next,
 } from "@temporalio/worker";
 
-export class ZendeskCastKnownErrorsInterceptor implements ActivityInboundCallsInterceptor {
+export class ZendeskCastKnownErrorsInterceptor
+  implements ActivityInboundCallsInterceptor
+{
   async execute(
     input: ActivityExecuteInput,
     next: Next<ActivityInboundCallsInterceptor, "execute">
@@ -23,7 +25,7 @@ export class ZendeskCastKnownErrorsInterceptor implements ActivityInboundCallsIn
       if (isZendeskForbiddenError(err)) {
         throw new ExternalOAuthTokenError(err);
       } else if (isZendeskExpiredCursorError(err)) {
-        throw new DustConnectorWorkflowError(
+        throw new UdayConnectorWorkflowError(
           "Cursor expired",
           "unhandled_internal_activity_error",
           err

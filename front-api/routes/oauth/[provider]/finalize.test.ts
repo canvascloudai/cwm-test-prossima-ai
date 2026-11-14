@@ -54,7 +54,7 @@ function pendingConnection({
       [OAUTH_FINALIZE_NONCE_METADATA_KEY]:
         hashOAuthFinalizeNonce(finalizeNonce),
     },
-    redirect_uri: "https://dust.tt/oauth/github/finalize",
+    redirect_uri: "https://uday.prossimatech.com/oauth/github/finalize",
   };
 }
 
@@ -71,7 +71,7 @@ describe("GET /api/oauth/:provider/finalize", () => {
     });
 
     const finalizeNonce = "route-finalize-nonce-value-ok!!";
-    // Connection owned by a different Dust user than the authenticated session.
+    // Connection owned by a different Uday user than the authenticated session.
     const connection = pendingConnection({
       userId: "user_other_owner",
       workspaceId: workspace.sId,

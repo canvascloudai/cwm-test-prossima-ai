@@ -8,7 +8,7 @@ import {
 } from "./verification.js";
 
 const CLIENT_SECRET = "shopify-client-secret";
-const SHOP_DOMAIN = "dust-test.myshopify.com";
+const SHOP_DOMAIN = "uday-test.myshopify.com";
 
 function makeWebhook({
   payload,

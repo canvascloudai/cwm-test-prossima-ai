@@ -3,7 +3,7 @@ import React, { useState } from "react";
 
 import {
   Planet,
-  IntersectDust,
+  IntersectUday,
   NavTabPill,
   NavTabPillContent,
   NavTabPillList,
@@ -46,7 +46,7 @@ export const Default: Story = {
     <div className="w-80">
       <NavTabPill defaultValue="overview">
         <NavTabPillList>
-          <NavTabPillTrigger value="overview" icon={IntersectDust}>
+          <NavTabPillTrigger value="overview" icon={IntersectUday}>
             Work
           </NavTabPillTrigger>
           <NavTabPillTrigger value="analytics" icon={Planet}>
@@ -80,7 +80,7 @@ export const Controlled: Story = {
       <div className="flex w-80 flex-col gap-3">
         <NavTabPill value={activeTab} onValueChange={setActiveTab}>
           <NavTabPillList>
-            <NavTabPillTrigger value="overview" icon={IntersectDust}>
+            <NavTabPillTrigger value="overview" icon={IntersectUday}>
               Work
             </NavTabPillTrigger>
             <NavTabPillTrigger value="analytics" icon={Planet}>

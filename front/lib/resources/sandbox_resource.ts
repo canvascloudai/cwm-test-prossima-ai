@@ -2,12 +2,12 @@ import { getSandboxProvider } from "@app/lib/api/sandbox";
 import { revokeAllExecTokensForSandbox } from "@app/lib/api/sandbox/access_tokens";
 import { SandboxNotRunningError } from "@app/lib/api/sandbox/errors";
 import { getSandboxImage } from "@app/lib/api/sandbox/image";
+import type { SandboxLifecycleType } from "@app/lib/api/sandbox/instrumentation";
 import {
   recordLifecycleOperation,
   recordRunningSandboxDelta,
   recordStateDuration,
 } from "@app/lib/api/sandbox/instrumentation";
-import type { SandboxLifecycleType } from "@app/lib/api/sandbox/instrumentation";
 import type {
   ExecOptions,
   ExecResult,
@@ -376,7 +376,7 @@ export class SandboxResource extends BaseResource<SandboxModel> {
     after?: SandboxTimestampCursor;
   }): Promise<SandboxResource[]> {
     const rows = await this.model.findAll({
-      // oxlint-disable-next-line dust/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
+      // oxlint-disable-next-line uday/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
       dangerouslyBypassWorkspaceIsolationSecurity: true,
       where: {
         status: opts.status,
@@ -1392,7 +1392,7 @@ export class SandboxResource extends BaseResource<SandboxModel> {
         : {};
 
     const candidates = await this.model.findAll({
-      // oxlint-disable-next-line dust/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
+      // oxlint-disable-next-line uday/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
       dangerouslyBypassWorkspaceIsolationSecurity: true,
       attributes: ["id"],
       where: {
@@ -1442,7 +1442,7 @@ export class SandboxResource extends BaseResource<SandboxModel> {
   }): Promise<SandboxResource[]> {
     const order = opts.order ?? "killRequestedAtAsc";
     const rows = await this.model.findAll({
-      // oxlint-disable-next-line dust/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
+      // oxlint-disable-next-line uday/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
       dangerouslyBypassWorkspaceIsolationSecurity: true,
       where: {
         killRequestedAt: { [Op.ne]: null },

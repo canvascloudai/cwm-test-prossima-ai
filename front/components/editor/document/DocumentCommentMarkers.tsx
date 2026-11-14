@@ -2,10 +2,10 @@ import { getCommentHighlights } from "@app/components/editor/document/DocumentCo
 import type { DocumentCommentsController } from "@app/components/editor/document/useDocumentComments";
 import { useEditorLayoutVersion } from "@app/components/editor/document/useEditorLayoutVersion";
 import type { DfmComment } from "@app/lib/markdown/dfm";
-import { cn, Icon, MessageCircle01, Tooltip } from "@dust-tt/sparkle";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { Editor } from "@tiptap/core";
+import { cn, Icon, MessageCircle01, Tooltip } from "@uday-tt/sparkle";
 import type { RefObject } from "react";
 import { useLayoutEffect, useState } from "react";
 

@@ -15,7 +15,7 @@ export const DEVELOPERS_SEARCH_ENTRIES: AdminSettingEntry[] = [
     PAGE,
     K.keys,
     [
-      [msg`Dust API keys`, msg`keys active credits used programmatic`],
+      [msg`Uday API keys`, msg`keys active credits used programmatic`],
       [msg`Create API key`, msg`new key scope spaces monthly cap`],
       [msg`API key list`, msg`name scope key spaces credits last used status`],
       [msg`Revoke API key`, msg`revoke`],
@@ -28,7 +28,7 @@ export const DEVELOPERS_SEARCH_ENTRIES: AdminSettingEntry[] = [
     PAGE,
     S.secrets,
     [
-      [msg`Developer secrets`, msg`env.secrets dust apps mcp servers`],
+      [msg`Developer secrets`, msg`env.secrets uday apps mcp servers`],
       [msg`Create secret`, msg`secret name value`],
       [msg`API reference`, msg`docs documentation secrets api reference`],
     ],

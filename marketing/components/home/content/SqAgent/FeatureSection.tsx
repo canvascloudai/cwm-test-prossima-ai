@@ -1,4 +1,4 @@
-import { Check, cn, Icon } from "@dust-tt/sparkle";
+import { Check, cn, Icon } from "@uday-tt/sparkle";
 import { H2, P } from "@marketing/components/home/ContentComponents";
 import type { ReactNode } from "react";
 

@@ -8,7 +8,7 @@ Untar, filesystem and search phases MUST each wait for all three systems to beco
 Completed comparisons MUST require all clients and workload validators to pass. Timing samples MUST exclude result validation. Interrupted or failed phases MUST remain identifiable and MUST NOT be reported as successful results. Resuming after a completed extraction MUST preserve its original samples and disclose which harness and resource-counter interval each phase used.
 
 @cc [owner:id13,label:security] benchmark-resource-ownership
-Cleanup MUST target only explicitly identified JD DFS benchmark resources in dust-dev. Other owners' fleets MUST remain untouched. Published evidence MUST NOT contain tokens, private keys or database contents.
+Cleanup MUST target only explicitly identified JD DFS benchmark resources in uday-dev. Other owners' fleets MUST remain untouched. Published evidence MUST NOT contain tokens, private keys or database contents.
 
 @cc [owner:id13,label:error-handling] benchmark-process-failures
 These standalone Python benchmark processes MAY raise exceptions and catch them at their process boundary to preserve failed-run evidence before exiting unsuccessfully. Index readiness MAY retry transient query failures until its explicit deadline; it MUST fail if readiness cannot be established.

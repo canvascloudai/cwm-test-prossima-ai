@@ -3,11 +3,11 @@ import { useFormatErrorDescription } from "@app/hooks/useFormatErrorDescription"
 import config from "@app/lib/api/config";
 import { LinkWrapper } from "@app/lib/platform";
 import { useSendOtpVerification, useVerifyOtpCode } from "@app/lib/swr/share";
-import { Button, DustLogo, Input, Label } from "@dust-tt/sparkle";
 import { zodResolver } from "@hookform/resolvers/zod";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { Button, Input, Label, UdayLogo } from "@uday-tt/sparkle";
 import { usePostHog } from "posthog-js/react";
 import type { ReactNode } from "react";
 import { useCallback, useMemo, useState } from "react";
@@ -32,7 +32,7 @@ function VerificationLayout({
       <AppLayoutTitle className="h-12 bg-primary-50 px-4">
         <div className="flex h-full items-center">
           <LinkWrapper href={`${staticWebsiteUrl}/home`}>
-            <DustLogo className="h-[20px] w-[80px]" />
+            <UdayLogo className="h-[20px] w-[80px]" />
           </LinkWrapper>
         </div>
       </AppLayoutTitle>

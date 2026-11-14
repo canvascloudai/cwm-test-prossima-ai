@@ -8,7 +8,7 @@ type BigQueryOptionsWithInterceptors = BigQueryOptions & {
 };
 
 /**
- * Builds BigQuery client options that route API traffic through Dust's static
+ * Builds BigQuery client options that route API traffic through Uday's static
  * IP proxy when configured — same allowlisted egress Snowflake uses.
  */
 export function withBigQueryStaticIpProxy(

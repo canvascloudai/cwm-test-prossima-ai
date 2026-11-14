@@ -5,6 +5,7 @@ import { getDisplayNameForDataSource, isManaged } from "@app/lib/data_sources";
 import { sendRequestDataSourceEmail } from "@app/lib/email";
 import type { DataSourceType } from "@app/types/data_source";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   DropdownMenu,
@@ -20,8 +21,7 @@ import {
   SheetTitle,
   SheetTrigger,
   TextArea,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import capitalize from "lodash/capitalize";
 import { useEffect, useState } from "react";
 
@@ -180,7 +180,7 @@ export function RequestDataSourceModal({
                 <p className="mb-2 text-sm text-muted-foreground">
                   <Trans>
                     {adminDisplayName} is the administrator for the{" "}
-                    {selectedDataSourceName} connection within Dust. Send an
+                    {selectedDataSourceName} connection within Uday. Send an
                     email to {adminDisplayName}, explaining your request.
                   </Trans>
                 </p>

@@ -16,8 +16,8 @@ import {
   isDeleteSkillSuggestion,
 } from "@app/types/suggestions/skill_suggestion";
 import type { LightWorkspaceType } from "@app/types/user";
-import { Avatar } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { Avatar } from "@uday-tt/sparkle";
 import type { ReactElement } from "react";
 import { useMemo } from "react";
 

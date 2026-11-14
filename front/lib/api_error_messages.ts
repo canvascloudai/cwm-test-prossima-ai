@@ -1,8 +1,8 @@
 import type { APIErrorType } from "@app/types/error";
 import { isAPIError, isAPIErrorResponse } from "@app/types/error";
-import type { NotificationType } from "@dust-tt/sparkle";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg, t } from "@lingui/core/macro";
+import type { NotificationType } from "@uday-tt/sparkle";
 
 const UNEXPECTED_ERROR_MESSAGE = msg`An unexpected error occurred.`;
 
@@ -80,7 +80,7 @@ export const API_ERROR_MESSAGES: Record<APIErrorType, MessageDescriptor> = {
   group_shared_usage_limit_reached: msg`Your group has reached its shared usage limit.`,
   no_seat: msg`You don't have a seat in this workspace.`,
   model_disabled: msg`This model is disabled.`,
-  global_agent_error: msg`This Dust agent couldn't be updated.`,
+  global_agent_error: msg`This Uday agent couldn't be updated.`,
   stripe_invalid_product_id_error: msg`The billing product is invalid.`,
   rate_limit_error: msg`Too many requests. Try again in a moment.`,
   subscription_payment_failed: msg`The subscription payment failed.`,
@@ -101,7 +101,7 @@ export const API_ERROR_MESSAGES: Record<APIErrorType, MessageDescriptor> = {
   invalid_pagination_parameters: msg`The pagination parameters are invalid.`,
   table_not_found: msg`Table not found.`,
   invitation_already_sent_recently: msg`An invitation was already sent recently.`,
-  dust_app_secret_not_found: msg`Secret not found.`,
+  uday_app_secret_not_found: msg`Secret not found.`,
   key_not_found: msg`API key not found.`,
   insufficient_key_scope: msg`The API key doesn't have the required scope.`,
   admin_key_analytics_groups_not_allowed: msg`Admin API keys already read the analytics of every group.`,
@@ -297,7 +297,7 @@ export const API_ERROR_MESSAGES: Record<APIErrorType, MessageDescriptor> = {
   file_not_in_conversation: msg`Only files from a conversation can be saved to a Pod.`,
   frame_sharing_not_allowed: msg`This Frame can't be shared this way.`,
   frame_files_unverifiable: msg`This Frame uses files that can't be verified.`,
-  frame_user_required: msg`This Frame must be created or updated by a user signed in to Dust.`,
+  frame_user_required: msg`This Frame must be created or updated by a user signed in to Uday.`,
   file_already_exists: msg`A file or folder with this name already exists.`,
   folder_required: msg`Only folders can be downloaded as a ZIP.`,
   folder_too_large_to_download: msg`This folder is too large to download.`,
@@ -352,7 +352,7 @@ export const API_ERROR_MESSAGES: Record<APIErrorType, MessageDescriptor> = {
   already_on_paid_plan: msg`Your workspace is already on a Pro or Business plan.`,
   free_plan_required: msg`Your workspace must be on the free plan to activate this subscription.`,
   payment_setup_incomplete: msg`Payment setup hasn't completed.`,
-  enterprise_credit_purchase_not_supported: msg`Enterprise workspaces can't buy credits here. Contact your Dust sales representative.`,
+  enterprise_credit_purchase_not_supported: msg`Enterprise workspaces can't buy credits here. Contact your Uday sales representative.`,
   stripe_customer_not_found: msg`No billing account was found for this workspace. Contact support.`,
   credit_purchase_pending: msg`A credit purchase is already in progress. Wait for it to complete.`,
   credit_purchase_amount_out_of_range: msg`The credit amount is outside the allowed range.`,
@@ -367,7 +367,7 @@ export const API_ERROR_MESSAGES: Record<APIErrorType, MessageDescriptor> = {
   data_classification_source_not_supported: msg`Data classification labels aren't supported for this source.`,
   non_regional_models_in_use: msg`Some active agents use models outside your region. Update them first.`,
   redirect_uri_invalid: msg`Each redirect URI must be unique and include a scheme, such as https://.`,
-  trigger_status_managed_by_dust: msg`This trigger's status is managed by Dust and can't be changed.`,
+  trigger_status_managed_by_uday: msg`This trigger's status is managed by Uday and can't be changed.`,
   bulk_automation_limit_exceeded: msg`Too many automations are selected. Select fewer and try again.`,
   invalid_trigger_filter: msg`The filter expression is invalid. Check its syntax.`,
   webhook_source_already_exists: msg`A webhook source with this name already exists.`,

@@ -9,7 +9,7 @@ import {
   setApiKeySpendLimit,
 } from "@app/lib/api/keys/spend_limit";
 import type { Authenticator } from "@app/lib/auth";
-import { DustError } from "@app/lib/error";
+import { UdayError } from "@app/lib/error";
 import { GroupPermissionResource } from "@app/lib/resources/group_permission_resource";
 import { GroupResource } from "@app/lib/resources/group_resource";
 import { KeyResource } from "@app/lib/resources/key_resource";
@@ -57,10 +57,10 @@ type CreateApiKeyErrorCode =
 async function resolveApiKeyGroups(
   auth: Authenticator,
   { spaceIds, role }: { spaceIds: string[]; role: "user" | "admin" }
-): Promise<Result<GroupResource[], DustError<CreateApiKeyErrorCode>>> {
+): Promise<Result<GroupResource[], UdayError<CreateApiKeyErrorCode>>> {
   const globalGroupRes = await GroupResource.fetchWorkspaceGlobalGroup(auth);
   if (globalGroupRes.isErr()) {
-    return new Err(new DustError("group_not_found", "Global group not found"));
+    return new Err(new UdayError("group_not_found", "Global group not found"));
   }
   const globalGroup = globalGroupRes.value;
 
@@ -75,7 +75,7 @@ async function resolveApiKeyGroups(
 
     if (scopableSpaces.length !== requestedSpaceIds.length) {
       return new Err(
-        new DustError(
+        new UdayError(
           "unauthorized",
           "An API key can only be scoped to spaces, pods or the global space."
         )
@@ -96,7 +96,7 @@ async function resolveApiKeyGroups(
     // `20260908_backfill_global_space_member_group` migration.
     if (spaceGroups.length < scopableSpaces.length) {
       return new Err(
-        new DustError(
+        new UdayError(
           "group_not_found",
           "A requested space has no member group to scope the key to."
         )
@@ -120,14 +120,14 @@ async function resolveAnalyticsGroups(
     analyticsGroupIds,
     role,
   }: { analyticsGroupIds: string[]; role: "user" | "admin" }
-): Promise<Result<GroupResource[], DustError<CreateApiKeyErrorCode>>> {
+): Promise<Result<GroupResource[], UdayError<CreateApiKeyErrorCode>>> {
   const groupIds = [...new Set(analyticsGroupIds)];
   if (groupIds.length === 0) {
     return new Ok([]);
   }
   if (role === "admin") {
     return new Err(
-      new DustError(
+      new UdayError(
         "admin_key_analytics_groups_not_allowed",
         "An admin API key already reads the analytics of every group."
       )
@@ -137,12 +137,12 @@ async function resolveAnalyticsGroups(
   const groupsRes = await GroupResource.fetchByIds(auth, groupIds);
   if (groupsRes.isErr()) {
     return new Err(
-      new DustError("group_not_found", "Some analytics groups were not found.")
+      new UdayError("group_not_found", "Some analytics groups were not found.")
     );
   }
   if (!groupsRes.value.every((group) => isCapEligibleGroupKind(group.kind))) {
     return new Err(
-      new DustError(
+      new UdayError(
         "analytics_group_kind_not_supported",
         "Analytics access can only be granted on manual or provisioned groups."
       )
@@ -181,20 +181,20 @@ export async function createApiKey(
     // sIds of the groups whose analytics the key can read (non-admin keys only).
     analyticsGroupIds: string[];
   }
-): Promise<Result<KeyResource, DustError<CreateApiKeyErrorCode>>> {
+): Promise<Result<KeyResource, UdayError<CreateApiKeyErrorCode>>> {
   const user = auth.getNonNullableUser();
   const owner = auth.getNonNullableWorkspace();
 
   const trimmedName = name.trim();
   if (trimmedName.length === 0) {
     return new Err(
-      new DustError("api_key_name_required", "API key name cannot be empty.")
+      new UdayError("api_key_name_required", "API key name cannot be empty.")
     );
   }
 
   if (monthlyCapMicroUsd !== null && monthlyCapMicroUsd < 0) {
     return new Err(
-      new DustError(
+      new UdayError(
         "usage_limit_out_of_range",
         "monthly_cap_micro_usd must be greater than or equal to 0"
       )
@@ -207,7 +207,7 @@ export async function createApiKey(
     const plan = auth.subscription()?.plan;
     if (!plan || !isCreditPricedPlan(plan)) {
       return new Err(
-        new DustError(
+        new UdayError(
           "credit_priced_plan_required",
           "Per-key credit spend limits are only available on credit-priced plans."
         )
@@ -218,7 +218,7 @@ export async function createApiKey(
       monthlyCapAwuCredits > MAX_API_KEY_SPEND_LIMIT_AWU_CREDITS
     ) {
       return new Err(
-        new DustError(
+        new UdayError(
           "usage_limit_out_of_range",
           `monthly_cap_awu_credits must be between ` +
             `${MIN_API_KEY_SPEND_LIMIT_AWU_CREDITS} and ` +
@@ -234,7 +234,7 @@ export async function createApiKey(
   });
   if (existingKey) {
     return new Err(
-      new DustError(
+      new UdayError(
         "name_conflict",
         "An API key with this name already exists in this workspace."
       )
@@ -270,7 +270,7 @@ export async function createApiKey(
   });
   if (remaining === 0) {
     return new Err(
-      new DustError(
+      new UdayError(
         "limit_reached",
         `You have reached the limit of ${MAX_API_KEY_CREATION_PER_DAY} API keys ` +
           "creations per day. Please try again later."
@@ -339,7 +339,7 @@ export async function createApiKey(
         "[Keys] Failed to apply credit cap on newly created key"
       );
       return new Err(
-        new DustError(
+        new UdayError(
           "metronome_error",
           `Key created but failed to set credit cap: ${limitResult.error.message}`
         )

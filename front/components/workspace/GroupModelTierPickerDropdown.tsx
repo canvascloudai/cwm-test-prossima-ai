@@ -9,8 +9,8 @@ import {
 } from "@app/lib/swr/model_tiers";
 import type { ModelsTierName } from "@app/types/assistant/models/model_tiers";
 import type { LightWorkspaceType } from "@app/types/user";
-import type { ButtonVariantType } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import type { ButtonVariantType } from "@uday-tt/sparkle";
 
 interface GroupModelTierPickerDropdownProps {
   owner: LightWorkspaceType;

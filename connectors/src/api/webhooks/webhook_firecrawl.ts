@@ -9,7 +9,7 @@ import { withLogging } from "@connectors/logger/withlogging";
 import { ConnectorResource } from "@connectors/resources/connector_resource";
 import { WebCrawlerConfigurationResource } from "@connectors/resources/webcrawler_resource";
 import type { WithConnectorsAPIErrorReponse } from "@connectors/types";
-import { assertNever } from "@dust-tt/client";
+import { assertNever } from "@uday-tt/client";
 import type { Request, Response } from "express";
 
 const logger = mainLogger.child(

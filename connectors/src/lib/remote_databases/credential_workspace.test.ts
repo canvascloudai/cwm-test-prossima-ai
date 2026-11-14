@@ -5,7 +5,7 @@ import mainLogger from "@connectors/logger/logger";
 import { ConnectorResource } from "@connectors/resources/connector_resource";
 import type { OauthAPIGetCredentialsResponse } from "@connectors/types";
 import { isSnowflakeCredentials } from "@connectors/types";
-import { Err, Ok } from "@dust-tt/client";
+import { Err, Ok } from "@uday-tt/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {

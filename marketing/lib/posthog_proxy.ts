@@ -42,7 +42,7 @@ export function resolvePostHogUpstreamUrl(requestUrl: URL): string {
  * @cc [owner:rfrenoy,label:security] posthog-proxy-no-credentials
  * The headers relayed to PostHog MUST be limited to `FORWARDED_REQUEST_HEADERS`. `cookie` (which
  * carries the HttpOnly `workos_session` credential, since marketing pages are served from
- * `dust.tt`) and `authorization` MUST never be forwarded, whatever the client sent.
+ * `uday.prossimatech.com`) and `authorization` MUST never be forwarded, whatever the client sent.
  */
 export function buildPostHogUpstreamHeaders(
   requestHeaders: IncomingHttpHeaders
@@ -62,7 +62,7 @@ export function buildPostHogUpstreamHeaders(
 /**
  * @cc [owner:rfrenoy,label:security] posthog-proxy-no-set-cookie
  * The headers relayed back to the browser MUST be limited to `FORWARDED_RESPONSE_HEADERS`.
- * `set-cookie` MUST never be relayed, so that PostHog cannot set cookies on the `dust.tt` origin.
+ * `set-cookie` MUST never be relayed, so that PostHog cannot set cookies on the `uday.prossimatech.com` origin.
  */
 export function buildPostHogDownstreamHeaders(
   upstreamHeaders: Headers

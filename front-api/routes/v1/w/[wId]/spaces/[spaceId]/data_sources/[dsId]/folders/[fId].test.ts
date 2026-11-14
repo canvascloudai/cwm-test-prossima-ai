@@ -24,7 +24,7 @@ const CORE_FOLDER_FAKE_RESPONSE = {
 const FOLDER_BODY = {
   timestamp: 1738254966701,
   title: "Wonderful folder",
-  mime_type: "application/vnd.dust.folder",
+  mime_type: "application/vnd.uday.folder",
 };
 
 async function setup() {

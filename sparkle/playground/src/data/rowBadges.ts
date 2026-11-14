@@ -1,4 +1,4 @@
-import { Cube01, MessageQuestionCircle, Zap } from "@dust-tt/sparkle";
+import { Cube01, MessageQuestionCircle, Zap } from "@uday-tt/sparkle";
 import type { ComponentType } from "react";
 
 import type { AvatarCounterVariantType } from "../components/AvatarCounter";

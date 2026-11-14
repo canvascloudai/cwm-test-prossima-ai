@@ -9,7 +9,7 @@ import { z } from "zod";
 const CONTEXT_SIZE = 128_000;
 // Capability metadata only (not sent to the API — Mistral uses its own
 // default). Mistral publishes no separate output cap, so the ceiling is the
-// context window; the Dust layer applies the 2048 product value.
+// context window; the Uday layer applies the 2048 product value.
 const MAX_OUTPUT_TOKENS = CONTEXT_SIZE;
 
 const DEFAULT_REASONING_EFFORT = "none";
@@ -18,7 +18,7 @@ const DEFAULT_REASONING_EFFORT = "none";
 // `reasoning_effort` none/high and names them in the rejection for every other
 // value ("reasoning_effort='medium' is not supported for this model. Must be
 // one of (none, high)"). It was previously wired to the non-reasoning schema,
-// which rejected the `none` the Dust layer sends.
+// which rejected the `none` the Uday layer sends.
 //
 // Unlike Medium 3.5 it accepts `temperature: 0` at every effort, so the full
 // 0..1.5 range applies here.
@@ -33,7 +33,9 @@ const configSchema = inputConfigSchema.extend({
 
 // Mixin carrying shared config; runtime base differs per surface.
 export function WithMistralSmallConfig<
-  TBase extends abstract new (...args: any[]) => object,
+  TBase extends abstract new (
+    ...args: any[]
+  ) => object,
 >(Base: TBase) {
   abstract class MistralSmall extends Base {
     static readonly model = MISTRAL_SMALL;
@@ -41,7 +43,7 @@ export function WithMistralSmallConfig<
     static readonly configSchema = configSchema;
 
     static readonly contextSize = CONTEXT_SIZE;
-    // Typed as `number` (not the literal) so the Dust layer can cap it.
+    // Typed as `number` (not the literal) so the Uday layer can cap it.
     static readonly maxOutputTokens: number = MAX_OUTPUT_TOKENS;
   }
 

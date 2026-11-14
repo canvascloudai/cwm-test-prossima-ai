@@ -187,8 +187,8 @@ impl GoogleCloudStorageCSVContent {
         let mut acc = Vec::new();
 
         for curr in headers {
-            // Special case for __dust_id which is a reserved header
-            let slug = if curr == "__dust_id" {
+            // Special case for __uday_id which is a reserved header
+            let slug = if curr == "__uday_id" {
                 curr.to_string()
             } else {
                 let s = Self::slugify(&curr.to_lowercase());
@@ -296,9 +296,9 @@ impl GoogleCloudStorageCSVContent {
             Err(anyhow!("No columns in CSV file"))?;
         }
 
-        // If we have a __dust_id column, we need to remove it from the headers but save the column index for later.
-        let dust_id_pos = headers.iter().position(|h| h == "__dust_id");
-        let headers = match dust_id_pos {
+        // If we have a __uday_id column, we need to remove it from the headers but save the column index for later.
+        let uday_id_pos = headers.iter().position(|h| h == "__uday_id");
+        let headers = match uday_id_pos {
             Some(pos) => {
                 let mut headers = headers.iter().cloned().collect::<Vec<String>>();
                 headers.remove(pos);
@@ -321,9 +321,9 @@ impl GoogleCloudStorageCSVContent {
                 Err(anyhow!("Too many cells in CSV file"))?;
             }
 
-            // If we have a __dust_id column, we need to remove it from the record and use it as the row id.
+            // If we have a __uday_id column, we need to remove it from the record and use it as the row id.
             // It has been removed from the headers already.
-            let (row_id, record) = if let Some(pos) = dust_id_pos {
+            let (row_id, record) = if let Some(pos) = uday_id_pos {
                 let row_id = record.remove(pos).trim().to_string();
                 (row_id, record)
             } else {
@@ -400,12 +400,12 @@ BAR,acme";
     }
 
     #[tokio::test]
-    async fn test_csv_to_rows_counts_dust_id_cells() -> anyhow::Result<()> {
-        // Data cells alone stay under MAX_TABLE_CELLS; only counting the __dust_id cells exceeds it.
+    async fn test_csv_to_rows_counts_uday_id_cells() -> anyhow::Result<()> {
+        // Data cells alone stay under MAX_TABLE_CELLS; only counting the __uday_id cells exceeds it.
         let row_count = MAX_TABLE_CELLS / MAX_TABLE_COLUMNS + 1;
         let header = (0..MAX_TABLE_COLUMNS - 1)
             .map(|i| format!("c{}", i))
-            .chain(std::iter::once("__dust_id".to_string()))
+            .chain(std::iter::once("__uday_id".to_string()))
             .collect::<Vec<_>>()
             .join(",");
         let csv = std::iter::once(header)
@@ -439,7 +439,7 @@ BAR,acme";
             "a",
             "c_____d__",
             "___",
-            "__dust_id",
+            "__uday_id",
             "a",
             "",
             "a",
@@ -462,7 +462,7 @@ BAR,acme";
                 "a",
                 "c_d_",
                 "_2",
-                "__dust_id",
+                "__uday_id",
                 "a_2",
                 "col_9",
                 "a_3",
@@ -511,7 +511,7 @@ BAR,acme";
         assert_eq!(date["epoch"], 1739545834000i64);
         assert_eq!(date["string_value"], "Fri, 14 Feb 2025 15:10:34 GMT");
 
-        let csv = "__dust_id,super-fast,c/foo,DATE\n\
+        let csv = "__uday_id,super-fast,c/foo,DATE\n\
                    MYID1,2.23,3,2025-02-14T15:06:52.380Z\n\
                    MYID2,hello world,6,\"Fri, 14 Feb 2025 15:10:34 GMT\"";
         let (delimiter, rdr) =
@@ -534,8 +534,8 @@ BAR,acme";
     }
 
     #[tokio::test]
-    async fn test_csv_with_dust_id() -> anyhow::Result<()> {
-        let csv = "hellWorld,super-fast,__dust_id,c/foo,DATE\n\
+    async fn test_csv_with_uday_id() -> anyhow::Result<()> {
+        let csv = "hellWorld,super-fast,__uday_id,c/foo,DATE\n\
                    1,2.23,foo0,3,2025-02-14T15:06:52.380Z\n\
                    4,hello world,foo1,6,\"Fri, 14 Feb 2025 15:10:34 GMT\"";
         let (delimiter, rdr) =
@@ -544,11 +544,11 @@ BAR,acme";
 
         assert_eq!(rows.len(), 2);
 
-        // Test that __dust_id is used to define the row ids.
+        // Test that __uday_id is used to define the row ids.
         assert_eq!(rows[0].row_id, "foo0");
         assert_eq!(rows[1].row_id, "foo1");
 
-        // Test that __dust_id is not inserted.
+        // Test that __uday_id is not inserted.
         let row_0_concatenated_keys = rows[0]
             .value()
             .keys()

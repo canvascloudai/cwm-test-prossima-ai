@@ -87,8 +87,8 @@ msgid "Integrations"
 msgstr "Integrations"
 
 #: front/components/pages/workspace/IntegrationsPage.tsx
-msgid "Connect Dust to the tools where your team already works."
-msgstr "Connect Dust to the tools where your team already works."
+msgid "Connect Uday to the tools where your team already works."
+msgstr "Connect Uday to the tools where your team already works."
 
 #: front/components/pages/workspace/IntegrationsPage.tsx
 msgid "Messaging"
@@ -482,7 +482,7 @@ msgid "Email agents"
 msgstr "Email agents"
 
 #: front/components/pages/workspace/integrationsAdminSearchEntries.ts
-msgid "reach agents by email AGENT_NAME@dust.team"
+msgid "reach agents by email AGENT_NAME@uday.team"
 msgstr "reach agents by email AGENT_NAME@dust.team"
 
 #: front/components/pages/workspace/integrationsAdminSearchEntries.ts
@@ -590,12 +590,12 @@ msgid "model tiers group access tier per group standard advanced frontier"
 msgstr "model tiers group access tier per group standard advanced frontier"
 
 #: front/components/pages/workspace/modelProvidersAdminSearchEntries.ts
-msgid "dust apps providers api keys openai azure anthropic"
+msgid "uday apps providers api keys openai azure anthropic"
 msgstr "dust apps providers api keys openai azure anthropic"
 
 #: front/components/pages/workspace/modelProvidersAdminSearchEntries.ts
-msgid "Model providers for Dust Apps"
-msgstr "Model providers for Dust Apps"
+msgid "Model providers for Uday Apps"
+msgstr "Model providers for Uday Apps"
 
 #: front/components/pages/workspace/modelProvidersAdminSearchEntries.ts
 msgid "api key openai azure anthropic"
@@ -614,7 +614,7 @@ msgid "App credentials tab"
 msgstr "App credentials tab"
 
 #: front/components/pages/workspace/modelProvidersAdminSearchEntries.ts
-msgid "legacy dust apps credentials"
+msgid "legacy uday apps credentials"
 msgstr "legacy dust apps credentials"
 
 #: front/components/pages/workspace/peopleAdminSearchEntries.ts

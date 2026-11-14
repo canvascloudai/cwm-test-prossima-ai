@@ -31,7 +31,7 @@ export function SpacePageHeader({
         return (
           <>
             <Trans>
-              Here you can authorize Connections and control what data Dust can
+              Here you can authorize Connections and control what data Uday can
               access. Once connected, data can be distributed to Open Spaces
               (accessible to all workspace members) or Restricted Spaces
               (limited access).
@@ -40,7 +40,7 @@ export function SpacePageHeader({
             <Trans>
               Need help? Check out our{" "}
               <LinkWrapper
-                href="https://docs.dust.tt/docs/data"
+                href="https://uday.prossimatech.com/docs/data"
                 className="text-highlight"
                 target="_blank"
               >

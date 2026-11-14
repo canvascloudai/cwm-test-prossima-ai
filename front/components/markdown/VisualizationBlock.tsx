@@ -1,7 +1,7 @@
 import { AuthenticatedVisualizationActionIframe } from "@app/components/assistant/conversation/actions/AuthenticatedVisualizationActionIframe";
 import type { LightWorkspaceType } from "@app/types/user";
-import { MarkdownContentContext } from "@dust-tt/sparkle";
 import { Trans } from "@lingui/react/macro";
+import { MarkdownContentContext } from "@uday-tt/sparkle";
 import { useContext, useMemo } from "react";
 import { visit } from "unist-util-visit";
 

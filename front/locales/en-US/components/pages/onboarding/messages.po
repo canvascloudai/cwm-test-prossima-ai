@@ -107,8 +107,8 @@ msgid "Your payment was not processed and you have not been charged. Please try 
 msgstr "Your payment was not processed and you have not been charged. Please try again."
 
 #: front/components/pages/onboarding/CheckoutPage.tsx
-msgid "If the issue persists, contact us at <0>support@dust.tt</0>."
-msgstr "If the issue persists, contact us at <0>support@dust.tt</0>."
+msgid "If the issue persists, contact us at <0>ashish@prossimatech.com</0>."
+msgstr "If the issue persists, contact us at <0>ashish@prossimatech.com</0>."
 
 #: front/components/pages/onboarding/CheckoutPage.tsx
 msgid "Select payment method"
@@ -180,8 +180,8 @@ msgstr "user"
 #: front/components/pages/onboarding/InviteChoosePage.tsx
 #: front/components/pages/onboarding/NoWorkspacePage.tsx
 #: front/components/pages/onboarding/SubscribePage.tsx
-msgid "Joining Dust"
-msgstr "Joining Dust"
+msgid "Joining Uday"
+msgstr "Joining Uday"
 
 #: front/components/pages/onboarding/InviteChoosePage.tsx
 #: front/components/pages/onboarding/NoWorkspacePage.tsx
@@ -233,12 +233,12 @@ msgid "Please log in or sign up with your company email to access this conversat
 msgstr "Please log in or sign up with your company email to access this conversation."
 
 #: front/components/pages/onboarding/JoinPage.tsx
-msgid "You've been invited to join <0>{workspaceName}'s workspace on Dust</0>."
-msgstr "You've been invited to join <0>{workspaceName}'s workspace on Dust</0>."
+msgid "You've been invited to join <0>{workspaceName}'s workspace on Uday</0>."
+msgstr "You've been invited to join <0>{workspaceName}'s workspace on Uday</0>."
 
 #: front/components/pages/onboarding/JoinPage.tsx
-msgid "Dust is a platform giving you access to the best AI agents. It's easy to use and it's a great place for teams to collaborate. Learn more about Dust on <0>our website</0>."
-msgstr "Dust is a platform giving you access to the best AI agents. It's easy to use and it's a great place for teams to collaborate. Learn more about Dust on <0>our website</0>."
+msgid "Uday is a platform giving you access to the best AI agents. It's easy to use and it's a great place for teams to collaborate. Learn more about Uday on <0>our website</0>."
+msgstr "Uday is a platform giving you access to the best AI agents. It's easy to use and it's a great place for teams to collaborate. Learn more about Uday on <0>our website</0>."
 
 #: front/components/pages/onboarding/JoinPage.tsx
 #: front/components/pages/onboarding/LoginErrorPage.tsx
@@ -250,8 +250,8 @@ msgid "Sign up"
 msgstr "Sign up"
 
 #: front/components/pages/onboarding/JoinPage.tsx
-msgid "By signing up, you accept Dust's <0>terms and conditions</0>."
-msgstr "By signing up, you accept Dust's <0>terms and conditions</0>."
+msgid "By signing up, you accept Uday's <0>terms and conditions</0>."
+msgstr "By signing up, you accept Uday's <0>terms and conditions</0>."
 
 #: front/components/pages/onboarding/LoginErrorPage.tsx
 msgid "We couldn't log you in."
@@ -266,8 +266,8 @@ msgid "The domain attached to your email address is not authorized to join this 
 msgstr "The domain attached to your email address is not authorized to join this workspace."
 
 #: front/components/pages/onboarding/LoginErrorPage.tsx
-msgid "Please contact your workspace admin to get access or contact us at support@dust.tt for assistance."
-msgstr "Please contact your workspace admin to get access or contact us at support@dust.tt for assistance."
+msgid "Please contact your workspace admin to get access or contact us at ashish@prossimatech.com for assistance."
+msgstr "Please contact your workspace admin to get access or contact us at ashish@prossimatech.com for assistance."
 
 #: front/components/pages/onboarding/LoginErrorPage.tsx
 msgid "Oops! Looks like you're not authorized to access this application yet."
@@ -278,12 +278,12 @@ msgid "To gain access, please ask your workspace administrator to add you or you
 msgstr "To gain access, please ask your workspace administrator to add you or your domain."
 
 #: front/components/pages/onboarding/LoginErrorPage.tsx
-msgid "Need more help? Email us at support@dust.tt."
-msgstr "Need more help? Email us at support@dust.tt."
+msgid "Need more help? Email us at ashish@prossimatech.com."
+msgstr "Need more help? Email us at ashish@prossimatech.com."
 
 #: front/components/pages/onboarding/LoginErrorPage.tsx
-msgid "Unfortunately, we cannot provide access to Dust at this time."
-msgstr "Unfortunately, we cannot provide access to Dust at this time."
+msgid "Unfortunately, we cannot provide access to Uday at this time."
+msgstr "Unfortunately, we cannot provide access to Uday at this time."
 
 #: front/components/pages/onboarding/LoginErrorPage.tsx
 msgid "Have a nice day."
@@ -334,8 +334,8 @@ msgid "Contact your workspace administrator to update your role."
 msgstr "Contact your workspace administrator to update your role."
 
 #: front/components/pages/onboarding/LoginErrorPage.tsx
-msgid "Please contact us at support@dust.tt for assistance."
-msgstr "Please contact us at support@dust.tt for assistance."
+msgid "Please contact us at ashish@prossimatech.com for assistance."
+msgstr "Please contact us at ashish@prossimatech.com for assistance."
 
 #: front/components/pages/onboarding/LoginErrorPage.tsx
 msgid "Back to homepage"
@@ -346,16 +346,16 @@ msgid "Sign out"
 msgstr "Sign out"
 
 #: front/components/pages/onboarding/NoWorkspacePage.tsx
-msgid "{companyName} already has a Dust workspace."
-msgstr "{companyName} already has a Dust workspace."
+msgid "{companyName} already has a Uday workspace."
+msgstr "{companyName} already has a Uday workspace."
 
 #: front/components/pages/onboarding/NoWorkspacePage.tsx
 msgid "To join the existing workspace of your company,<0> please request an invitation from your <1/>colleagues,</0> then use the link provided in the invitation email to access the workspace."
 msgstr "To join the existing workspace of your company,<0> please request an invitation from your <1/>colleagues,</0> then use the link provided in the invitation email to access the workspace."
 
 #: front/components/pages/onboarding/NoWorkspacePage.tsx
-msgid "You no longer have access to {workspaceName}'s Dust workspace."
-msgstr "You no longer have access to {workspaceName}'s Dust workspace."
+msgid "You no longer have access to {workspaceName}'s Uday workspace."
+msgstr "You no longer have access to {workspaceName}'s Uday workspace."
 
 #: front/components/pages/onboarding/NoWorkspacePage.tsx
 msgid "You may have been removed from the workspace or the workspace may have reached its maximum number of users."
@@ -459,8 +459,8 @@ msgid "You're currently on a free trial."
 msgstr "You're currently on a free trial."
 
 #: front/components/pages/onboarding/SubscribePage.tsx
-msgid "To continue using Dust after your trial ends, subscribe to a paid plan. Select your preferred billing option to get started."
-msgstr "To continue using Dust after your trial ends, subscribe to a paid plan. Select your preferred billing option to get started."
+msgid "To continue using Uday after your trial ends, subscribe to a paid plan. Select your preferred billing option to get started."
+msgstr "To continue using Uday after your trial ends, subscribe to a paid plan. Select your preferred billing option to get started."
 
 #: front/components/pages/onboarding/SubscribePage.tsx
 msgid "Welcome back! You can reactivate your subscription anytime."
@@ -519,8 +519,8 @@ msgid "Credits never reset"
 msgstr "Credits never reset"
 
 #: front/components/pages/onboarding/SubscriptionPlans.tsx
-msgid "Full access to every Dust feature"
-msgstr "Full access to every Dust feature"
+msgid "Full access to every Uday feature"
+msgstr "Full access to every Uday feature"
 
 #: front/components/pages/onboarding/SubscriptionPlans.tsx
 msgid "One-time phone verification required"
@@ -735,8 +735,8 @@ msgid "Activate trial"
 msgstr "Activate trial"
 
 #: front/components/pages/onboarding/VerifyPage.tsx
-msgid "You're in. Welcome to Dust."
-msgstr "You're in. Welcome to Dust."
+msgid "You're in. Welcome to Uday."
+msgstr "You're in. Welcome to Uday."
 
 #: front/components/pages/onboarding/VerifyPage.tsx
 msgid "You've got <0>{formattedCredits} credits</0> to explore, they never expire, so take your time. Let's put them to work."

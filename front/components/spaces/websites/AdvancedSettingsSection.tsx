@@ -1,5 +1,6 @@
 import { WebCrawlerHeaderRedactedValue } from "@app/types/connectors/webcrawler";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Collapsible,
@@ -8,8 +9,7 @@ import {
   Input,
   Label,
   XClose,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 
 type Header = { key: string; value: string };
 

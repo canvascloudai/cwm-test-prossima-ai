@@ -36,7 +36,7 @@ function escapeSlackText(text: string): string {
 /**
  * @cc [owner:tdraier,label:security] no-account-or-customer-disclosure
  * This route is unauthenticated. Its response (status, body fields, redirect target) MUST NOT
- * depend on Dust-internal data about the submitted email or its domain: whether a Dust/WorkOS user
+ * depend on Uday-internal data about the submitted email or its domain: whether a Uday/WorkOS user
  * exists for it, or whether a workspace owns or auto-joins the domain. Routing may only use the
  * email syntax, public DNS (MX), the personal-domain list and third-party company enrichment.
  */

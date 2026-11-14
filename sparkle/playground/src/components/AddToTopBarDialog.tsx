@@ -13,7 +13,7 @@ import {
   PopoverRoot,
   PopoverTrigger,
   Separator,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import { useState, type ComponentType } from "react";
 
 interface AddToTopBarDialogProps {

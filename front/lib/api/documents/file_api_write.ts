@@ -5,7 +5,7 @@ import {
 } from "@app/lib/api/collab/write_through_session";
 import type { DfmCommentSignatureError } from "@app/lib/api/documents/comment_signatures";
 import { validateCommentSignaturesForUser } from "@app/lib/api/documents/comment_signatures";
-import { DustFileSystem } from "@app/lib/api/file_system/dust_file_system";
+import { UdayFileSystem } from "@app/lib/api/file_system/uday_file_system";
 import { decodeBuffer } from "@app/lib/api/files/utils";
 import type { Authenticator } from "@app/lib/auth";
 import { hasFeatureFlag } from "@app/lib/auth";
@@ -29,7 +29,7 @@ import { Err, Ok } from "@app/types/shared/result";
  */
 export async function writeFileContentThroughCollabSession(
   auth: Authenticator,
-  dustFs: DustFileSystem,
+  udayFs: UdayFileSystem,
   scopedPath: string,
   {
     content,
@@ -46,7 +46,7 @@ export async function writeFileContentThroughCollabSession(
     CollabSessionWriteError | DfmCommentSignatureError
   >
 > {
-  const resolved = DustFileSystem.resolveScopedPath(scopedPath);
+  const resolved = UdayFileSystem.resolveScopedPath(scopedPath);
   if (resolved.isErr()) {
     return new Ok({ kind: "no_session" });
   }
@@ -62,7 +62,7 @@ export async function writeFileContentThroughCollabSession(
   }
 
   const next = decodeBuffer(content);
-  return writeThroughCollabSession(auth, dustFs, {
+  return writeThroughCollabSession(auth, udayFs, {
     filePath,
     change: async (
       source

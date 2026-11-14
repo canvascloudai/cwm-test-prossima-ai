@@ -5,7 +5,7 @@ import { McpService } from "@extension/shared/services/mcp";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 
 const FIREFOX_MCP_SERVER_NAME = "firefox-mcp-server";
-const FIREFOX_MCP_CLIENT_NAME = "dust-firefox-extension";
+const FIREFOX_MCP_CLIENT_NAME = "uday-firefox-extension";
 
 /**
  * Firefox-specific implementation of the MCP service.

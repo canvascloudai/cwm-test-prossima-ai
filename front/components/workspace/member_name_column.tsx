@@ -1,12 +1,12 @@
+import { Trans } from "@lingui/react/macro";
+import type { CellContext, ColumnDef } from "@tanstack/react-table";
 import {
   Avatar,
   AvatarCellSkeleton,
   cn,
   DataTable,
   TextCellSkeleton,
-} from "@dust-tt/sparkle";
-import { Trans } from "@lingui/react/macro";
-import type { CellContext, ColumnDef } from "@tanstack/react-table";
+} from "@uday-tt/sparkle";
 
 // The minimal row shape the name column needs.
 interface MemberNameRow {

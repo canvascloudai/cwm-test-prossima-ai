@@ -5,7 +5,7 @@ import {
   ClipboardCheck,
   Label,
   LinkWrapper,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import * as React from "react";
 
 const Table = React.forwardRef<
@@ -132,7 +132,8 @@ const TableCellWithCopy = React.forwardRef<
 });
 TableCellWithCopy.displayName = "TableCellWithCopy";
 
-interface TableCellWithLinkProps extends React.TdHTMLAttributes<HTMLTableCellElement> {
+interface TableCellWithLinkProps
+  extends React.TdHTMLAttributes<HTMLTableCellElement> {
   href: string;
   content: string;
 }

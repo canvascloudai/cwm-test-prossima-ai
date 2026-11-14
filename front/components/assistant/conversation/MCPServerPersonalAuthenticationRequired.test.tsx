@@ -1,10 +1,9 @@
 import type { AgentLoopBlockedToolExecution } from "@app/lib/actions/mcp";
+import { LightWorkspaceFactory } from "@app/tests/utils/LightWorkspaceFactory";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
-import { LightWorkspaceFactory } from "@app/tests/utils/LightWorkspaceFactory";
 import { MCPServerPersonalAuthenticationRequired } from "./MCPServerPersonalAuthenticationRequired";
 
 const createPersonalConnectionMock = vi.fn();
@@ -71,7 +70,7 @@ vi.mock("@app/types/oauth/lib", () => ({
   getOverridablePersonalAuthInputs: () => null,
 }));
 
-vi.mock("@dust-tt/sparkle", () => ({
+vi.mock("@uday-tt/sparkle", () => ({
   Avatar: () => null,
   Card: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
   Button: ({
@@ -156,7 +155,7 @@ describe("MCPServerPersonalAuthenticationRequired", () => {
     renderCard();
 
     expect(
-      screen.getByText("Dust needs access to GitHub to complete this action.")
+      screen.getByText("Uday needs access to GitHub to complete this action.")
     ).toBeDefined();
     expect(
       screen.getByText(

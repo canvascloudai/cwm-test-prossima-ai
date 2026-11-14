@@ -2,7 +2,7 @@
 
 Latest full-suite measurements: **2026-10-06**, source `4ad853b432`. All **24 checks and cleanup
 passed**. The [new full table](#latest-full-table--paired-rerun) is a fresh local run before the
-[same revision on dust-dev](../gcp/RESULTS.md#latest-full-table--paired-rerun).
+[same revision on uday-dev](../gcp/RESULTS.md#latest-full-table--paired-rerun).
 Previous tables and the cleanup diagnosis remain below.
 
 ## Configuration and method

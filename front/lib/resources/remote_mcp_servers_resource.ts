@@ -14,7 +14,7 @@ import {
   getUntrustedEgressAgent,
   toGlobalResponse,
 } from "@app/lib/egress/server";
-import { DustError } from "@app/lib/error";
+import { UdayError } from "@app/lib/error";
 import { MCPServerConnectionModel } from "@app/lib/models/agent/actions/mcp_server_connection";
 import { MCPServerViewModel } from "@app/lib/models/agent/actions/mcp_server_view";
 import { RemoteMCPServerModel } from "@app/lib/models/agent/actions/remote_mcp_server";
@@ -132,10 +132,11 @@ type RemoteMCPServerHeavyAttributesType = Pick<
 // Heavy attributes are not exposed directly: use their getters (`getCachedTools`, ...) after
 // listing them in `includeHeavyAttributes` at fetch time (none are fetched by default) or
 // after an explicit `hydrateHeavyAttributes`.
-export interface RemoteMCPServerResource extends Omit<
-  ReadonlyAttributesType<RemoteMCPServerModel>,
-  RemoteMCPServerHeavyAttributeType
-> {}
+export interface RemoteMCPServerResource
+  extends Omit<
+    ReadonlyAttributesType<RemoteMCPServerModel>,
+    RemoteMCPServerHeavyAttributeType
+  > {}
 export class RemoteMCPServerResource extends BaseResource<RemoteMCPServerModel> {
   static model: ModelStaticWorkspaceAware<RemoteMCPServerModel> =
     RemoteMCPServerModel;
@@ -471,7 +472,7 @@ export class RemoteMCPServerResource extends BaseResource<RemoteMCPServerModel> 
       order: [["id", "ASC"]],
       // WORKSPACE_ISOLATION_BYPASS: daily sync job iterates over all remote MCP servers across
       // workspaces (see front/temporal/remote_tools/activities.ts).
-      // oxlint-disable-next-line dust/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
+      // oxlint-disable-next-line uday/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
       dangerouslyBypassWorkspaceIsolationSecurity: true,
     });
 
@@ -485,7 +486,7 @@ export class RemoteMCPServerResource extends BaseResource<RemoteMCPServerModel> 
     const blob = await this.model.findByPk(id, {
       // WORKSPACE_ISOLATION_BYPASS: daily sync job resolves each server listed by
       // dangerouslyListAllServersIds before building an Authenticator for its workspace.
-      // oxlint-disable-next-line dust/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
+      // oxlint-disable-next-line uday/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
       dangerouslyBypassWorkspaceIsolationSecurity: true,
     });
     if (!blob) {
@@ -507,13 +508,13 @@ export class RemoteMCPServerResource extends BaseResource<RemoteMCPServerModel> 
 
   async delete(
     auth: Authenticator
-  ): Promise<Result<undefined | number, DustError<"unauthorized">>> {
+  ): Promise<Result<undefined | number, UdayError<"unauthorized">>> {
     const canAdministrate =
       await SpaceResource.canAdministrateSystemSpace(auth);
 
     if (!canAdministrate) {
       return new Err(
-        new DustError(
+        new UdayError(
           "unauthorized",
           "The user is not authorized to delete a remote MCP server"
         )
@@ -591,13 +592,13 @@ export class RemoteMCPServerResource extends BaseResource<RemoteMCPServerModel> 
       lastSyncAt: Date;
       clearError?: boolean;
     }
-  ): Promise<Result<undefined, DustError<"unauthorized">>> {
+  ): Promise<Result<undefined, UdayError<"unauthorized">>> {
     const canAdministrate =
       await SpaceResource.canAdministrateSystemSpace(auth);
 
     if (!canAdministrate) {
       return new Err(
-        new DustError(
+        new UdayError(
           "unauthorized",
           "The user is not authorized to update the metadata of a remote MCP server"
         )
@@ -647,13 +648,13 @@ export class RemoteMCPServerResource extends BaseResource<RemoteMCPServerModel> 
   async updateUrl(
     auth: Authenticator,
     newUrl: string
-  ): Promise<Result<undefined, DustError<"unauthorized">>> {
+  ): Promise<Result<undefined, UdayError<"unauthorized">>> {
     const canAdministrate =
       await SpaceResource.canAdministrateSystemSpace(auth);
 
     if (!canAdministrate) {
       return new Err(
-        new DustError(
+        new UdayError(
           "unauthorized",
           "The user is not authorized to update the URL of a remote MCP server"
         )
@@ -678,7 +679,7 @@ export class RemoteMCPServerResource extends BaseResource<RemoteMCPServerModel> 
     const canAdministrate =
       await SpaceResource.canAdministrateSystemSpace(auth);
     if (!canAdministrate) {
-      throw new DustError(
+      throw new UdayError(
         "unauthorized",
         "The user is not authorized to mark a remote MCP server as errored"
       );
@@ -699,7 +700,7 @@ export class RemoteMCPServerResource extends BaseResource<RemoteMCPServerModel> 
    * advertises `client_id_metadata_document_supported`, returns a public-client
    * metadata (`token_endpoint_auth_method: "none"`, no `client_secret`) whose
    * `client_id` is `getMcpClientIdMetadataDocumentUrl()`; else (2) attempts
-   * Dynamic Client Registration; else (3) fails with a `DustError` directing the
+   * Dynamic Client Registration; else (3) fails with a `UdayError` directing the
    * caller to Static OAuth. It never performs DCR when CIMD applies.
    */
   /**
@@ -725,7 +726,7 @@ export class RemoteMCPServerResource extends BaseResource<RemoteMCPServerModel> 
       customHeaders?: Record<string, string>;
     }
   ): Promise<
-    Result<MCPOAuthConnectionMetadataType, DustError<"internal_error">>
+    Result<MCPOAuthConnectionMetadataType, UdayError<"internal_error">>
   > {
     // More or less copied from the official "MCP Inspector" code, but adapted to our needs.
     // Basically, we do the 2 first steps of the Guided Tour.
@@ -781,7 +782,7 @@ export class RemoteMCPServerResource extends BaseResource<RemoteMCPServerModel> 
         "Failed to select OAuth protected resource URL"
       );
       return new Err(
-        new DustError(
+        new UdayError(
           "internal_error",
           `Failed to discover OAuth metadata for ${serverUrl}: ${error.message}`
         )
@@ -795,7 +796,7 @@ export class RemoteMCPServerResource extends BaseResource<RemoteMCPServerModel> 
       });
       if (!metadata) {
         return new Err(
-          new DustError("internal_error", "Failed to discover OAuth metadata")
+          new UdayError("internal_error", "Failed to discover OAuth metadata")
         );
       }
     } catch (e) {
@@ -804,7 +805,7 @@ export class RemoteMCPServerResource extends BaseResource<RemoteMCPServerModel> 
         "Failed to discover authorization server metadata"
       );
       return new Err(
-        new DustError("internal_error", "Failed to discover OAuth metadata")
+        new UdayError("internal_error", "Failed to discover OAuth metadata")
       );
     }
     //const parsedMetadata = await OAuthMetadataSchema.parseAsync(metadata);
@@ -886,7 +887,7 @@ export class RemoteMCPServerResource extends BaseResource<RemoteMCPServerModel> 
       // failure isn't a broken registration attempt, it's expected, and Static OAuth is the
       // right path.
       const message = metadata.registration_endpoint
-        ? "Failed to register client, this server might require a pre-approval process. Please contact support@dust.com."
+        ? "Failed to register client, this server might require a pre-approval process. Please contact ashish@prossimatech.com."
         : "This server does not support automatic OAuth setup (no dynamic client registration " +
           "endpoint). Please use Static OAuth with the client ID/secret provided by the " +
           "server's OAuth application.";
@@ -900,7 +901,7 @@ export class RemoteMCPServerResource extends BaseResource<RemoteMCPServerModel> 
         },
         message
       );
-      return new Err(new DustError("internal_error", message));
+      return new Err(new UdayError("internal_error", message));
     }
   }
 

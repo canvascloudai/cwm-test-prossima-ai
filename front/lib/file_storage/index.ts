@@ -586,8 +586,8 @@ export const getUpsertQueueBucket = (options?: FileStorageOptions) =>
 export const getTmpWorkloadsBucket = (options?: FileStorageOptions) =>
   getBucketInstance(config.getGcsTmpWorkloadsBucket(), options);
 
-export const getDustDataSourcesBucket = (options?: FileStorageOptions) =>
-  getBucketInstance(config.getDustDataSourcesBucket(), options);
+export const getUdayDataSourcesBucket = (options?: FileStorageOptions) =>
+  getBucketInstance(config.getUdayDataSourcesBucket(), options);
 
 export const getWebhookRequestsBucket = (options?: FileStorageOptions) =>
   getBucketInstance(config.getWebhookRequestsBucket(), options);

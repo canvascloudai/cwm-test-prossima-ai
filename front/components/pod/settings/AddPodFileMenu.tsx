@@ -1,12 +1,12 @@
 import { getFileTypeIcon } from "@app/lib/file_icon_utils";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSearchbar,
   DropdownMenuTrigger,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import type { ReactNode } from "react";
 import { useMemo, useState } from "react";
 

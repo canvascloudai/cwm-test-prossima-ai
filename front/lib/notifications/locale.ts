@@ -6,8 +6,8 @@ import { DEFAULT_LOCALE } from "@app/types/locale";
 
 /**
  * @cc [owner:Nils-Fedrigo,label:product] locale-of-the-notified-workspace
- * Returns the recipient user's own stored locale when `subscriberId` is a Dust user, and otherwise
- * the locale of `workspaceId`, the workspace the notification is about. Recipients without a Dust
+ * Returns the recipient user's own stored locale when `subscriberId` is a Uday user, and otherwise
+ * the locale of `workspaceId`, the workspace the notification is about. Recipients without a Uday
  * user (no `subscriberId`, an external email subscriber, or an unknown user) MUST get
  * `workspaceId`'s locale. It MUST NOT fall back to any other workspace of the user. It returns
  * `DEFAULT_LOCALE` only when `workspaceId` does not exist.

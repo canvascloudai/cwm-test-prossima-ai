@@ -46,8 +46,8 @@ const {
 
 vi.mock("@app/lib/api/config", () => ({
   default: {
-    getApiBaseUrl: () => "https://dust.tt",
-    getSandboxVizUrl: () => "https://viz.dust.tt",
+    getApiBaseUrl: () => "https://uday.prossimatech.com",
+    getSandboxVizUrl: () => "https://viz.uday.prossimatech.com",
     getSandboxDevFrontHostName: () => undefined,
   },
 }));
@@ -288,7 +288,7 @@ describe("runSandboxBashTool", () => {
       expect.objectContaining({
         user: "agent-proxied",
         envVars: expect.objectContaining({
-          DUST_VIZ_URL: "https://viz.dust.tt",
+          UDAY_VIZ_URL: "https://viz.uday.prossimatech.com",
         }),
       })
     );
@@ -811,11 +811,11 @@ describe("runSandboxBashTool", () => {
       );
 
       expect(result.isOk()).toBe(true);
-      // wait-and-collect uses dust_wac_<execId> as a pid file marker;
+      // wait-and-collect uses uday_wac_<execId> as a pid file marker;
       // wrapCommandWithCapture would emit `exec > >(tee` instead.
       const [, command] = (sandbox.exec as ReturnType<typeof vi.fn>).mock
         .calls[0];
-      expect(command).toContain("dust_wac_0123456789abcdef");
+      expect(command).toContain("uday_wac_0123456789abcdef");
       expect(command).not.toContain("exec > >(tee");
       expect(command).not.toContain("echo new");
     });

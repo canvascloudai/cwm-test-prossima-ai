@@ -8,13 +8,13 @@ import type {
   ConversationWithoutContentType,
 } from "@app/types/assistant/conversation";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   AlertCircle,
   AnimatedText,
   ContentMessage,
   Spinner,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 
 interface CompactionMessageProps {
   message: CompactionMessageType;

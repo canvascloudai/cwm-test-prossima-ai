@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-test "$(curl -fsS -H 'Metadata-Flavor: Google' http://metadata.google.internal/computeMetadata/v1/project/project-id)" = dust-dev
+test "$(curl -fsS -H 'Metadata-Flavor: Google' http://metadata.google.internal/computeMetadata/v1/project/project-id)" = uday-dev
 : "${DFS_RENAME_GCS_PREFIX:?Set a disposable GCS prefix}"
 : "${DFS_RENAME_BEFORE_ENGINE:?Set the saved baseline engine source path}"
 case "$DFS_RENAME_GCS_PREFIX" in gs://*) ;; *) exit 1 ;; esac

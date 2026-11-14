@@ -2,6 +2,7 @@ import { NEW_MANUAL_TASK_MAX_CHARS } from "@app/components/assistant/conversatio
 import { removeDiacritics } from "@app/lib/utils";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
 import type { SpaceUserType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Avatar,
   Button,
@@ -13,8 +14,7 @@ import {
   DropdownMenuTrigger,
   Input,
   User01,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 type AddTaskAssigneeChoice =

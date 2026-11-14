@@ -38,6 +38,8 @@ import type { PatchSubscriptionRequestBody } from "@app/types/api/subscription";
 import type { BillingPeriod } from "@app/types/plan";
 import { isCreditPricedPlan } from "@app/types/plan";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
+import { plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Chip,
@@ -52,9 +54,7 @@ import {
   DialogTitle,
   Page,
   Spinner,
-} from "@dust-tt/sparkle";
-import { plural } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import React, { useEffect, useState } from "react";
 import type { z } from "zod";
 
@@ -407,7 +407,7 @@ export function SubscriptionPage() {
                       Connections will be deleted and members will be revoked.
                       Details{" "}
                       <LinkWrapper
-                        href="https://docs.dust.tt/docs/subscriptions#what-happens-when-we-cancel-our-dust-subscription"
+                        href="https://uday.prossimatech.com/docs/subscriptions#what-happens-when-we-cancel-our-uday-subscription"
                         target="_blank"
                         className="underline"
                       >

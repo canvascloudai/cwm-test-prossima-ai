@@ -4,6 +4,7 @@ import type {
 } from "@app/components/agent_builder/settings/avatar_picker/types";
 import { makeUrlForEmojiAndBackground } from "@app/components/agent_builder/settings/avatar_picker/utils";
 import { TAILWIND_BACKGROUND_COLORS } from "@app/types/assistant/avatar";
+import { useLingui } from "@lingui/react/macro";
 import {
   Avatar,
   avatarUtils,
@@ -15,8 +16,7 @@ import {
   PopoverContent,
   PopoverRoot,
   PopoverTrigger,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import React, { useEffect, useImperativeHandle, useRef, useState } from "react";
 
 const DEFAULT_BACKGROUND_COLOR: avatarUtils.AvatarBackgroundColorType =

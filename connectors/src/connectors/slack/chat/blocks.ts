@@ -16,12 +16,12 @@ import {
 } from "@connectors/api/webhooks/webhook_slack_bot_interaction";
 import type { MessageFootnotes } from "@connectors/lib/bot/citations";
 import { truncate } from "@connectors/types";
+import type { I18n } from "@lingui/core";
+import type { KnownBlock } from "@slack/web-api";
 import type {
   LightAgentConfigurationType,
   UserQuestionItemType,
-} from "@dust-tt/client";
-import type { I18n } from "@lingui/core";
-import type { KnownBlock } from "@slack/web-api";
+} from "@uday-tt/client";
 import slackifyMarkdown from "slackify-markdown";
 
 /*

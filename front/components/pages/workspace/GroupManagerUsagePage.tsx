@@ -20,15 +20,15 @@ import { useGroups } from "@app/lib/swr/groups";
 import { useMembersUsage } from "@app/lib/swr/memberships";
 import { useUpgradeRequests } from "@app/lib/swr/upgrade_requests";
 import { isCreditPricedPlan } from "@app/types/plan";
+import { Trans, useLingui } from "@lingui/react/macro";
+import type { PaginationState, SortingState } from "@tanstack/react-table";
 import {
   Page,
   Tabs,
   TabsContent,
   TabsList,
   TabsTrigger,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
-import type { PaginationState, SortingState } from "@tanstack/react-table";
+} from "@uday-tt/sparkle";
 import { useCallback, useMemo, useState } from "react";
 
 const EMPTY_IDS = new Set<string>();

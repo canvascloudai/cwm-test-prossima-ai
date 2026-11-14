@@ -1,14 +1,14 @@
 import {
-  DUST_FILE_CAN_WRITE_HEADER,
-  DUST_FILE_CONTENT_TYPE_HEADER,
-  DUST_FILE_ID_HEADER,
-  DUST_FILE_REVISION_HEADER,
+  UDAY_FILE_CAN_WRITE_HEADER,
+  UDAY_FILE_CONTENT_TYPE_HEADER,
+  UDAY_FILE_ID_HEADER,
+  UDAY_FILE_REVISION_HEADER,
 } from "@app/types/files";
 import { cors } from "@front-api/middlewares/cors";
 import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
 
-const APP_ORIGIN = "https://app.dust.tt";
+const APP_ORIGIN = "https://uday.prossimatech.com";
 
 function createApp() {
   const app = new Hono();
@@ -41,7 +41,7 @@ describe("cors middleware", () => {
           Origin: APP_ORIGIN,
           "Access-Control-Request-Method": "PUT",
           "Access-Control-Request-Headers":
-            "content-type,x-dust-if-revision-match",
+            "content-type,x-uday-if-revision-match",
         },
       }
     );
@@ -55,7 +55,7 @@ describe("cors middleware", () => {
     );
     expect(
       response.headers.get("Access-Control-Allow-Headers")?.split(", ")
-    ).toContain("x-dust-if-revision-match");
+    ).toContain("x-uday-if-revision-match");
     expect(
       response.headers.get("Access-Control-Allow-Methods")?.split(", ")
     ).toContain("PUT");
@@ -68,7 +68,7 @@ describe("cors middleware", () => {
         Origin: APP_ORIGIN,
         "Access-Control-Request-Method": "PUT",
         "Access-Control-Request-Headers":
-          "content-type,x-dust-if-revision-match,x-unapproved",
+          "content-type,x-uday-if-revision-match,x-unapproved",
       },
     });
 
@@ -82,11 +82,11 @@ describe("cors middleware", () => {
     });
 
     expect(response.status).toBe(200);
-    expect(getExposedHeaders(response)).toContain(DUST_FILE_ID_HEADER);
-    expect(getExposedHeaders(response)).toContain(DUST_FILE_CAN_WRITE_HEADER);
-    expect(getExposedHeaders(response)).toContain(DUST_FILE_REVISION_HEADER);
+    expect(getExposedHeaders(response)).toContain(UDAY_FILE_ID_HEADER);
+    expect(getExposedHeaders(response)).toContain(UDAY_FILE_CAN_WRITE_HEADER);
+    expect(getExposedHeaders(response)).toContain(UDAY_FILE_REVISION_HEADER);
     expect(getExposedHeaders(response)).toContain(
-      DUST_FILE_CONTENT_TYPE_HEADER
+      UDAY_FILE_CONTENT_TYPE_HEADER
     );
   });
 
@@ -97,11 +97,11 @@ describe("cors middleware", () => {
     });
 
     expect(response.status).toBe(200);
-    expect(getExposedHeaders(response)).toContain(DUST_FILE_ID_HEADER);
-    expect(getExposedHeaders(response)).toContain(DUST_FILE_CAN_WRITE_HEADER);
-    expect(getExposedHeaders(response)).toContain(DUST_FILE_REVISION_HEADER);
+    expect(getExposedHeaders(response)).toContain(UDAY_FILE_ID_HEADER);
+    expect(getExposedHeaders(response)).toContain(UDAY_FILE_CAN_WRITE_HEADER);
+    expect(getExposedHeaders(response)).toContain(UDAY_FILE_REVISION_HEADER);
     expect(getExposedHeaders(response)).toContain(
-      DUST_FILE_CONTENT_TYPE_HEADER
+      UDAY_FILE_CONTENT_TYPE_HEADER
     );
   });
 

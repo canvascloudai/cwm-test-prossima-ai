@@ -146,7 +146,7 @@ const listGroupsSchema = {
     .describe(
       "Only return groups of this kind. 'provisioned': membership synced from " +
         "the identity provider (SSO/SCIM). 'regular_manual': members picked " +
-        "one by one in Dust. Omit for both."
+        "one by one in Uday. Omit for both."
     ),
   ...paginationSchemaShape,
 };
@@ -322,7 +322,7 @@ export const WORKSPACE_MANAGEMENT_TOOLS_METADATA = [
     name: GET_SKILL_DETAILS_TOOL_NAME,
     description:
       "Return a skill's full details: descriptions, availability, status, the " +
-      "tools it equips, and its instructions. Dust's built-in skills keep their " +
+      "tools it equips, and its instructions. Uday's built-in skills keep their " +
       "instructions private, so those come back empty.",
     schema: getSkillSchema,
     stake: "never_ask",
@@ -447,7 +447,7 @@ export const WORKSPACE_MANAGEMENT_TOOLS_METADATA = [
     name: LIST_GROUPS_TOOL_NAME,
     description:
       "List the workspace's groups with their id, name, kind (provisioned " +
-      "from the identity provider, or manually managed in Dust), member " +
+      "from the identity provider, or manually managed in Uday), member " +
       "count and the workspace role they grant, if any. Admin and manager only.",
     schema: listGroupsSchema,
     stake: "never_ask",

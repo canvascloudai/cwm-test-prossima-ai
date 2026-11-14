@@ -16,7 +16,7 @@ import {
   Markdown,
   Separator,
   Spinner,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import { useState } from "react";
 
 const PAGE_SIZE = 15;

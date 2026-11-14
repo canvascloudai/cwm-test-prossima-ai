@@ -486,7 +486,7 @@ NotionConnectorResourcesToCheckCacheEntryModel.init(
   },
   {
     sequelize: connectorsSequelize,
-    // oxlint-disable-next-line dust/tooLongIndexName -- previous error
+    // oxlint-disable-next-line uday/tooLongIndexName -- previous error
     modelName: "notion_connector_resources_to_check_cache_entries",
     indexes: [
       {

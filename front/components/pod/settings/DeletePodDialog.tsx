@@ -4,6 +4,7 @@ import { useDeleteSpace } from "@app/lib/swr/spaces";
 import { getConversationRoute } from "@app/lib/utils/router";
 import type { PodType } from "@app/types/space";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Dialog,
@@ -16,8 +17,7 @@ import {
   Input,
   Spinner,
   Trash01,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import type { ChangeEvent } from "react";
 import { useCallback, useState } from "react";
 

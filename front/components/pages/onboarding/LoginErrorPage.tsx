@@ -1,7 +1,7 @@
 import config from "@app/lib/api/config";
 import { LinkWrapper, useSearchParam } from "@app/lib/platform";
-import { Button, DustLogoSquare, Icon, LogIn01, Page } from "@dust-tt/sparkle";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { Button, Icon, LogIn01, Page, UdayLogoSquare } from "@uday-tt/sparkle";
 
 const defaultErrorMessageClassName = "text-base text-primary-100";
 
@@ -43,7 +43,7 @@ function LoginErrorMessage({ domain, reason }: LoginErrorMessageProps) {
           <br />
           <Trans>
             Please contact your workspace admin to get access or contact us at
-            support@dust.tt for assistance.
+            ashish@prossimatech.com for assistance.
           </Trans>
         </p>
       </>
@@ -66,7 +66,7 @@ function LoginErrorMessage({ domain, reason }: LoginErrorMessageProps) {
               or your domain.
             </Trans>
             <br />
-            <Trans>Need more help? Email us at support@dust.tt.</Trans>
+            <Trans>Need more help? Email us at ashish@prossimatech.com.</Trans>
           </p>
         </>
       );
@@ -79,7 +79,7 @@ function LoginErrorMessage({ domain, reason }: LoginErrorMessageProps) {
           {headerNode}
           <p className={defaultErrorMessageClassName}>
             <Trans>
-              Unfortunately, we cannot provide access to Dust at this time.
+              Unfortunately, we cannot provide access to Uday at this time.
             </Trans>
             <br />
             <Trans>Have a nice day.</Trans>
@@ -138,7 +138,7 @@ function LoginErrorMessage({ domain, reason }: LoginErrorMessageProps) {
               you.
             </Trans>
             <br />
-            <Trans>Need more help? Email us at support@dust.tt.</Trans>
+            <Trans>Need more help? Email us at ashish@prossimatech.com.</Trans>
           </p>
         </>
       );
@@ -158,7 +158,7 @@ function LoginErrorMessage({ domain, reason }: LoginErrorMessageProps) {
               for assistance.
             </Trans>
             <br />
-            <Trans>Need more help? Email us at support@dust.tt.</Trans>
+            <Trans>Need more help? Email us at ashish@prossimatech.com.</Trans>
           </p>
         </>
       );
@@ -174,7 +174,7 @@ function LoginErrorMessage({ domain, reason }: LoginErrorMessageProps) {
               Contact your workspace administrator to update your role.
             </Trans>
             <br />
-            <Trans>Need more help? Email us at support@dust.tt.</Trans>
+            <Trans>Need more help? Email us at ashish@prossimatech.com.</Trans>
           </p>
         </>
       );
@@ -184,7 +184,9 @@ function LoginErrorMessage({ domain, reason }: LoginErrorMessageProps) {
         <>
           {headerNode}
           <p className={defaultErrorMessageClassName}>
-            <Trans>Please contact us at support@dust.tt for assistance.</Trans>
+            <Trans>
+              Please contact us at ashish@prossimatech.com for assistance.
+            </Trans>
           </p>
         </>
       );
@@ -202,7 +204,7 @@ export function LoginErrorPage() {
       <main className="z-10 mx-6">
         <div className="flex h-full flex-col items-center justify-center">
           <div className="flex flex-col items-center gap-6 text-center">
-            <Icon visual={DustLogoSquare} size="lg" />
+            <Icon visual={UdayLogoSquare} size="lg" />
             <div className="flex flex-col items-center gap-6">
               <LoginErrorMessage domain={domain} reason={reason} />
             </div>

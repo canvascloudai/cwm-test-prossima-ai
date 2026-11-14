@@ -78,9 +78,9 @@ export const Basic: Story = {
  */
 export const AsLink: Story = {
   args: {
-    children: "Read the Dust documentation",
+    children: "Read the Uday documentation",
     variant: "highlight",
-    href: "https://docs.dust.tt",
+    href: "https://uday.prossimatech.com/docs",
     target: "_blank",
   },
 };

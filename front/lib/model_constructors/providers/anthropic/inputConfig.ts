@@ -14,7 +14,7 @@ import { z } from "zod";
 // at all and lets Anthropic apply the model's own default (see
 // `reasoningToThinkingConfig`), which differs per model — adaptive on Fable 5 /
 // Opus 5 / Sonnet 5, but thinking-*off* on Opus 4.8/4.7/4.6 and Sonnet 4.6.
-// Dust wants reasoning on by default everywhere, so the default lives in the
+// Uday wants reasoning on by default everywhere, so the default lives in the
 // schema rather than being inherited from the API.
 //
 // `high` is also Anthropic's own `output_config.effort` default. Verified

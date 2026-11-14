@@ -1,11 +1,11 @@
 import { useTheme } from "@app/components/sparkle/ThemeContext";
+import { JsonViewer } from "@textea/json-viewer";
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
   Label,
-} from "@dust-tt/sparkle";
-import { JsonViewer } from "@textea/json-viewer";
+} from "@uday-tt/sparkle";
 
 interface PokeJsonBlockProps {
   defaultOpen?: boolean;

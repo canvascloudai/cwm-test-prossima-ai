@@ -1,4 +1,4 @@
-import { Chip, cn } from "@dust-tt/sparkle";
+import { Chip, cn } from "@uday-tt/sparkle";
 import type { ComponentProps, ReactNode } from "react";
 
 export type ChipColor = NonNullable<ComponentProps<typeof Chip>["color"]>;

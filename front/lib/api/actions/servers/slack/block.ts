@@ -12,11 +12,11 @@ const markdownParser = new Marked();
 
 export type SentByFooter = { agentName: string; agentUrl: string };
 
-// "Sent via <agent> on Dust" attribution as legacy Slack mrkdwn (link uses
+// "Sent via <agent> on Uday" attribution as legacy Slack mrkdwn (link uses
 // `<url|label>`). Single source of truth for the footer text, shared by the
 // context block below and every plain mrkdwn message.
 function makeSentByFooterText(agentName: string, agentUrl: string): string {
-  return `_Sent via <${agentUrl}|${agentName} Agent> on Dust_`;
+  return `_Sent via <${agentUrl}|${agentName} Agent> on Uday_`;
 }
 
 // The footer as a standalone context block — kept separate from the message

@@ -2,9 +2,9 @@ import type { KeyObject } from "node:crypto";
 import { createPrivateKey, createPublicKey, sign, verify } from "node:crypto";
 import config from "@app/lib/api/config";
 import {
-  DustFileSystem,
-  DustFileSystemError,
-} from "@app/lib/api/file_system/dust_file_system";
+  UdayFileSystem,
+  UdayFileSystemError,
+} from "@app/lib/api/file_system/uday_file_system";
 import {
   isPathWritableContentType,
   readCanonicalFileContent,
@@ -141,10 +141,10 @@ export async function signDfmCommentMessage(
     );
   }
 
-  const resolvedPath = DustFileSystem.resolveScopedPath(filePath);
+  const resolvedPath = UdayFileSystem.resolveScopedPath(filePath);
   const fileSystem =
     resolvedPath.isOk() && resolvedPath.value === filePath
-      ? await DustFileSystem.fromScopedPath(auth, filePath)
+      ? await UdayFileSystem.fromScopedPath(auth, filePath)
       : null;
   if (
     !fileSystem?.isOk() ||
@@ -425,7 +425,7 @@ export function validateCommentSignatures(
         return new Err(
           new DfmCommentSignatureError(
             "unsigned_message",
-            "A new comment was not posted through Dust. Reload the file before saving."
+            "A new comment was not posted through Uday. Reload the file before saving."
           )
         );
       }
@@ -437,15 +437,15 @@ export function validateCommentSignatures(
 
 /** The stored text of a file with its storage revision, or null when the file does not exist. */
 export async function readStoredText(
-  dustFs: DustFileSystem,
+  udayFs: UdayFileSystem,
   scopedPath: string
 ): Promise<
   Result<
     { text: string; revision: string | undefined } | null,
-    DustFileSystemError
+    UdayFileSystemError
   >
 > {
-  const read = await readCanonicalFileContent(dustFs, scopedPath);
+  const read = await readCanonicalFileContent(udayFs, scopedPath);
   if (read.isErr()) {
     return read;
   }
@@ -455,10 +455,10 @@ export async function readStoredText(
   const buffer = await streamToBuffer(read.value.stream);
   if (buffer.isErr()) {
     // A file deleted between its lookup and its read does not exist, it is not unreadable.
-    const stat = await dustFs.stat(scopedPath);
+    const stat = await udayFs.stat(scopedPath);
     return stat.isOk() && stat.value === null
       ? new Ok(null)
-      : new Err(new DustFileSystemError("internal", buffer.error));
+      : new Err(new UdayFileSystemError("internal", buffer.error));
   }
   return new Ok({
     text: decodeBuffer(buffer.value),
@@ -499,17 +499,17 @@ export interface MarkdownCommentsCheck {
  */
 export async function validateMarkdownCommentsForWrite(
   auth: Authenticator,
-  dustFs: DustFileSystem,
+  udayFs: UdayFileSystem,
   scopedPath: string,
   content: Uint8Array,
   requestContentType: string | undefined
 ): Promise<Result<MarkdownCommentsCheck, DfmCommentSignatureError>> {
-  const resolvedPath = DustFileSystem.resolveScopedPath(scopedPath);
+  const resolvedPath = UdayFileSystem.resolveScopedPath(scopedPath);
   if (resolvedPath.isErr() || !(await hasFeatureFlag(auth, "co_edition"))) {
     return new Ok({ revision: undefined });
   }
 
-  const read = await readCanonicalFileContent(dustFs, scopedPath);
+  const read = await readCanonicalFileContent(udayFs, scopedPath);
   if (read.isErr()) {
     return new Err(unreadableFileError());
   }
@@ -567,7 +567,7 @@ export async function validateMarkdownCommentsForWrite(
       storedText = decodeBuffer(buffer.value);
     } else {
       // A file deleted between its lookup and its read is absent, not unreadable.
-      const stat = await dustFs.stat(scopedPath);
+      const stat = await udayFs.stat(scopedPath);
       if (!stat.isOk() || stat.value !== null) {
         return new Err(unreadableFileError());
       }

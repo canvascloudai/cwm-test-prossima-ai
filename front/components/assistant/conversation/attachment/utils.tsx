@@ -28,6 +28,8 @@ import {
 import type { ContentNodeType } from "@app/types/core/content_node";
 import type { ConnectorProvider } from "@app/types/data_source";
 import { assertNever } from "@app/types/shared/utils/assert_never";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
 import {
   DoubleIcon,
   DoubleQuotes,
@@ -38,9 +40,7 @@ import {
   Image01,
   Table,
   VolumeMax,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
+} from "@uday-tt/sparkle";
 import type { ReactNode } from "react";
 
 type Translate = (descriptor: MessageDescriptor) => string;
@@ -87,8 +87,8 @@ export const IconForAttachmentCitation = ({
     const mainIcon =
       nodeType === "table" ? Table : nodeType === "folder" ? Folder : File02;
 
-    // Pod files are Dust's own content: no provider logo to overlay.
-    if (provider === "dust_project") {
+    // Pod files are Uday's own content: no provider logo to overlay.
+    if (provider === "uday_project") {
       return <Icon visual={mainIcon} size={size} />;
     }
 

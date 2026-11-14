@@ -8,10 +8,10 @@ import type {
 } from "@app/types/api/spaces";
 import type { GroupKind } from "@app/types/groups";
 import type { LightWorkspaceType } from "@app/types/user";
-import type { MenuItem } from "@dust-tt/sparkle";
-import { Chip, DataTable, Trash01, Users01 } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
 import type { ColumnDef } from "@tanstack/react-table";
+import type { MenuItem } from "@uday-tt/sparkle";
+import { Chip, DataTable, Trash01, Users01 } from "@uday-tt/sparkle";
 import { useCallback, useContext, useMemo } from "react";
 
 interface PodGroupMembersTableProps {

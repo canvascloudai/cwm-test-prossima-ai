@@ -94,7 +94,7 @@ the UI, so the form preview and the stored row cannot disagree.
 
 ## 5. Functions
 
-Four, all \`fast\` unless one has to call a Dust tool:
+Four, all \`fast\` unless one has to call a Uday tool:
 
 - \`list-rows\` — one bounded screen of rows with their computed fields.
 - \`create-row\` — validates, stamps \`createdBy\` and \`createdAt\`, returns the created row with its

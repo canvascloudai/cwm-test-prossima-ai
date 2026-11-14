@@ -14,7 +14,7 @@ import {
   DropdownMenuTrigger,
   FilterLines,
   XClose,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import { type ComponentType, Fragment, type ReactNode, useState } from "react";
 
 import { getAgentById } from "../data/agents";

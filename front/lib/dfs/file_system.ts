@@ -582,7 +582,7 @@ export class DfsFileSystem {
     objectId: DfsObjectId,
     { contentVersion, size }: DfsAttr
   ): AsyncGenerator<Buffer> {
-    for (let offset = 0; offset < size;) {
+    for (let offset = 0; offset < size; ) {
       const chunk = await this.readChunk(objectId, offset, contentVersion);
       if (chunk.isErr()) {
         throw chunk.error;
@@ -628,7 +628,7 @@ export class DfsFileSystem {
     }
     const { objectId, attr } = file.value;
     const chunks: Buffer[] = [];
-    for (let offset = 0; offset < attr.size;) {
+    for (let offset = 0; offset < attr.size; ) {
       const chunk = await this.readChunk(objectId, offset, attr.contentVersion);
       if (chunk.isErr()) {
         return chunk;

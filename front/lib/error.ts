@@ -1,4 +1,4 @@
-export type DustErrorCode =
+export type UdayErrorCode =
   | "core_api_error"
   | "internal_error"
   | "invalid_id"
@@ -144,7 +144,7 @@ export type DustErrorCode =
   | "metronome_error"
   | "coupon_redemption_error";
 
-export class DustError<T extends DustErrorCode = DustErrorCode> extends Error {
+export class UdayError<T extends UdayErrorCode = UdayErrorCode> extends Error {
   constructor(
     readonly code: T,
     message: string
@@ -153,9 +153,9 @@ export class DustError<T extends DustErrorCode = DustErrorCode> extends Error {
   }
 }
 
-export function isDustErrorWithCode<T extends DustErrorCode>(
+export function isUdayErrorWithCode<T extends UdayErrorCode>(
   error: unknown,
   code: T
-): error is DustError<T> {
-  return error instanceof DustError && error.code === code;
+): error is UdayError<T> {
+  return error instanceof UdayError && error.code === code;
 }

@@ -73,9 +73,9 @@ export const MODEL_PROVIDERS_SEARCH_ENTRIES: AdminSettingEntry[] = [
     [
       [
         msg`App credentials`,
-        msg`dust apps providers api keys openai azure anthropic`,
+        msg`uday apps providers api keys openai azure anthropic`,
       ],
-      [msg`Model providers for Dust Apps`, msg`api key openai azure anthropic`],
+      [msg`Model providers for Uday Apps`, msg`api key openai azure anthropic`],
     ],
     "apps"
   ),
@@ -94,7 +94,7 @@ export const MODEL_PROVIDERS_SEARCH_ENTRIES: AdminSettingEntry[] = [
   ...adminSearchEntries(
     PAGE,
     M.apps,
-    [[msg`App credentials tab`, msg`legacy dust apps credentials`]],
+    [[msg`App credentials tab`, msg`legacy uday apps credentials`]],
     "apps"
   ),
 ];

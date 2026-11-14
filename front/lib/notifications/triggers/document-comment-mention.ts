@@ -1,8 +1,8 @@
 import { checkCollabReadAccess } from "@app/lib/api/collab/access";
 import type { NewCommentMessage } from "@app/lib/api/documents/comment_signatures";
-import { parseScopedPrefix } from "@app/lib/api/file_system/dust_file_system";
+import { parseScopedPrefix } from "@app/lib/api/file_system/uday_file_system";
 import type { Authenticator } from "@app/lib/auth";
-import type { DustError } from "@app/lib/error";
+import type { UdayError } from "@app/lib/error";
 import { getFileNameFromScopedPath } from "@app/lib/markdown/file_preview";
 import { extractFromString } from "@app/lib/mentions/format";
 import {
@@ -127,7 +127,7 @@ export async function triggerDocumentCommentMentionNotifications(
     documentPath,
     newMessage,
   }: { documentPath: string; newMessage: NewCommentMessage }
-): Promise<Result<void, DustError<"internal_error">>> {
+): Promise<Result<void, UdayError<"internal_error">>> {
   const author = auth.getNonNullableUser();
   const workspaceId = auth.getNonNullableWorkspace().sId;
 
@@ -204,14 +204,14 @@ export async function triggerDocumentCommentMentionNotifications(
         .map(({ error }) => error?.join("; "))
         .join("; ");
       return new Err({
-        name: "dust_error",
+        name: "uday_error",
         code: "internal_error",
         message: `Failed to trigger document comment mention notification: ${eventErrors}`,
       });
     }
   } catch (err) {
     return new Err({
-      name: "dust_error",
+      name: "uday_error",
       code: "internal_error",
       message: "Failed to trigger document comment mention notification",
       cause: normalizeError(err),

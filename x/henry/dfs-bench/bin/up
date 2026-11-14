@@ -2,7 +2,7 @@
 # Usage: bin/up [run_id] [-- extra terraform args, e.g. -var fdb_nodes_per_zone=1]
 # Creates the GKE cluster, the FDB operator and a healthy FDB cluster. Tear down with bin/down.
 source "$(dirname "$0")/lib.sh"
-require_dust_dev
+require_uday_dev
 
 RUN_ID="${1:-$(date -u +%Y%m%d-%H%M)}"
 shift || true

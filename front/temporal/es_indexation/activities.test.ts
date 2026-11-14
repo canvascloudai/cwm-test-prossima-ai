@@ -114,7 +114,7 @@ describe("skill search indexation", () => {
       name: "Restricted agent",
       requestedSpaceIds: [space.id],
     });
-    const agentActiveUsers = { [agent.sId]: 5, dust: 2 };
+    const agentActiveUsers = { [agent.sId]: 5, uday: 2 };
     const usage = vi
       .spyOn(searchUsage, "fetchSearchActiveUsers")
       .mockImplementation(

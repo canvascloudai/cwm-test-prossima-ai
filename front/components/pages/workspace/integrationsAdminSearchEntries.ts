@@ -33,7 +33,7 @@ export const INTEGRATIONS_SEARCH_ENTRIES: AdminSettingEntry[] = [
   ...adminSearchEntries(
     PAGE,
     I.email,
-    [[msg`Email agents`, msg`reach agents by email AGENT_NAME@dust.team`]],
+    [[msg`Email agents`, msg`reach agents by email AGENT_NAME@uday.team`]],
     "email"
   ),
   ...adminSearchEntries(

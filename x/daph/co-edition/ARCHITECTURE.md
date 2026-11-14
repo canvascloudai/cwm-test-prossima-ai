@@ -29,7 +29,7 @@ Status: proposal.
 |---|---|---|
 | The `.md` file in storage | **file** | |
 | Its full Markdown text | **source** | `content`, `text`, `dfm`, `markdown` |
-| A parsed Dust Doc (`DfmDocument`) | **document** | also used for the Y.Doc and Hocuspocus's `Document` |
+| A parsed Uday Doc (`DfmDocument`) | **document** | also used for the Y.Doc and Hocuspocus's `Document` |
 | What the collab server holds for an open file: Y.Doc, threads, last save | **session** (`CollabSession`) | `LiveDocument`, `LiveSession`, `openSession` |
 | The session's name, `<workspaceId>:<path>` | **session name** | `toLiveDocumentName`, `documentName` |
 | A browser's WebSocket to a session | **connection** | |
@@ -81,7 +81,7 @@ front/lib/api/collab/
 └── write_through_session.ts   write a file through its session, with retries
 ```
 
-### Dust Doc logic: `front/lib/api/documents/` (today `front/lib/api/files/dfm_*`)
+### Uday Doc logic: `front/lib/api/documents/` (today `front/lib/api/files/dfm_*`)
 
 ```
 front/lib/api/documents/

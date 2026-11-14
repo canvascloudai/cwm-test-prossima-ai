@@ -3,7 +3,7 @@
 Replace SlateDB/GCS with a shared FoundationDB cluster and LanceDB with a shared Elasticsearch
 cluster. Preserve [v1 filesystem semantics](../v1/DESIGN.md) and
 [v1 search semantics](../v1/DESIGN-SEARCH.md), except for the explicit changes below.
-Implement locally and benchmark before moving to `dust-dev`. [PLAN.md](PLAN.md) tracks the work.
+Implement locally and benchmark before moving to `uday-dev`. [PLAN.md](PLAN.md) tracks the work.
 The local milestone is complete; [gcp/README.md](gcp/README.md) describes the next three-zone FDB
 experiment, using manually provisioned private VMs and the unchanged API/client.
 
@@ -277,7 +277,7 @@ ES refresh, authorization, resource use, and disk footprint. There is no post-ac
 persistence drain. Distinguish server-only restarts from backend/OS cold tests; local FDB/ES numbers
 are not equivalent to v1's cold GCS measurements.
 
-Only after the localhost setup is correct and benchmarked: `dust-dev` deployment, replicated cluster
+Only after the localhost setup is correct and benchmarked: `uday-dev` deployment, replicated cluster
 sizing, private networking/authentication, backups, and comparative cloud runs. Multi-server deployment,
 shared session routing, indexer scheduling, automated index replacement/tombstone cleanup, and
 large-workspace shard balancing are later work; correctness across independent filesystem writers

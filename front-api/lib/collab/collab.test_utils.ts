@@ -1,7 +1,7 @@
 import type { CollabAccess } from "@app/lib/api/collab/access";
 import { saveCollabSession } from "@app/lib/api/collab/session_file";
 import { dfmToYDoc, yDocToDfm } from "@app/lib/api/collab/ydoc";
-import { DustFileSystem } from "@app/lib/api/file_system/dust_file_system";
+import { UdayFileSystem } from "@app/lib/api/file_system/uday_file_system";
 import type { DfmComment } from "@app/lib/markdown/dfm";
 import { createResourceTest } from "@app/tests/utils/generic_resource_tests";
 import { BODY_FRAGMENT_NAME } from "@app/types/collab";
@@ -18,15 +18,15 @@ export const COMMENTS: DfmComment[] = [];
 // session_file.test.ts.
 export async function collabAccess(canWrite: boolean): Promise<CollabAccess> {
   const { authenticator: auth, workspace } = await createResourceTest({});
-  const dustFs = await DustFileSystem.forUser(auth);
-  if (dustFs.isErr()) {
-    throw dustFs.error;
+  const udayFs = await UdayFileSystem.forUser(auth);
+  if (udayFs.isErr()) {
+    throw udayFs.error;
   }
   return {
     auth,
     workspaceId: workspace.sId,
     canonicalPath: `user-${auth.getNonNullableUser().sId}/notes.md`,
-    dustFs: dustFs.value,
+    udayFs: udayFs.value,
     canWrite,
   };
 }

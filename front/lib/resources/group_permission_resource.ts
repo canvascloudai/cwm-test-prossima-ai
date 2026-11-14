@@ -1,7 +1,7 @@
 import type { PokeGroupPermissionType } from "@app/lib/api/poke/group_permissions";
 import { getRedisCacheClient } from "@app/lib/api/redis";
 import type { Authenticator } from "@app/lib/auth";
-import { DustError } from "@app/lib/error";
+import { UdayError } from "@app/lib/error";
 import { BaseResource } from "@app/lib/resources/base_resource";
 import {
   deleteGrantsForResources,
@@ -191,7 +191,8 @@ function autoGroupName({
   return `Group for permission ${grantType} on ${resourceType} (${resourceId})`;
 }
 
-export interface GroupPermissionResource extends ReadonlyAttributesType<GroupPermissionModel> {}
+export interface GroupPermissionResource
+  extends ReadonlyAttributesType<GroupPermissionModel> {}
 export class GroupPermissionResource extends BaseResource<GroupPermissionModel> {
   static model: ModelStatic<GroupPermissionModel> = GroupPermissionModel;
 
@@ -247,7 +248,7 @@ export class GroupPermissionResource extends BaseResource<GroupPermissionModel> 
       transaction
     );
     if (existingIds.length !== uniqueIds.length) {
-      throw new DustError("group_not_found", "The group no longer exists.");
+      throw new UdayError("group_not_found", "The group no longer exists.");
     }
   }
 
@@ -1561,7 +1562,7 @@ export class GroupPermissionResource extends BaseResource<GroupPermissionModel> 
       resourceId === WHOLE_TYPE_RESOURCE_ID
         ? `group_permissions:${workspaceId}:${resourceType}:${grantType}`
         : `group_permissions:${workspaceId}:${resourceType}:${resourceId}:${grantType}`;
-    // oxlint-disable-next-line dust/noRawSql -- advisory lock requires raw SQL
+    // oxlint-disable-next-line uday/noRawSql -- advisory lock requires raw SQL
     await frontSequelize.query("SELECT pg_advisory_xact_lock(hashtext(:key))", {
       replacements: { key },
       transaction,

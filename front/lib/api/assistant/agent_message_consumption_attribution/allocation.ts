@@ -46,7 +46,7 @@ type ReconciliationFailureCode =
 export type AllocationSkipReason = {
   code:
     | "no_billed_credits"
-    | "no_items_or_dust_run_ids"
+    | "no_items_or_uday_run_ids"
     | "no_message_usages"
     | "incomplete_attribution"
     | ReconciliationFailureCode;
@@ -553,12 +553,12 @@ function hasCompleteModelAttribution(
 function hasCompleteToolAttribution({
   actions,
   items,
-  dustRunIdsWithUsage,
+  udayRunIdsWithUsage,
   hasUnbilledExecution,
 }: {
   actions: AgentMCPActionResource[];
   items: AgentMessageConsumptionItemResource[];
-  dustRunIdsWithUsage: Set<string>;
+  udayRunIdsWithUsage: Set<string>;
   hasUnbilledExecution: boolean;
 }): boolean {
   const toolItemByActionModelId = new Map<
@@ -579,8 +579,8 @@ function hasCompleteToolAttribution({
   }
 
   for (const action of actions) {
-    const dustRunId = action.stepContent.dustRunId;
-    if (!dustRunId || !dustRunIdsWithUsage.has(dustRunId)) {
+    const udayRunId = action.stepContent.udayRunId;
+    if (!udayRunId || !udayRunIdsWithUsage.has(udayRunId)) {
       continue;
     }
 
@@ -606,7 +606,7 @@ function buildMessageConsumptionAllocationForVersion<
   actions,
   attributionVersion,
   billedCredits,
-  dustRunIds,
+  udayRunIds,
   hasUnbilledExecution,
   items,
   runs,
@@ -615,26 +615,26 @@ function buildMessageConsumptionAllocationForVersion<
   actions: AgentMCPActionResource[];
   attributionVersion: number;
   billedCredits: number;
-  dustRunIds: string[];
+  udayRunIds: string[];
   hasUnbilledExecution: boolean;
   items: AgentMessageConsumptionItemResource[];
   runs: RunResource[];
   usages: TUsage[];
 }): Result<MessageConsumptionAllocation<TUsage>, AllocationSkipReason> {
-  if (items.length === 0 || dustRunIds.length === 0) {
+  if (items.length === 0 || udayRunIds.length === 0) {
     return new Err({
-      code: "no_items_or_dust_run_ids",
+      code: "no_items_or_uday_run_ids",
       context: {
         attributionVersion,
-        dustRunIdCount: dustRunIds.length,
+        udayRunIdCount: udayRunIds.length,
         itemCount: items.length,
       },
     });
   }
 
-  const dustRunIdSet = new Set(dustRunIds);
+  const udayRunIdSet = new Set(udayRunIds);
   const messageRunModelIds = new Set(
-    runs.filter((run) => dustRunIdSet.has(run.dustRunId)).map((run) => run.id)
+    runs.filter((run) => udayRunIdSet.has(run.udayRunId)).map((run) => run.id)
   );
   const messageUsages = usages.filter((usage) =>
     messageRunModelIds.has(usage.runModelId)
@@ -644,7 +644,7 @@ function buildMessageConsumptionAllocationForVersion<
       code: "no_message_usages",
       context: {
         attributionVersion,
-        dustRunIdCount: dustRunIds.length,
+        udayRunIdCount: udayRunIds.length,
         runCount: runs.length,
         matchedRunCount: messageRunModelIds.size,
         totalUsageCount: usages.length,
@@ -652,13 +652,13 @@ function buildMessageConsumptionAllocationForVersion<
     });
   }
 
-  const dustRunIdByRunModelId = new Map(
-    runs.map((run) => [run.id, run.dustRunId])
+  const udayRunIdByRunModelId = new Map(
+    runs.map((run) => [run.id, run.udayRunId])
   );
-  const dustRunIdsWithUsage = new Set(
+  const udayRunIdsWithUsage = new Set(
     messageUsages.flatMap((usage) => {
-      const dustRunId = dustRunIdByRunModelId.get(usage.runModelId);
-      return dustRunId ? [dustRunId] : [];
+      const udayRunId = udayRunIdByRunModelId.get(usage.runModelId);
+      return udayRunId ? [udayRunId] : [];
     })
   );
 
@@ -668,7 +668,7 @@ function buildMessageConsumptionAllocationForVersion<
     hasCompleteToolAttribution({
       actions,
       items,
-      dustRunIdsWithUsage,
+      udayRunIdsWithUsage,
       hasUnbilledExecution,
     });
 
@@ -727,7 +727,7 @@ export function buildLatestMessageConsumptionAllocation<
 >({
   actions,
   billedCredits,
-  dustRunIds,
+  udayRunIds,
   hasUnbilledExecution,
   items,
   runs,
@@ -735,7 +735,7 @@ export function buildLatestMessageConsumptionAllocation<
 }: {
   actions: AgentMCPActionResource[];
   billedCredits: number | null;
-  dustRunIds: string[];
+  udayRunIds: string[];
   hasUnbilledExecution: boolean;
   items: AgentMessageConsumptionItemResource[];
   runs: RunResource[];
@@ -765,7 +765,7 @@ export function buildLatestMessageConsumptionAllocation<
       actions,
       attributionVersion,
       billedCredits,
-      dustRunIds,
+      udayRunIds,
       hasUnbilledExecution,
       items: itemsByAttributionVersion.get(attributionVersion) ?? [],
       runs,
@@ -779,8 +779,8 @@ export function buildLatestMessageConsumptionAllocation<
 
   return new Err(
     newestSkipReason ?? {
-      code: "no_items_or_dust_run_ids",
-      context: { itemCount: 0, dustRunIdCount: dustRunIds.length },
+      code: "no_items_or_uday_run_ids",
+      context: { itemCount: 0, udayRunIdCount: udayRunIds.length },
     }
   );
 }

@@ -48,7 +48,7 @@ describe("parseSendgridWebhookContent", () => {
     form.set("from", "sender@example.com");
     form.set(
       "envelope",
-      JSON.stringify({ from: "sender@example.com", to: ["agent@dust.team"] })
+      JSON.stringify({ from: "sender@example.com", to: ["agent@uday.team"] })
     );
     form.set(
       "attachment1",

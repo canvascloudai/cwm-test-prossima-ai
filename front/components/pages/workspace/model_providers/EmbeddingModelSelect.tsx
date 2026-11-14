@@ -2,6 +2,7 @@ import { EMBEDDING_PROVIDER_IDS } from "@app/types/assistant/models/embedding";
 import type { ModelProviderIdType } from "@app/types/assistant/models/types";
 import { PRETTIFIED_PROVIDER_NAMES } from "@app/types/provider_selection";
 import type { WorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   DropdownMenu,
@@ -9,8 +10,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
   SettingsList,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useEffect, useState } from "react";
 
 interface EmbeddingModelSelectProps {

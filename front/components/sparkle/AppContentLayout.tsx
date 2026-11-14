@@ -13,7 +13,7 @@ import { useAuth, useWorkspace } from "@app/lib/auth/AuthContext";
 import { MOBILE_DOCUMENT_SCROLL_CLASSES } from "@app/lib/documentScrollLayoutClasses";
 import { useIsMobile } from "@app/lib/swr/useIsMobile";
 import { FULL_SCREEN_HASH_PARAM } from "@app/types/conversation_side_panel";
-import { cn } from "@dust-tt/sparkle";
+import { cn } from "@uday-tt/sparkle";
 import type React from "react";
 import { lazy, Suspense } from "react";
 
@@ -86,7 +86,7 @@ export function AppContentLayout({ children }: AppContentLayoutProps) {
   const isFullScreen = fullScreenHash === "true";
 
   const hasTitleBar = !!title || hasTitle;
-  useDocumentTitle(pageTitle || `Dust - ${owner.name}`);
+  useDocumentTitle(pageTitle || `Uday - ${owner.name}`);
   useAppKeyboardShortcuts(owner);
   const { isNavigationBarOpen, setIsNavigationBarOpen } =
     useDesktopNavigation();

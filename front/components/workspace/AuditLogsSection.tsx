@@ -1,12 +1,11 @@
+import { AdminSectionAnchor } from "@app/components/layouts/AdminSectionAnchor";
 import { ADMIN_SECTION_IDS } from "@app/lib/admin/adminSectionIds";
 import type { AuditLogsPortal } from "@app/lib/api/audit/workos_audit";
 import { useOpenAuditLogsPortal } from "@app/lib/swr/workos";
 import type { LightWorkspaceType } from "@app/types/user";
-import { Button } from "@dust-tt/sparkle";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { Button } from "@uday-tt/sparkle";
 import { useState } from "react";
-
-import { AdminSectionAnchor } from "@app/components/layouts/AdminSectionAnchor";
 
 interface AuditLogsSectionProps {
   owner: LightWorkspaceType;

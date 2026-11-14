@@ -5,6 +5,7 @@ import type { DataSourceViewType } from "@app/types/data_source_view";
 import { isPdfContentType } from "@app/types/files";
 import { DocumentViewRawContentKey } from "@app/types/sheets";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Trans } from "@lingui/react/macro";
 import {
   Sheet,
   SheetContainer,
@@ -12,8 +13,7 @@ import {
   SheetHeader,
   SheetTitle,
   Spinner,
-} from "@dust-tt/sparkle";
-import { Trans } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useMemo } from "react";
 
 interface DataSourceViewDocumentModalProps {
@@ -136,15 +136,15 @@ export default function DataSourceViewDocumentModal({
                         </Trans>{" "}
                         <Trans>Spreadsheets do not expose raw contents.</Trans>{" "}
                         <Trans>
-                          They are made available in Dust via the `Table Query`
+                          They are made available in Uday via the `Table Query`
                           action in assistants.
                         </Trans>
                       </li>
                       <li>
                         <Trans>Otherwise, this is unexpected.</Trans>{" "}
                         <Trans>
-                          Please contact support@dust.tt for assistance on
-                          synchronizing the document.
+                          Please contact ashish@prossimatech.com for assistance
+                          on synchronizing the document.
                         </Trans>
                       </li>
                     </ul>

@@ -40,8 +40,8 @@ import { withTransaction } from "@app/lib/utils/sql_utils";
 import logger from "@app/logger/logger";
 import type { CreditUsageTarget } from "@app/types/api/credits/usage_status";
 import type {
-  SharedUsageLimit,
   SetSharedUsageLimitResponse,
+  SharedUsageLimit,
 } from "@app/types/api/groups/shared_usage_limit";
 import {
   MAX_SHARED_USAGE_LIMIT_AWU_CREDITS,

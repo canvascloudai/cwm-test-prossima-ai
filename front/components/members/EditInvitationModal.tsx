@@ -14,6 +14,7 @@ import { useWorkspaceGrantedRoles } from "@app/lib/swr/groups";
 import type { MembershipInvitationType } from "@app/types/membership_invitation";
 import type { ActiveRoleType, WorkspaceType } from "@app/types/user";
 import { isAdmin } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Mail01,
@@ -25,8 +26,7 @@ import {
   SheetHeader,
   SheetTitle,
   XClose,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useContext, useEffect, useState } from "react";
 
 export function EditInvitationModal({

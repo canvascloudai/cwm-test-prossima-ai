@@ -16,6 +16,7 @@ import type { RichSpaceType } from "@app/types/api/spaces";
 import { GLOBAL_AGENTS_SID } from "@app/types/assistant/assistant";
 import type { LightWorkspaceType } from "@app/types/user";
 import { resolveDefaultAgentId } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Avatar,
   Button,
@@ -25,8 +26,7 @@ import {
   InfoCircle,
   Tooltip,
   XCircle,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useCallback, useContext, useMemo } from "react";
 
 const DEFAULT_PILL_BASE_CLASSNAME =
@@ -68,8 +68,8 @@ export function PodSettingsCustomizationTab({
     useUnifiedAgentConfigurations({
       workspaceId: owner.sId,
     });
-  const dustAgent =
-    agentConfigurations.find((a) => a.sId === GLOBAL_AGENTS_SID.DUST) ?? null;
+  const udayAgent =
+    agentConfigurations.find((a) => a.sId === GLOBAL_AGENTS_SID.UDAY) ?? null;
 
   const isInheritingWorkspaceDefault =
     hasWorkspaceDefaultAgentFeature && !podMetadata?.defaultAgentId;
@@ -81,20 +81,20 @@ export function PodSettingsCustomizationTab({
   const displayedDefaultAgent =
     (resolvedDefaultAgentId &&
       agentConfigurations.find((a) => a.sId === resolvedDefaultAgentId)) ||
-    dustAgent;
+    udayAgent;
   const isDefaultAgentUnavailable =
     !isAgentConfigurationsLoading &&
     !isPodMetadataLoading &&
     !!podMetadata?.defaultAgentId &&
-    podMetadata.defaultAgentId !== GLOBAL_AGENTS_SID.DUST &&
+    podMetadata.defaultAgentId !== GLOBAL_AGENTS_SID.UDAY &&
     !agentConfigurations.some((a) => a.sId === podMetadata.defaultAgentId);
 
   const saveDefaultAgent = useCallback(
     async (agentId: string | null) => {
-      if (agentId && agentId !== GLOBAL_AGENTS_SID.DUST) {
+      if (agentId && agentId !== GLOBAL_AGENTS_SID.UDAY) {
         const confirmed = await confirm({
           title: t`Warning`,
-          message: t`Dust is designed to give your users the best experience by default. A custom default agent may not handle every request as reliably. Do you want to set it as the default anyway?`,
+          message: t`Uday is designed to give your users the best experience by default. A custom default agent may not handle every request as reliably. Do you want to set it as the default anyway?`,
           validateVariant: "warning",
           validateLabel: t`Yes`,
           cancelLabel: t`No`,
@@ -131,7 +131,7 @@ export function PodSettingsCustomizationTab({
     [doUpdateMetadata, defaultSkillIds]
   );
 
-  const defaultAgentName = displayedDefaultAgent?.name ?? "Dust";
+  const defaultAgentName = displayedDefaultAgent?.name ?? "Uday";
 
   const renderDefaultAgentPill = (interactive: boolean) => (
     <div
@@ -177,7 +177,7 @@ export function PodSettingsCustomizationTab({
               <Icon visual={InfoCircle} size="xs" />
             </span>
           }
-          label={t`This Pod's default agent isn't available to you, so Dust is used instead. Contact the editor of the Pod for more information.`}
+          label={t`This Pod's default agent isn't available to you, so Uday is used instead. Contact the editor of the Pod for more information.`}
         />
       )}
       {interactive && (

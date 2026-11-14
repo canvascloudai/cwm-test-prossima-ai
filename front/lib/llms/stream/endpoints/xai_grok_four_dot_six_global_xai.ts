@@ -1,11 +1,11 @@
-import { WithDustGrok46Config } from "@app/lib/llms/providers/xai/models/grok_four_dot_six";
-import { defineDustStreamEndpoint } from "@app/lib/llms/stream/dust_stream_endpoint";
+import { WithUdayGrok46Config } from "@app/lib/llms/providers/xai/models/grok_four_dot_six";
+import { defineUdayStreamEndpoint } from "@app/lib/llms/stream/uday_stream_endpoint";
 import { XaiGrokFourDotSixGlobalXaiStream } from "@app/lib/model_constructors/stream/endpoints/xai_grok_four_dot_six_global_xai";
 
-export class DustXaiGrokFourDotSixGlobalXaiStream extends WithDustGrok46Config(
+export class UdayXaiGrokFourDotSixGlobalXaiStream extends WithUdayGrok46Config(
   XaiGrokFourDotSixGlobalXaiStream
 ) {
   static readonly endpointFilter = {};
 }
 
-defineDustStreamEndpoint(DustXaiGrokFourDotSixGlobalXaiStream);
+defineUdayStreamEndpoint(UdayXaiGrokFourDotSixGlobalXaiStream);

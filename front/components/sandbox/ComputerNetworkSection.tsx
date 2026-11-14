@@ -5,8 +5,8 @@ import { SandboxScopeSelector } from "@app/components/sandbox/SandboxScopeSelect
 import { ADMIN_SECTION_IDS } from "@app/lib/admin/adminSectionIds";
 import { useWorkspace } from "@app/lib/auth/AuthContext";
 import { useEgressPolicyPods } from "@app/lib/swr/sandbox";
-import { ContentMessage, InfoCircle } from "@dust-tt/sparkle";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { ContentMessage, InfoCircle } from "@uday-tt/sparkle";
 import { useMemo, useState } from "react";
 
 interface ComputerNetworkSectionProps {

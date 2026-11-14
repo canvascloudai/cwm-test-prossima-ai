@@ -22,6 +22,10 @@ import type {
 } from "@app/types/sandbox/env_var";
 import { SANDBOX_ENV_VAR_KINDS } from "@app/types/sandbox/env_var";
 import type { LightWorkspaceType } from "@app/types/user";
+import { zodResolver } from "@hookform/resolvers/zod";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Chip,
@@ -45,13 +49,9 @@ import {
   Spinner,
   TextArea,
   Trash01,
-} from "@dust-tt/sparkle";
-import { zodResolver } from "@hookform/resolvers/zod";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
-import { useMemo, useState } from "react";
+} from "@uday-tt/sparkle";
 import type { ReactNode } from "react";
+import { useMemo, useState } from "react";
 import { useController, useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 

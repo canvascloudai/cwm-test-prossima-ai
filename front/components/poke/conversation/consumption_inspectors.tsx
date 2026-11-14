@@ -7,7 +7,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
   Spinner,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 
 interface PokeConversationConsumptionInspectorProps {
   conversationId: string;

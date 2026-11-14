@@ -30,17 +30,6 @@ import type { CouponType } from "@app/types/coupon";
 import type { BillingPeriod } from "@app/types/plan";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
 import type { LightWorkspaceType } from "@app/types/user";
-import {
-  Button,
-  CheckCircle,
-  Chip,
-  DustLogoSquare,
-  Icon,
-  Input,
-  Spinner,
-  Tag01,
-  XCircle,
-} from "@dust-tt/sparkle";
 import { zodResolver } from "@hookform/resolvers/zod";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg, plural } from "@lingui/core/macro";
@@ -50,6 +39,17 @@ import {
   EmbeddedCheckoutProvider,
 } from "@stripe/react-stripe-js";
 import { loadStripe } from "@stripe/stripe-js";
+import {
+  Button,
+  CheckCircle,
+  Chip,
+  Icon,
+  Input,
+  Spinner,
+  Tag01,
+  UdayLogoSquare,
+  XCircle,
+} from "@uday-tt/sparkle";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
@@ -500,7 +500,7 @@ export function CheckoutPage() {
       {/* Left pane: order summary + coupon */}
       <div className="flex w-full flex-col gap-14 overflow-y-auto bg-muted-background p-6 md:w-1/2 md:p-24">
         <div>
-          <Icon visual={DustLogoSquare} size="lg" />
+          <Icon visual={UdayLogoSquare} size="lg" />
         </div>
 
         <div className="flex flex-col gap-11">
@@ -833,10 +833,10 @@ function RightPane({
                 <Trans>
                   If the issue persists, contact us at{" "}
                   <a
-                    href="mailto:support@dust.tt"
+                    href="mailto:ashish@prossimatech.com"
                     className="text-primary underline"
                   >
-                    support@dust.tt
+                    ashish@prossimatech.com
                   </a>
                   .
                 </Trans>
@@ -916,10 +916,10 @@ function RightPane({
                   <Trans>
                     If the issue persists, contact us at{" "}
                     <a
-                      href="mailto:support@dust.tt"
+                      href="mailto:ashish@prossimatech.com"
                       className="text-primary underline"
                     >
-                      support@dust.tt
+                      ashish@prossimatech.com
                     </a>
                     .
                   </Trans>
@@ -953,10 +953,10 @@ function RightPane({
                   <Trans>
                     If the issue persists, contact us at{" "}
                     <a
-                      href="mailto:support@dust.tt"
+                      href="mailto:ashish@prossimatech.com"
                       className="text-primary underline"
                     >
-                      support@dust.tt
+                      ashish@prossimatech.com
                     </a>
                     .
                   </Trans>

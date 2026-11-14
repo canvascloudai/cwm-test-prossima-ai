@@ -1,6 +1,8 @@
 import { useBatchArchiveSkills } from "@app/lib/swr/skill_configurations";
 import type { SkillListItemType } from "@app/types/assistant/skill_configuration";
 import type { LightWorkspaceType } from "@app/types/user";
+import { plural } from "@lingui/core/macro";
+import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Dialog,
@@ -11,9 +13,7 @@ import {
   DialogHeader,
   DialogTitle,
   DialogTrigger,
-} from "@dust-tt/sparkle";
-import { plural } from "@lingui/core/macro";
-import { Plural, Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useState } from "react";
 
 export type ArchivableSkill = Pick<SkillListItemType, "sId"> & {

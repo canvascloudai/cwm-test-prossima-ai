@@ -1,14 +1,14 @@
 import { useSkillBuilderContext } from "@app/components/skill_builder/SkillBuilderContext";
-import type { SkillBuilderFormData } from "@app/components/skill_builder/skillBuilderFormSchema";
 import { SkillSuggestionCard } from "@app/components/skill_builder/SkillSuggestionCard";
+import type { SkillBuilderFormData } from "@app/components/skill_builder/skillBuilderFormSchema";
 import {
   usePatchSkillSuggestions,
   useSkillSuggestions,
 } from "@app/hooks/useSkillSuggestions";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
 import type { SkillSuggestionType } from "@app/types/suggestions/skill_suggestion";
-import { Lightbulb04, ScrollArea, Spinner } from "@dust-tt/sparkle";
 import { Trans } from "@lingui/react/macro";
+import { Lightbulb04, ScrollArea, Spinner } from "@uday-tt/sparkle";
 import { useCallback, useState } from "react";
 import { useFormContext } from "react-hook-form";
 
@@ -156,7 +156,7 @@ export function SkillBuilderSuggestionsPanel({
         </h2>
         <p className="text-sm text-muted-foreground">
           <Trans>
-            Dust continuously analyses conversations using this skill to suggest
+            Uday continuously analyses conversations using this skill to suggest
             improvements.
           </Trans>
         </p>

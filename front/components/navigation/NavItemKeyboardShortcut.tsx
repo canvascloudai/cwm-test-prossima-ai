@@ -1,4 +1,4 @@
-import { cn, KeyboardShortcut } from "@dust-tt/sparkle";
+import { cn, KeyboardShortcut } from "@uday-tt/sparkle";
 
 const KEY_CAP_CLASS_NAME = cn(
   "inline-flex h-5 min-w-5 items-center justify-center rounded border px-1",

@@ -100,7 +100,7 @@ export const WithSectionHeaders: Story = {
         title="@SalesFr"
         visual={
           <Avatar
-            visual="https://dust.tt/static/droidavatar/Droid_Indigo_4.jpg"
+            visual="https://uday.prossimatech.com/static/droidavatar/Droid_Indigo_4.jpg"
             size="sm"
           />
         }
@@ -137,7 +137,7 @@ export const WithActions: Story = {
         action={<SliderToggle />}
         visual={<ContextItem.Visual visual={GithubLogo} />}
       >
-        <ContextItem.Description description="Repositories dust-tt/dust and dust-tt/sparkle." />
+        <ContextItem.Description description="Repositories uday-tt/uday and uday-tt/sparkle." />
       </ContextItem>
       <ContextItem
         title="@SalesFr"
@@ -151,7 +151,7 @@ export const WithActions: Story = {
         }
         visual={
           <Avatar
-            visual="https://dust.tt/static/droidavatar/Droid_Indigo_4.jpg"
+            visual="https://uday.prossimatech.com/static/droidavatar/Droid_Indigo_4.jpg"
             size="sm"
           />
         }
@@ -197,7 +197,7 @@ export const WithMetadata: Story = {
         <div className="py-2">
           <Chip label="Syncing…" color="info" size="sm" isBusy />
         </div>
-        <ContextItem.Description description="Repositories dust-tt/dust and dust-tt/sparkle." />
+        <ContextItem.Description description="Repositories uday-tt/uday and uday-tt/sparkle." />
       </ContextItem>
     </ContextItem.List>
   ),

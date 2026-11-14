@@ -42,12 +42,12 @@ import { assertNever } from "@app/types/shared/utils/assert_never";
 import { removeNulls } from "@app/types/shared/utils/general";
 import type {
   ConversationForDataSourceSyncType,
-  // oxlint-disable-next-line dust/enforceClientTypesInPublicApi -- useful to convert for sync
-} from "@dust-tt/client";
+  // oxlint-disable-next-line uday/enforceClientTypesInPublicApi -- useful to convert for sync
+} from "@uday-tt/client";
 import {
   ConversationForDataSourceSyncSchema,
-  // oxlint-disable-next-line dust/enforceClientTypesInPublicApi -- useful to convert for sync
-} from "@dust-tt/client";
+  // oxlint-disable-next-line uday/enforceClientTypesInPublicApi -- useful to convert for sync
+} from "@uday-tt/client";
 import type { WhereOptions } from "sequelize";
 
 // Helper type to map viewType to the correct message type

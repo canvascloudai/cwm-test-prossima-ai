@@ -8,8 +8,8 @@ import {
   frameSlideshowContentType,
   frameV2ContentType,
 } from "@app/types/files";
-import { Spinner } from "@dust-tt/sparkle";
 import { Trans } from "@lingui/react/macro";
+import { Spinner } from "@uday-tt/sparkle";
 
 interface PublicInteractiveContentContainerProps {
   shareToken: string;

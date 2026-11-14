@@ -3,7 +3,6 @@ import {
   CLOSING_TAG_REGEX,
   OPENING_TAG_REGEX,
 } from "@app/components/editor/extensions/agent_builder/instructionBlockUtils";
-import { ChevronDown, ChevronRight, Chip, cn } from "@dust-tt/sparkle";
 import { InputRule } from "@tiptap/core";
 import { Slice } from "@tiptap/pm/model";
 import { Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
@@ -13,6 +12,7 @@ import {
   NodeViewWrapper,
   ReactNodeViewRenderer,
 } from "@tiptap/react";
+import { ChevronDown, ChevronRight, Chip, cn } from "@uday-tt/sparkle";
 import type React from "react";
 import { useEffect, useRef, useState } from "react";
 

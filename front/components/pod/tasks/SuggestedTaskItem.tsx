@@ -6,14 +6,14 @@ import {
 } from "@app/components/pod/tasks/TaskSubComponents";
 import type { PodTaskType } from "@app/types/project_task";
 import type { LightWorkspaceType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import {
   AnimatedText,
   Button,
   Checkbox,
   cn,
   TypingAnimation,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { memo, useState } from "react";
 
 interface SuggestedTaskItemProps {

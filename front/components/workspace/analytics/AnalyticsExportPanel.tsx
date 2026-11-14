@@ -6,6 +6,9 @@ import { WorkspaceAnalyticsTimeRangeSelector } from "@app/components/workspace/a
 import { useDownloadCsv } from "@app/hooks/useDownloadCsv";
 import { ADMIN_SECTION_IDS } from "@app/lib/admin/adminSectionIds";
 import { ONE_DAY_MS } from "@app/types/shared/utils/date_utils";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   DropdownMenu,
@@ -13,10 +16,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
   SettingsList,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useState } from "react";
 
 type ExportTable =
@@ -68,7 +68,7 @@ export function AnalyticsExportPanel({
 
   const csvDownload = useDownloadCsv({
     url: `/api/w/${workspaceId}/analytics/export?table=${table}&startDate=${start}&endDate=${end}`,
-    filename: `dust_${table}_${start}_${end}.csv`,
+    filename: `uday_${table}_${start}_${end}.csv`,
   });
 
   const selectedTable = EXPORT_TABLES.find(

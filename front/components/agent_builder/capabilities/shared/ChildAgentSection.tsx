@@ -1,9 +1,12 @@
 import { useAgentBuilderContext } from "@app/components/agent_builder/AgentBuilderContext";
 import type { MCPFormData } from "@app/components/agent_builder/agentBuilderFormSchema";
 import { ConfigurationSectionContainer } from "@app/components/agent_builder/capabilities/shared/ConfigurationSectionContainer";
-import { getAgentDisplayDescription } from "@app/lib/dust_provided_descriptions";
 import { useAgentConfigurations } from "@app/lib/swr/assistants";
+import { getAgentDisplayDescription } from "@app/lib/uday_provided_descriptions";
 import type { LightAgentConfigurationType } from "@app/types/assistant/agent";
+import { PencilIcon } from "@heroicons/react/20/solid";
+import { useLingui } from "@lingui/react/macro";
+import type { ColumnDef } from "@tanstack/react-table";
 import {
   Avatar,
   Button,
@@ -13,10 +16,7 @@ import {
   InfoCircle,
   SearchInput,
   Spinner,
-} from "@dust-tt/sparkle";
-import { PencilIcon } from "@heroicons/react/20/solid";
-import { useLingui } from "@lingui/react/macro";
-import type { ColumnDef } from "@tanstack/react-table";
+} from "@uday-tt/sparkle";
 import { useMemo, useState } from "react";
 import { useController } from "react-hook-form";
 

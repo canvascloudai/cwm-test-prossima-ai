@@ -2,6 +2,7 @@ import { useAppRouter } from "@app/lib/platform";
 import type { LightAgentConfigurationType } from "@app/types/assistant/agent";
 import { GLOBAL_AGENTS_SID } from "@app/types/assistant/assistant";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Dialog,
   DialogContainer,
@@ -10,8 +11,7 @@ import {
   DialogHeader,
   DialogTitle,
   SliderToggle,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 
 type GlobalAgentActionProps = {
   agent: Pick<LightAgentConfigurationType, "sId" | "name" | "status">;
@@ -90,7 +90,7 @@ export function GlobalAgentAction({
                   onClick: () => setShowDisabledFreeWorkspacePopup(null),
                 }}
                 rightButtonProps={{
-                  label: t`Check Dust plans`,
+                  label: t`Check Uday plans`,
                   variant: "primary",
                   onClick: () => {
                     void router.push(`/w/${owner.sId}/subscription`);

@@ -1,8 +1,8 @@
 "use client";
 
-import { SparkleI18nProvider } from "@dust-tt/sparkle/i18n";
 import { setupI18n } from "@lingui/core";
 import { I18nProvider } from "@lingui/react";
+import { SparkleI18nProvider } from "@uday-tt/sparkle/i18n";
 import type { VizCatalog } from "@viz/app/lib/i18n/catalogs";
 import type { ReactNode } from "react";
 import { useEffect, useMemo } from "react";

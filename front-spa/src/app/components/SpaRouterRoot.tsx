@@ -1,11 +1,11 @@
-import { RootLayout } from "@dust-tt/front/components/app/RootLayout";
-import { SparkleLocaleProvider } from "@dust-tt/front/components/app/SparkleLocaleProvider";
-import { ErrorBoundary } from "@dust-tt/front/components/error_boundary/ErrorBoundary";
-import { GlobalErrorFallback } from "@dust-tt/front/components/error_boundary/GlobalErrorFallback";
-import { i18n } from "@dust-tt/front/lib/i18n/i18n";
-import { SparkleContext } from "@dust-tt/sparkle";
 import { I18nProvider } from "@lingui/react";
 import { ReactRouterLinkWrapper } from "@spa/lib/ReactRouterLinkWrapper";
+import { RootLayout } from "@uday-tt/front/components/app/RootLayout";
+import { SparkleLocaleProvider } from "@uday-tt/front/components/app/SparkleLocaleProvider";
+import { ErrorBoundary } from "@uday-tt/front/components/error_boundary/ErrorBoundary";
+import { GlobalErrorFallback } from "@uday-tt/front/components/error_boundary/GlobalErrorFallback";
+import { i18n } from "@uday-tt/front/lib/i18n/i18n";
+import { SparkleContext } from "@uday-tt/sparkle";
 import type { createBrowserRouter } from "react-router-dom";
 import { RouterProvider } from "react-router-dom";
 

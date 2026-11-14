@@ -1,12 +1,12 @@
 import { buildCollabExtensions } from "@app/components/editor/document/collabExtensions";
 import { documentSchema } from "@app/components/editor/document/content";
-import { loadDfm } from "@app/components/editor/document/dfm_persistence";
 import { getMarkedCommentIds } from "@app/components/editor/document/DocumentCommentAnchor";
 import {
   getDocumentComments,
   getDocumentJSONComments,
   withoutDocumentJSONComments,
 } from "@app/components/editor/document/DocumentComments";
+import { loadDfm } from "@app/components/editor/document/dfm_persistence";
 import { useDocumentEditor } from "@app/components/editor/document/useDocumentEditor";
 import type { CommentChannel } from "@app/lib/client/collab/comments";
 import type { DfmComment } from "@app/lib/markdown/dfm";

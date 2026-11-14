@@ -2,17 +2,6 @@ import type { ConsumptionTopRow } from "@app/hooks/useConsumptionTop";
 import type { ConsumptionPeriodSelection } from "@app/lib/analytics/consumption_period";
 import type { ConsumptionAnalyticsScope } from "@app/lib/analytics/consumption_scope";
 import type { ConsumptionScopeFilter } from "@app/types/api/analytics/consumption";
-import {
-  ArrowDown,
-  ArrowUp,
-  ChevronSelectorVertical,
-  Collapsible,
-  CollapsibleContent,
-  cn,
-  DataTable,
-  Icon,
-  LoadingBlock,
-} from "@dust-tt/sparkle";
 import type {
   ColumnDef,
   OnChangeFn,
@@ -24,6 +13,17 @@ import {
   getSortedRowModel,
   useReactTable,
 } from "@tanstack/react-table";
+import {
+  ArrowDown,
+  ArrowUp,
+  ChevronSelectorVertical,
+  Collapsible,
+  CollapsibleContent,
+  cn,
+  DataTable,
+  Icon,
+  LoadingBlock,
+} from "@uday-tt/sparkle";
 import type { ComponentType } from "react";
 import { Fragment } from "react";
 import type { ConsumptionAttributionBreakdownProps } from "./ConsumptionAttributionBreakdown";
@@ -129,7 +129,8 @@ export interface ConsumptionAttributionRowsTableProps {
   onSortingChange: OnChangeFn<SortingState>;
 }
 
-interface ConsumptionAttributionRowsTableViewProps extends ConsumptionAttributionRowsTableProps {
+interface ConsumptionAttributionRowsTableViewProps
+  extends ConsumptionAttributionRowsTableProps {
   BreakdownComponent: ComponentType<ConsumptionAttributionBreakdownProps>;
 }
 

@@ -1,13 +1,13 @@
-import { WithDustClaudeHaikuFiveDotFiveConfig } from "@app/lib/llms/providers/anthropic/models/claude_haiku_five_dot_five";
-import { defineDustStreamEndpoint } from "@app/lib/llms/stream/dust_stream_endpoint";
+import { WithUdayClaudeHaikuFiveDotFiveConfig } from "@app/lib/llms/providers/anthropic/models/claude_haiku_five_dot_five";
+import { defineUdayStreamEndpoint } from "@app/lib/llms/stream/uday_stream_endpoint";
 import { AnthropicClaudeHaikuFiveDotFiveGlobalAnthropicStream } from "@app/lib/model_constructors/stream/endpoints/anthropic_claude_haiku_five_dot_five_global_anthropic";
 
-export class DustAnthropicClaudeHaikuFiveDotFiveGlobalAnthropicStream extends WithDustClaudeHaikuFiveDotFiveConfig(
+export class UdayAnthropicClaudeHaikuFiveDotFiveGlobalAnthropicStream extends WithUdayClaudeHaikuFiveDotFiveConfig(
   AnthropicClaudeHaikuFiveDotFiveGlobalAnthropicStream
 ) {
   static readonly endpointFilter = {};
 }
 
-defineDustStreamEndpoint(
-  DustAnthropicClaudeHaikuFiveDotFiveGlobalAnthropicStream
+defineUdayStreamEndpoint(
+  UdayAnthropicClaudeHaikuFiveDotFiveGlobalAnthropicStream
 );

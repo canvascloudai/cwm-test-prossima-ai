@@ -1,5 +1,5 @@
-import { ArrowRight, Button, cn, KeyboardShortcut } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { ArrowRight, Button, cn, KeyboardShortcut } from "@uday-tt/sparkle";
 import React from "react";
 
 interface ItemRowProps {

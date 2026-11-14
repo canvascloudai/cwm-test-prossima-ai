@@ -2,9 +2,9 @@
 # Usage: bin/leak-check <run_id> [--delete]
 # Lists GCP resources and E2B sandboxes left by a run; exits 1 if any. Matches only on the run's
 # label or its cluster name, never on broader name patterns (other people's experiments share
-# dust-dev). --delete removes leftover network resources, disks and sandboxes.
+# uday-dev). --delete removes leftover network resources, disks and sandboxes.
 source "$(dirname "$0")/lib.sh"
-require_dust_dev
+require_uday_dev
 
 RUN_ID="${1:?run_id required}"
 DELETE="${2:-}"

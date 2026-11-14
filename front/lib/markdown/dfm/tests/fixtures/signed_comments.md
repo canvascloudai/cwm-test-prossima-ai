@@ -9,7 +9,7 @@
 
 Can we make it Friday?
 
-::message{author=agent:dust name="@dust" at=2026-10-05T09:13:02.500Z}
+::message{author=agent:uday name="@Uday" at=2026-10-05T09:13:02.500Z}
 
 Friday works, the last fix lands Thursday night.
 :::

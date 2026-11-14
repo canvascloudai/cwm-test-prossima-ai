@@ -1,7 +1,13 @@
 import { ConfirmContext } from "@app/components/Confirm";
-import { seatTypeDisplayName } from "@app/components/workspace/billing/seatTypeUtils";
 import { BulkChangeSeatModal } from "@app/components/workspace/BulkChangeSeatModal";
+import { seatTypeDisplayName } from "@app/components/workspace/billing/seatTypeUtils";
 import { CreditLimitInput } from "@app/components/workspace/CreditLimitInput";
+import type { GroupBudgetOrderRow } from "@app/components/workspace/GroupBudgetOrderTab";
+import {
+  GroupBudgetOrderBanner,
+  GroupBudgetOrderTab,
+} from "@app/components/workspace/GroupBudgetOrderTab";
+import { GroupSeatPickerDropdown } from "@app/components/workspace/GroupSeatPickerDropdown";
 import {
   applyBudgetOrderMoves,
   countEarlierGroupsSharingMembers,
@@ -9,12 +15,6 @@ import {
   isSameBudgetOrder,
   moveGroupPastVisibleNeighbor,
 } from "@app/components/workspace/group_budget_order";
-import type { GroupBudgetOrderRow } from "@app/components/workspace/GroupBudgetOrderTab";
-import {
-  GroupBudgetOrderBanner,
-  GroupBudgetOrderTab,
-} from "@app/components/workspace/GroupBudgetOrderTab";
-import { GroupSeatPickerDropdown } from "@app/components/workspace/GroupSeatPickerDropdown";
 import {
   parseCreditsInput,
   parseSharedUsageLimitInput,
@@ -34,6 +34,8 @@ import {
 import type { SharedUsageLimitWithUsage } from "@app/types/api/groups/shared_usage_limit";
 import type { GroupGrantableSeatType } from "@app/types/groups";
 import type { LightWorkspaceType } from "@app/types/user";
+import { plural } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import {
   Dialog,
   DialogContainer,
@@ -48,9 +50,7 @@ import {
   TabsList,
   TabsTrigger,
   Tooltip,
-} from "@dust-tt/sparkle";
-import { plural } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useContext, useEffect, useRef, useState } from "react";
 
 export interface EditGroupUsageGroup {

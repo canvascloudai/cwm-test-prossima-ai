@@ -19,10 +19,6 @@ import type {
   MCPServerViewLightType,
   MCPServerViewType,
 } from "@app/lib/api/mcp";
-import {
-  getAgentDisplayDescription,
-  getMcpServerViewDisplayDescription,
-} from "@app/lib/dust_provided_descriptions";
 import type { PreviewedAgentCapabilities } from "@app/lib/editor/preview_agent_suggestions";
 import { getSkillAvatarIcon } from "@app/lib/skill";
 import { useAgentConfiguration } from "@app/lib/swr/assistants";
@@ -30,16 +26,20 @@ import { useMCPServers, useMCPServerViews } from "@app/lib/swr/mcp_servers";
 import { useSkill } from "@app/lib/swr/skill_configurations";
 import { useAgentConfigurationSkills } from "@app/lib/swr/skills";
 import { useSpaces } from "@app/lib/swr/spaces";
+import {
+  getAgentDisplayDescription,
+  getMcpServerViewDisplayDescription,
+} from "@app/lib/uday_provided_descriptions";
 import type { AgentConfigurationType } from "@app/types/assistant/agent";
 import type { SkillType } from "@app/types/assistant/skill_configuration";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
 import { removeNulls } from "@app/types/shared/utils/general";
 import { asDisplayName } from "@app/types/shared/utils/string_utils";
 import type { LightWorkspaceType } from "@app/types/user";
-import { Avatar, Button, Command, Spinner, Tooltip } from "@dust-tt/sparkle";
 import type { MessageDescriptor } from "@lingui/core";
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { Avatar, Button, Command, Spinner, Tooltip } from "@uday-tt/sparkle";
 import sortBy from "lodash/sortBy";
 import uniqBy from "lodash/uniqBy";
 import type { ReactNode } from "react";
@@ -49,7 +49,7 @@ interface AssistantToolsSectionProps {
   agentConfiguration: AgentConfigurationType;
   previewedCapabilities: PreviewedAgentCapabilities | null;
   owner: LightWorkspaceType;
-  isDustAgent: boolean;
+  isUdayAgent: boolean;
 }
 
 const TOOLS_INITIAL_COUNT = 10;
@@ -67,22 +67,22 @@ function isActionData(
   return "avatar" in item;
 }
 
-const HIDDEN_DUST_ACTIONS = [
+const HIDDEN_UDAY_ACTIONS = [
   "toolsets",
   "agent_router",
   "data_sources_file_system",
   "data_warehouses",
 ] as const;
 
-// Since Dust is configured with one search for all, plus individual searches for each managed data source,
+// Since Uday is configured with one search for all, plus individual searches for each managed data source,
 // we hide these additional searches from the user in the UI to avoid displaying the same data source twice.
-// We use the `hidden_dust_search_` prefix to identify these additional searches.
-function isHiddenDustAction(action: MCPServerConfigurationType): boolean {
-  if (action.name.startsWith("hidden_dust_search_")) {
+// We use the `hidden_uday_search_` prefix to identify these additional searches.
+function isHiddenUdayAction(action: MCPServerConfigurationType): boolean {
+  if (action.name.startsWith("hidden_uday_search_")) {
     return true;
   }
   if (isServerSideMCPServerConfiguration(action)) {
-    return HIDDEN_DUST_ACTIONS.some((serverName) =>
+    return HIDDEN_UDAY_ACTIONS.some((serverName) =>
       matchesInternalMCPServerName(action.internalMCPServerId, serverName)
     );
   }
@@ -93,7 +93,7 @@ export function AssistantSkillsToolsSection({
   agentConfiguration,
   previewedCapabilities,
   owner,
-  isDustAgent,
+  isUdayAgent,
 }: AssistantToolsSectionProps) {
   const { t } = useLingui();
   const editedSections = useEditedAgentSections();
@@ -142,7 +142,7 @@ export function AssistantSkillsToolsSection({
     );
 
     const keptTools = agentConfiguration.actions
-      .filter((action) => (isDustAgent ? !isHiddenDustAction(action) : true))
+      .filter((action) => (isUdayAgent ? !isHiddenUdayAction(action) : true))
       .filter((action) => !isRemovedTool(action))
       .map((action) => renderOtherAction(t, action, serverViewsById));
 
@@ -155,7 +155,7 @@ export function AssistantSkillsToolsSection({
   }, [
     agentConfiguration.actions,
     serverViewsById,
-    isDustAgent,
+    isUdayAgent,
     previewedCapabilities,
     t,
   ]);

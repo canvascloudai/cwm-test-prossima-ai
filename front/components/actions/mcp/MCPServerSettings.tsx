@@ -22,6 +22,9 @@ import {
 import type { MCPOAuthUseCase } from "@app/types/oauth/lib";
 import { OAUTH_PROVIDER_NAMES } from "@app/types/oauth/lib";
 import type { LightWorkspaceType } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Chip,
@@ -30,10 +33,7 @@ import {
   RefreshCw02,
   Tooltip,
   XClose,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useMemo, useState } from "react";
 
 interface MCPServerSettingsProps {

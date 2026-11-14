@@ -8,11 +8,11 @@ describe("getDocumentEmbeddableFiles", () => {
       getDocumentEmbeddableFiles([
         FileSystemEntryFactory.file({
           path: "pod-p/Zoo/Zoo.tsx",
-          contentType: "application/vnd.dust.frame",
+          contentType: "application/vnd.uday.frame",
         }),
         FileSystemEntryFactory.file({
           path: "pod-p/Clock/Clock.tsx",
-          contentType: "application/vnd.dust.frame",
+          contentType: "application/vnd.uday.frame",
           fileId: null,
         }),
         FileSystemEntryFactory.file({
@@ -23,7 +23,7 @@ describe("getDocumentEmbeddableFiles", () => {
         FileSystemEntryFactory.file({
           path: "pod-p/Built.tsx",
           contentType: "text/plain",
-          fileResourceContentType: "application/vnd.dust.frame",
+          fileResourceContentType: "application/vnd.uday.frame",
         }),
         FileSystemEntryFactory.file({
           path: "pod-p/Built.bin",
@@ -31,7 +31,7 @@ describe("getDocumentEmbeddableFiles", () => {
         }),
         FileSystemEntryFactory.file({
           path: "pod-p/Revenue/manifest.json",
-          contentType: "application/vnd.dust.frame.v2+json",
+          contentType: "application/vnd.uday.frame.v2+json",
         }),
         FileSystemEntryFactory.file({
           path: "pod-p/notes.md",

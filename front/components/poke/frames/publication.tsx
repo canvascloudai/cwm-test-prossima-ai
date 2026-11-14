@@ -7,7 +7,7 @@ import {
 } from "@app/components/poke/shadcn/ui/table";
 import type { PokeFrameDetails } from "@app/lib/api/poke/frames";
 import { compareStrings } from "@app/lib/i18n/format";
-import { CodeBlock, File02, Folder, Tree } from "@dust-tt/sparkle";
+import { CodeBlock, File02, Folder, Tree } from "@uday-tt/sparkle";
 
 interface FramePublicationSectionProps {
   publication: PokeFrameDetails["publication"];

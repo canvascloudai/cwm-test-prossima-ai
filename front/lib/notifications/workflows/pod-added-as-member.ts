@@ -74,7 +74,7 @@ export function buildPodAddedAsMemberCopy(
   emailActionLabel: string;
 } {
   return {
-    emailSubject: i18n._(msg`[Dust] You were added to Pod "${podName}"`),
+    emailSubject: i18n._(msg`[Uday] You were added to Pod "${podName}"`),
     content: i18n._(
       msg`${userThatAddedYouFullname} added you to Pod "${podName}".`
     ),

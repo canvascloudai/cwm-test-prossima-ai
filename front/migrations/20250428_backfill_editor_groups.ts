@@ -6,7 +6,7 @@ import _ from "lodash";
 import { Op } from "sequelize";
 
 import { Authenticator } from "@app/lib/auth";
-import { DustError } from "@app/lib/error";
+import { UdayError } from "@app/lib/error";
 import { AgentConfigurationModel } from "@app/lib/models/agent/agent";
 import { GroupAgentModel } from "@app/lib/models/agent/group_agent";
 import { GroupResource } from "@app/lib/resources/group_resource";
@@ -71,7 +71,7 @@ async function backfillAgentEditorsGroup(
       assert(groupModel, "Group model not found");
       if (execute) {
         // If reusing this group-kind update, also update the denormalized
-        // group_vaults.groupKind. See https://github.com/dust-tt/dust/pull/29239.
+        // group_vaults.groupKind. See https://github.com/prossima-ai/Beta-App-ProssimaAI/pull/29239.
         await groupModel.update({
           kind: "agent_editors",
         });
@@ -132,7 +132,7 @@ async function backfillAgentEditorsGroup(
   if (execute && editorGroup) {
     if (!editorGroup.canWrite(auth)) {
       throw new Err(
-        new DustError(
+        new UdayError(
           "unauthorized",
           "Only `admins` are authorized to manage groups"
         )

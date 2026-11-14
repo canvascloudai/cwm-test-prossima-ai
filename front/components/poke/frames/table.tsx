@@ -4,8 +4,8 @@ import { PokeDataTable } from "@app/components/poke/shadcn/ui/data_table";
 import { usePokeFrames } from "@app/poke/swr/frames";
 import type { PokeConditionalFetchProps } from "@app/poke/swr/types";
 import type { LightWorkspaceType } from "@app/types/user";
-import { CheckboxWithText } from "@dust-tt/sparkle";
 import type { PaginationState } from "@tanstack/react-table";
+import { CheckboxWithText } from "@uday-tt/sparkle";
 import { useState } from "react";
 
 const PAGE_SIZE = 20;

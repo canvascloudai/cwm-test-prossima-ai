@@ -10,8 +10,8 @@ import { notifyNewProjectConversation } from "@app/lib/notifications/triggers/pr
 import { ConversationResource } from "@app/lib/resources/conversation_resource";
 import { launchDocumentCommentMentionWorkflow } from "@app/temporal/mentions_queue/client";
 import { makeDocumentCommentMentionWorkflowId } from "@app/temporal/mentions_queue/helpers";
-import { mockUserMessage } from "@app/tests/utils/conversation_test_factories";
 import { ConversationFactory } from "@app/tests/utils/ConversationFactory";
+import { mockUserMessage } from "@app/tests/utils/conversation_test_factories";
 import { createResourceTest } from "@app/tests/utils/generic_resource_tests";
 import { SpaceFactory } from "@app/tests/utils/SpaceFactory";
 import { GLOBAL_AGENTS_SID } from "@app/types/assistant/assistant";
@@ -59,10 +59,10 @@ const comment = (
   },
 });
 
-const DUST = `:mention[dust]{sId=${GLOBAL_AGENTS_SID.DUST}}`;
+const UDAY = `:mention[uday]{sId=${GLOBAL_AGENTS_SID.UDAY}}`;
 const YUKA = ":mention_user[Yuka]{sId=usr_yuka}";
 
-const MENTIONING = comment(`Can ${DUST} check this with ${YUKA}?`);
+const MENTIONING = comment(`Can ${UDAY} check this with ${YUKA}?`);
 
 const posted = (rank: number) =>
   new Ok({
@@ -99,7 +99,7 @@ describe("postCommentMention", () => {
 
   it("posts a mentioning comment to the file's conversation", async () => {
     const conversation = await ConversationFactory.create(auth, {
-      agentConfigurationId: GLOBAL_AGENTS_SID.DUST,
+      agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
       messagesCreatedAt: [],
     });
     const documentPath = `conversation-${conversation.sId}/plan.md`;
@@ -115,7 +115,7 @@ describe("postCommentMention", () => {
       postMock.mock.calls[0];
     expect(conversationResource.sId).toBe(conversation.sId);
     expect(context.origin).toBe("document_comment");
-    expect(mentions).toEqual([{ configurationId: GLOBAL_AGENTS_SID.DUST }]);
+    expect(mentions).toEqual([{ configurationId: GLOBAL_AGENTS_SID.UDAY }]);
     expect(content).toBe(
       `:document_comment[Ship on Thursday.]{id="c1" path="${documentPath}"}\n\n${MENTIONING.message.body}`
     );
@@ -127,11 +127,11 @@ describe("postCommentMention", () => {
 
     await postCommentMention(memberAuth, {
       documentPath,
-      newMessage: comment(`Over to ${DUST}.`, null),
+      newMessage: comment(`Over to ${UDAY}.`, null),
     });
 
     expect(postMock.mock.calls[0][1].content).toBe(
-      `:document_comment[]{id="c1" path="${documentPath}"}\n\nOver to ${DUST}.`
+      `:document_comment[]{id="c1" path="${documentPath}"}\n\nOver to ${UDAY}.`
     );
   });
 
@@ -209,18 +209,18 @@ describe("postCommentMention", () => {
 
   it("runs only the first agent mentioned, without the users mentioned", async () => {
     const conversation = await ConversationFactory.create(auth, {
-      agentConfigurationId: GLOBAL_AGENTS_SID.DUST,
+      agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
       messagesCreatedAt: [],
     });
     const claude = `:mention[claude]{sId=${GLOBAL_AGENTS_SID.CLAUDE_5_SONNET}}`;
 
     await postCommentMention(auth, {
       documentPath: `conversation-${conversation.sId}/plan.md`,
-      newMessage: comment(`${DUST} ${YUKA} ${claude} ${DUST} ${YUKA}`),
+      newMessage: comment(`${UDAY} ${YUKA} ${claude} ${UDAY} ${YUKA}`),
     });
 
     expect(postMock.mock.calls[0][1].mentions).toEqual([
-      { configurationId: GLOBAL_AGENTS_SID.DUST },
+      { configurationId: GLOBAL_AGENTS_SID.UDAY },
     ]);
   });
 
@@ -245,7 +245,7 @@ describe("postCommentMention", () => {
 
   it("posts only when the conversation is idle, and waits while it is busy", async () => {
     const conversation = await ConversationFactory.create(auth, {
-      agentConfigurationId: GLOBAL_AGENTS_SID.DUST,
+      agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
       messagesCreatedAt: [],
     });
     postMock.mockResolvedValue(
@@ -271,7 +271,7 @@ describe("postCommentMention", () => {
 
   it("drops, without retrying, a comment whose post fails", async () => {
     const conversation = await ConversationFactory.create(auth, {
-      agentConfigurationId: GLOBAL_AGENTS_SID.DUST,
+      agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
       messagesCreatedAt: [],
     });
     postMock.mockResolvedValue(

@@ -1,7 +1,7 @@
 import { PokeConsumptionPreview } from "@app/components/poke/analytics/PokeConsumptionPreview";
 import { useWorkspace } from "@app/lib/auth/AuthContext";
 import { usePokePageMetadata } from "@app/poke/swr/currentPage";
-import { LinkWrapper } from "@dust-tt/sparkle";
+import { LinkWrapper } from "@uday-tt/sparkle";
 
 export function AnalyticsPage() {
   const owner = useWorkspace();

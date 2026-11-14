@@ -1,15 +1,15 @@
 import { ContextUsageIndicator } from "@app/components/assistant/conversation/input_bar/ContextUsageIndicator";
-import type { InputBarAction } from "@app/components/assistant/conversation/input_bar/inputBarActions";
 import { InputBarAttachmentsPicker } from "@app/components/assistant/conversation/input_bar/InputBarAttachmentsPicker";
 import { InputBarButtons } from "@app/components/assistant/conversation/input_bar/InputBarButtons";
+import type { PendingInputText } from "@app/components/assistant/conversation/input_bar/InputBarContext";
+import { InputBarModelPicker } from "@app/components/assistant/conversation/input_bar/InputBarModelPicker";
+import { InputBarSpacesPicker } from "@app/components/assistant/conversation/input_bar/InputBarSpacesPicker";
+import type { InputBarAction } from "@app/components/assistant/conversation/input_bar/inputBarActions";
 import {
   INPUT_BAR_COMPACT_CONTENT_ENTER_ANIMATION_CLASSES,
   INPUT_BAR_COMPACT_PILL_INNER_CLASSES,
   INPUT_BAR_COMPACT_PREVIEW_CLASSES,
 } from "@app/components/assistant/conversation/input_bar/inputBarCompactStyles";
-import type { PendingInputText } from "@app/components/assistant/conversation/input_bar/InputBarContext";
-import { InputBarModelPicker } from "@app/components/assistant/conversation/input_bar/InputBarModelPicker";
-import { InputBarSpacesPicker } from "@app/components/assistant/conversation/input_bar/InputBarSpacesPicker";
 import {
   getPastedAttachmentChipTitle,
   getPastedFileName,
@@ -27,12 +27,6 @@ import {
   getInputBarSlashMenuMode,
 } from "@app/components/editor/extensions/input_bar/InputBarSlashSuggestionTypes";
 import { SKILL_NODE_TYPE } from "@app/components/editor/extensions/input_bar/SkillNode";
-import type { SelectSpacesSlashCommand } from "@app/components/editor/extensions/shared/slash_suggestion/selectSpacesSlashCommand";
-import {
-  isSelectSpacesSlashCommand,
-  SELECT_SPACES_SLASH_COMMAND_ACTION,
-} from "@app/components/editor/extensions/shared/slash_suggestion/selectSpacesSlashCommand";
-import type { SlashCommand } from "@app/components/editor/extensions/shared/slash_suggestion/SlashCommandDropdown";
 import type {
   RunCommandSlashCommand,
   SkillSlashCommand,
@@ -46,6 +40,12 @@ import {
   SELECT_SKILL_SLASH_COMMAND_ACTION,
   SELECT_TOOL_SLASH_COMMAND_ACTION,
 } from "@app/components/editor/extensions/shared/SlashCommandCapabilitiesItems";
+import type { SlashCommand } from "@app/components/editor/extensions/shared/slash_suggestion/SlashCommandDropdown";
+import type { SelectSpacesSlashCommand } from "@app/components/editor/extensions/shared/slash_suggestion/selectSpacesSlashCommand";
+import {
+  isSelectSpacesSlashCommand,
+  SELECT_SPACES_SLASH_COMMAND_ACTION,
+} from "@app/components/editor/extensions/shared/slash_suggestion/selectSpacesSlashCommand";
 import { KNOWLEDGE_NODE_TYPE } from "@app/components/editor/extensions/skill_builder/KnowledgeNode";
 import { knowledgeNodeToItem } from "@app/components/editor/extensions/skill_builder/KnowledgeNodeTypes";
 import type { CustomEditorProps } from "@app/components/editor/input_bar/useCustomEditor";
@@ -100,6 +100,10 @@ import type { DataSourceViewContentNode } from "@app/types/data_source_view";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
 import type { SpaceType } from "@app/types/space";
 import type { UserType, WorkspaceType } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
+import type { Editor } from "@tiptap/react";
 import {
   ArrowUp,
   BookOpen01,
@@ -121,11 +125,7 @@ import {
   TooltipRoot,
   TooltipTrigger,
   VoicePicker,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
-import type { Editor } from "@tiptap/react";
+} from "@uday-tt/sparkle";
 import type { BezierDefinition } from "framer-motion";
 import { animate, useReducedMotion } from "framer-motion";
 import type React from "react";
@@ -292,10 +292,10 @@ function hasActiveSelectionInEditor(
   const selection = window.getSelection();
   return Boolean(
     selection &&
-    !selection.isCollapsed &&
-    editorDom &&
-    selection.anchorNode &&
-    editorDom.contains(selection.anchorNode)
+      !selection.isCollapsed &&
+      editorDom &&
+      selection.anchorNode &&
+      editorDom.contains(selection.anchorNode)
   );
 }
 
@@ -894,7 +894,7 @@ const InputBarContainer = ({
         });
 
         const file = new File([text], filename, {
-          type: "text/vnd.dust.attachment.pasted",
+          type: "text/vnd.uday.attachment.pasted",
         });
 
         const uploaded = await fileUploaderService.handleFilesUpload([file]);
@@ -1048,7 +1048,7 @@ const InputBarContainer = ({
     const currentPastedIds = new Set(
       fileUploaderService.fileBlobs
         .filter(
-          (blob) => blob.contentType === "text/vnd.dust.attachment.pasted"
+          (blob) => blob.contentType === "text/vnd.uday.attachment.pasted"
         )
         .map((blob) => blob.id)
     );
@@ -1322,7 +1322,7 @@ const InputBarContainer = ({
       queueMicrotask(() => editorService.focusEnd());
     };
     const handleMessage = (event: MessageEvent) => {
-      if (event.data?.type === "DUST_SIDEBAR_SHOWN") {
+      if (event.data?.type === "UDAY_SIDEBAR_SHOWN") {
         queueMicrotask(() => editorService.focusEnd());
       }
     };
@@ -1604,7 +1604,7 @@ const InputBarContainer = ({
     !isDefaultAgentLoading &&
     !isAgentsLoading &&
     !!defaultAgentId &&
-    defaultAgentId !== GLOBAL_AGENTS_SID.DUST &&
+    defaultAgentId !== GLOBAL_AGENTS_SID.UDAY &&
     !agentsById.has(defaultAgentId);
 
   const contentEditableClasses = classNames(

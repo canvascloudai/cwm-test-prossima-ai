@@ -43,6 +43,7 @@ import { Err, Ok } from "@app/types/shared/result";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
 import { normalizeError } from "@app/types/shared/utils/error_utils";
 import type { LightWorkspaceType, UserType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   AlertCircle,
   Button,
@@ -56,8 +57,7 @@ import {
   SheetHeader,
   SheetTitle,
   Spinner,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import type React from "react";
 import type { SetStateAction } from "react";
 import {
@@ -619,7 +619,7 @@ function useVisualizationDataHandler({
               data,
               {
                 code: "not_supported",
-                // oxlint-disable-next-line dust/noRawErrorMessageInUi -- returned to the Frame's code, not shown in Dust's UI.
+                // oxlint-disable-next-line uday/noRawErrorMessageInUi -- returned to the Frame's code, not shown in Uday's UI.
                 message: referenceRes.error.message,
               },
               event.source,
@@ -821,8 +821,8 @@ export interface VisualizationActionIframeProps {
 
 /**
  * @cc [owner:flvndvd,label:product] frame-theme-independent-of-host
- * The iframe URL MUST omit Dust's theme so Frames use Viz's default theme.
- * Changes to Dust's theme MUST NOT change the iframe URL or remount the iframe.
+ * The iframe URL MUST omit Uday's theme so Frames use Viz's default theme.
+ * Changes to Uday's theme MUST NOT change the iframe URL or remount the iframe.
  */
 /**
  * @cc [owner:ykmsd,label:product] frame-locale-from-host

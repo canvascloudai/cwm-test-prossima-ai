@@ -23,9 +23,9 @@ describe("buildSeatAutoUpgradedEmailCopy", () => {
     );
 
     expect(fr.subject).toBe(
-      "[Dust] Ada est passé automatiquement à un siège max"
+      "[Uday] Ada est passé automatiquement à un siège max"
     );
-    expect(en.subject).toBe("[Dust] Ada was auto-upgraded to a max seat");
+    expect(en.subject).toBe("[Uday] Ada was auto-upgraded to a max seat");
   });
 
   it("pluralizes the digest copy for several members", async () => {
@@ -40,10 +40,10 @@ describe("buildSeatAutoUpgradedEmailCopy", () => {
     );
 
     expect(fr.subject).toBe(
-      "[Dust] 2 membres sont passés automatiquement à des sièges supérieurs"
+      "[Uday] 2 membres sont passés automatiquement à des sièges supérieurs"
     );
     expect(en.subject).toBe(
-      "[Dust] 2 members were auto-upgraded to higher seats"
+      "[Uday] 2 members were auto-upgraded to higher seats"
     );
   });
 });

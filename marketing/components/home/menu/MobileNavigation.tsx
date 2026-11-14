@@ -1,7 +1,7 @@
 import {
   Button,
   ChevronRight,
-  DustLogo,
+  UdayLogo,
   Menu01,
   ScrollArea,
   Sheet,
@@ -10,7 +10,7 @@ import {
   SheetTitle,
   SheetTrigger,
   XClose,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import { menuConfig } from "@marketing/components/home/menu/config";
 import { classNames } from "@marketing/lib/utils";
 import type { LinkProps } from "next/link";
@@ -41,7 +41,7 @@ export function MobileNavigation() {
             hideButton
           >
             <SheetTitle className="flex w-full items-center justify-between">
-              <DustLogo className="h-6 w-24" />
+              <UdayLogo className="h-6 w-24" />
               <Button
                 tooltip="Close menu"
                 size="sm"

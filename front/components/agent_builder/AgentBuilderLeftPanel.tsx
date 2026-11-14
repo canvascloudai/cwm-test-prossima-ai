@@ -6,15 +6,15 @@ import { AgentBuilderCapabilitiesBlock } from "@app/components/agent_builder/ski
 import { AgentBuilderSuggestedPromptsBlock } from "@app/components/agent_builder/suggested_prompts/AgentBuilderSuggestedPromptsBlock";
 import { AgentBuilderTriggersBlock } from "@app/components/agent_builder/triggers/AgentBuilderTriggersBlock";
 import { useDiscoveryHomepageOptIn } from "@app/hooks/useDiscoveryHomepageOptIn";
-import type { ButtonProps } from "@dust-tt/sparkle";
+import { useLingui } from "@lingui/react/macro";
+import type { ButtonProps } from "@uday-tt/sparkle";
 import {
   BarFooter,
   BarHeader,
   Button,
   ScrollArea,
   XClose,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import type { ReactNode } from "react";
 
 interface AgentBuilderLeftPanelProps {

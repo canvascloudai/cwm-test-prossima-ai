@@ -100,11 +100,11 @@ const GCS_CONCURRENCY = 4;
 const RETENTION_WORKSPACE_CONCURRENCY = 4;
 const WORKSPACE_DELETE_BATCH_SIZE = 1_000;
 const SANDBOX_FUNCTION_INVOCATION_DATA_VERSION = 2;
-const FUNCTION_WARM_ENABLED_ENV = "DUST_FUNCTION_WARM_ENABLED";
-const POD_USER_IDENTITY_ENV = "DUST_POD_USER_IDENTITY";
+const FUNCTION_WARM_ENABLED_ENV = "UDAY_FUNCTION_WARM_ENABLED";
+const POD_USER_IDENTITY_ENV = "UDAY_POD_USER_IDENTITY";
 
 // "admin" reads every invocation of the function without resolving a workspace user: poke
-// operators are dust superusers, not members of the workspace they inspect, so "viewer" would
+// operators are uday superusers, not members of the workspace they inspect, so "viewer" would
 // find no user and return nothing. Kept distinct from "system", which is reserved for paths that
 // already validated a server-owned invocation token.
 type SandboxFunctionInvocationReadAccess = "viewer" | "system" | "admin";
@@ -216,14 +216,14 @@ function safeParseStoredInvocationData(
   return new Ok(parseResult.data);
 }
 
-function dustAPIBaseUrlForSandbox(): string {
+function udayAPIBaseUrlForSandbox(): string {
   return isDevelopment() && config.getSandboxDevFrontHostName()
     ? `https://${config.getSandboxDevFrontHostName()}`
     : config.getApiBaseUrl();
 }
 
 function buildSandboxFunctionRunCommand(slug: string): string {
-  // dsbx resolves `function run <slug>` from `$DUST_FUNCTIONS_DIR` (typically via
+  // dsbx resolves `function run <slug>` from `$UDAY_FUNCTIONS_DIR` (typically via
   // the sibling `functions.tar`); results always come back on the exec's own stdout.
   return `${DSBX_BIN_PATH} function run --result-delivery stdout -- ${shellEscape(slug)}`;
 }
@@ -263,7 +263,8 @@ function getSandboxFunctionUserIdentity(
   };
 }
 
-export interface SandboxFunctionInvocationResource extends ReadonlyAttributesType<SandboxFunctionInvocationModel> {}
+export interface SandboxFunctionInvocationResource
+  extends ReadonlyAttributesType<SandboxFunctionInvocationModel> {}
 
 export class SandboxFunctionInvocationResource extends BaseResource<SandboxFunctionInvocationModel> {
   static model: ModelStaticWorkspaceAware<SandboxFunctionInvocationModel> =
@@ -812,11 +813,11 @@ export class SandboxFunctionInvocationResource extends BaseResource<SandboxFunct
       const command = buildSandboxFunctionRunCommand(sandboxFunction.slug);
       const inputEnvelope = {
         method: "POST",
-        url: `https://dust.local/sandbox-functions/${sandboxFunction.sId}/invocations/${this.sId}`,
+        url: `https://uday.local/sandbox-functions/${sandboxFunction.sId}/invocations/${this.sId}`,
         headers: {
           "content-type": "application/json",
-          "x-dust-sandbox-function-id": sandboxFunction.sId,
-          "x-dust-sandbox-function-invocation-id": this.sId,
+          "x-uday-sandbox-function-id": sandboxFunction.sId,
+          "x-uday-sandbox-function-invocation-id": this.sId,
         },
         ...(data.input === undefined
           ? {}
@@ -882,14 +883,14 @@ export class SandboxFunctionInvocationResource extends BaseResource<SandboxFunct
           return sandbox.exec(auth, command, {
             workingDirectory: SANDBOX_FUNCTION_WORKING_DIRECTORY,
             envVars: {
-              DUST_API_URL: `${dustAPIBaseUrlForSandbox()}/api/v1/w/${auth.getNonNullableWorkspace().sId}`,
-              DUST_FUNCTIONS_DIR: functionsDirectory,
+              UDAY_API_URL: `${udayAPIBaseUrlForSandbox()}/api/v1/w/${auth.getNonNullableWorkspace().sId}`,
+              UDAY_FUNCTIONS_DIR: functionsDirectory,
               [FRAME_PERSISTENT_FILES_DIR_ENV]:
                 getFramePersistentFilesMountPoint(frame.sId),
               // The app prefix comes from the slug, so `db("chat")` in the bundle resolves to this
               // app's own database without the source naming the app.
               ...databaseEnvVars,
-              DUST_SANDBOX_TOKEN: token,
+              UDAY_SANDBOX_TOKEN: token,
               // Durable functions may still spawn tool clients that inherit the function process's
               // native environment. Keep them cold until all tool calls read the invocation context;
               // fast functions cannot call tools and are safe to serve from a resident worker.
@@ -1672,7 +1673,7 @@ export class SandboxFunctionInvocationResource extends BaseResource<SandboxFunct
     scannedCount: number;
   }> {
     const rows = await this.model.findAll({
-      // oxlint-disable-next-line dust/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
+      // oxlint-disable-next-line uday/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
       dangerouslyBypassWorkspaceIsolationSecurity: true,
       attributes: ["id", "workspaceId", "gcsPath", "createdAt"],
       where: afterModelId ? { id: { [Op.gt]: afterModelId } } : {},

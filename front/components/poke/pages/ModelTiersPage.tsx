@@ -3,7 +3,7 @@ import { useWorkspace } from "@app/lib/auth/AuthContext";
 import { usePokePageMetadata } from "@app/poke/swr/currentPage";
 import { usePokeMemberModelTiers } from "@app/poke/swr/model_tiers";
 import { getModelsTierDisplayName } from "@app/types/assistant/models/model_tiers";
-import { LinkWrapper, Spinner } from "@dust-tt/sparkle";
+import { LinkWrapper, Spinner } from "@uday-tt/sparkle";
 
 export function ModelTiersPage() {
   const owner = useWorkspace();

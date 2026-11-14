@@ -1,6 +1,6 @@
 import type { ConnectorProvider } from "@app/types/data_source";
-// oxlint-disable-next-line dust/enforceClientTypesInPublicApi -- existing usage
-import type { DustMimeType } from "@dust-tt/client";
+// oxlint-disable-next-line uday/enforceClientTypesInPublicApi -- existing usage
+import type { UdayMimeType } from "@uday-tt/client";
 
 import type {
   LegacyLightMessageType,
@@ -27,8 +27,8 @@ export type ContentFragmentVersion = "superseded" | "latest";
 
 export type SupportedContentFragmentType =
   | AllSupportedFileContentType
-  | DustMimeType
-  | "dust-application/slack"; // Legacy
+  | UdayMimeType
+  | "uday-application/slack"; // Legacy
 
 export type ContentFragmentNodeData = {
   nodeId: string;

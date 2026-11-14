@@ -13,10 +13,10 @@ import {
   isThinkingOutput,
   isToolGeneratedFile,
 } from "@app/lib/actions/mcp_internal_actions/output_schemas";
-// oxlint-disable-next-line dust/enforceClientTypesInPublicApi -- existing usage
-import { INTERNAL_MIME_TYPES } from "@dust-tt/client";
-import { CodeBlock, Table } from "@dust-tt/sparkle";
 import { Trans, useLingui } from "@lingui/react/macro";
+// oxlint-disable-next-line uday/enforceClientTypesInPublicApi -- existing usage
+import { INTERNAL_MIME_TYPES } from "@uday-tt/client";
+import { CodeBlock, Table } from "@uday-tt/sparkle";
 
 export function MCPTablesQueryActionDetails({
   toolOutput,

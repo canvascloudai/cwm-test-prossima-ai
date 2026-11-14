@@ -26,7 +26,7 @@ export function PodLayout({ children, owner }: PodLayoutProps) {
     spaceId: activePodId,
   });
 
-  const pageTitle = spaceInfo ? `Dust - ${spaceInfo.name}` : "Dust";
+  const pageTitle = spaceInfo ? `Uday - ${spaceInfo.name}` : "Uday";
 
   useSetHasTitle(!!activePodId);
   useSetPageTitle(pageTitle);
@@ -52,7 +52,7 @@ function UncaughtPodErrorFallback() {
       title={t`Something unexpected happened`}
       message={[
         t`Try refreshing the page to continue.`,
-        t`Still having trouble? Reach out at support@dust.tt`,
+        t`Still having trouble? Reach out at ashish@prossimatech.com`,
       ]}
     />
   );

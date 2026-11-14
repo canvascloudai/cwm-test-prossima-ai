@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const TEAM_DOMAIN = "https://dust.cloudflareaccess.com";
+const TEAM_DOMAIN = "https://uday.cloudflareaccess.com";
 const AUD = "test-aud-tag";
 
 const jwtVerifyMock = vi.hoisted(() => vi.fn());
@@ -75,7 +75,7 @@ describe("cloudflare_access", () => {
     it("returns identity when JWT verifies", async () => {
       jwtVerifyMock.mockResolvedValue({
         payload: {
-          email: "Seb@dust.tt",
+          email: "Seb@prossimatech.com",
           name: "Seb",
           sub: "cf-sub-1",
         },
@@ -84,7 +84,7 @@ describe("cloudflare_access", () => {
       const identity = await verifyCloudflareAccessJwt("valid.jwt.token");
 
       expect(identity).toEqual({
-        email: "seb@dust.tt",
+        email: "seb@prossimatech.com",
         name: "Seb",
         sub: "cf-sub-1",
       });
@@ -118,7 +118,7 @@ describe("cloudflare_access", () => {
     it("reuses the JWKS client across calls", async () => {
       jwtVerifyMock.mockResolvedValue({
         payload: {
-          email: "seb@dust.tt",
+          email: "seb@prossimatech.com",
           sub: "cf-sub-1",
         },
       });

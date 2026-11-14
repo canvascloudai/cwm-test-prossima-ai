@@ -15,7 +15,7 @@ const loadSkillFile = ({
   // Package resolution works in both source and bundled server entry points.
   content: readFileSync(
     require.resolve(
-      `@dust-tt/front/lib/resources/skill/code_defined/global/frames/assets/${assetName}`
+      `@uday-tt/front/lib/resources/skill/code_defined/global/frames/assets/${assetName}`
     ),
     "utf8"
   ),

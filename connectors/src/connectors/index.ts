@@ -1,6 +1,5 @@
 import { BigQueryConnectorManager } from "@connectors/connectors/bigquery";
 import { ConfluenceConnectorManager } from "@connectors/connectors/confluence";
-import { DustProjectConnectorManager } from "@connectors/connectors/dust_project";
 import { GithubConnectorManager } from "@connectors/connectors/github";
 import { GongConnectorManager } from "@connectors/connectors/gong";
 import { GoogleDriveConnectorManager } from "@connectors/connectors/google_drive";
@@ -16,6 +15,7 @@ import { SalesforceConnectorManager } from "@connectors/connectors/salesforce";
 import { SlackConnectorManager } from "@connectors/connectors/slack";
 import { SlackBotConnectorManager } from "@connectors/connectors/slack_bot";
 import { SnowflakeConnectorManager } from "@connectors/connectors/snowflake";
+import { UdayProjectConnectorManager } from "@connectors/connectors/uday_project";
 import { WebcrawlerConnectorManager } from "@connectors/connectors/webcrawler";
 import { ZendeskConnectorManager } from "@connectors/connectors/zendesk";
 import type {
@@ -24,8 +24,8 @@ import type {
   SlackConfigurationType,
   WebCrawlerConfiguration,
 } from "@connectors/types";
-import type { ConnectorProvider, Result } from "@dust-tt/client";
-import { assertNever } from "@dust-tt/client";
+import type { ConnectorProvider, Result } from "@uday-tt/client";
+import { assertNever } from "@uday-tt/client";
 
 type ConnectorManager =
   | NotionConnectorManager
@@ -38,7 +38,7 @@ type ConnectorManager =
   | GithubConnectorManager
   | GoogleDriveConnectorManager
   | SnowflakeConnectorManager
-  | DustProjectConnectorManager;
+  | UdayProjectConnectorManager;
 
 export function getConnectorManager({
   connectorProvider,
@@ -78,8 +78,8 @@ export function getConnectorManager({
       return new SalesforceConnectorManager(connectorId);
     case "gong":
       return new GongConnectorManager(connectorId);
-    case "dust_project":
-      return new DustProjectConnectorManager(connectorId);
+    case "uday_project":
+      return new UdayProjectConnectorManager(connectorId);
     default:
       assertNever(connectorProvider);
   }
@@ -92,7 +92,7 @@ export function createConnector({
   | {
       connectorProvider: Exclude<
         ConnectorProvider,
-        "webcrawler" | "slack" | "slack_bot" | "dust_project"
+        "webcrawler" | "slack" | "slack_bot" | "uday_project"
       >;
       params: {
         dataSourceConfig: DataSourceConfig;
@@ -117,7 +117,7 @@ export function createConnector({
       };
     }
   | {
-      connectorProvider: "dust_project";
+      connectorProvider: "uday_project";
       params: {
         dataSourceConfig: DataSourceConfig;
         connectionId: string;
@@ -157,8 +157,8 @@ export function createConnector({
       return SalesforceConnectorManager.create(params);
     case "gong":
       return GongConnectorManager.create(params);
-    case "dust_project":
-      return DustProjectConnectorManager.create(params);
+    case "uday_project":
+      return UdayProjectConnectorManager.create(params);
     default:
       assertNever(connectorProvider);
   }

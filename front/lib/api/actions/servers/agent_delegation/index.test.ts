@@ -4,8 +4,8 @@ import {
   GENERIC_RUN_AGENT_TOOL_SCHEMA,
 } from "@app/lib/api/actions/servers/run_agent/metadata";
 import type { Authenticator } from "@app/lib/auth";
-import { INTERNAL_MIME_TYPES } from "@dust-tt/client";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { INTERNAL_MIME_TYPES } from "@uday-tt/client";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
@@ -45,20 +45,20 @@ describe("agent_delegation", () => {
     await client.close();
   });
 
-  it.each(["run-agent", "handoff"] as const)(
-    "accepts %s execution mode",
-    (executionMode) => {
-      expect(
-        z.object(GENERIC_RUN_AGENT_TOOL_SCHEMA).safeParse({
-          agentId: "agent_123",
-          description: "Summarize the work.",
-          query: "Summarize the work.",
-          executionMode: {
-            value: executionMode,
-            mimeType: INTERNAL_MIME_TYPES.TOOL_INPUT.ENUM,
-          },
-        }).success
-      ).toBe(true);
-    }
-  );
+  it.each([
+    "run-agent",
+    "handoff",
+  ] as const)("accepts %s execution mode", (executionMode) => {
+    expect(
+      z.object(GENERIC_RUN_AGENT_TOOL_SCHEMA).safeParse({
+        agentId: "agent_123",
+        description: "Summarize the work.",
+        query: "Summarize the work.",
+        executionMode: {
+          value: executionMode,
+          mimeType: INTERNAL_MIME_TYPES.TOOL_INPUT.ENUM,
+        },
+      }).success
+    ).toBe(true);
+  });
 });

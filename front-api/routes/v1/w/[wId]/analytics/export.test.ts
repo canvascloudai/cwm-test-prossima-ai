@@ -154,7 +154,8 @@ vi.mock("@app/lib/api/analytics/feedback_export", async () => ({
           createdAt: "2024-06-01 10:00:00",
           assistantId: "agent-1",
           assistantName: "TestAgent",
-          conversationUrl: "https://dust.tt/w/ws-1/conversation/conv-1",
+          conversationUrl:
+            "https://uday.prossimatech.com/w/ws-1/conversation/conv-1",
           userId: "user-1",
           userEmail: "alice@example.com",
           thumb: "up",
@@ -276,18 +277,15 @@ describe("GET /api/v1/w/[wId]/analytics/export", () => {
   it.each([
     ["2024-03-31", 200],
     ["2024-04-01", 400],
-  ])(
-    "caps messages exports at 90 days (endDate %s)",
-    async (endDate, status) => {
-      const { response } = await setupTest({
-        table: "messages",
-        startDate: "2024-01-01",
-        endDate,
-      });
+  ])("caps messages exports at 90 days (endDate %s)", async (endDate, status) => {
+    const { response } = await setupTest({
+      table: "messages",
+      startDate: "2024-01-01",
+      endDate,
+    });
 
-      expect(response.status).toBe(status);
-    }
-  );
+    expect(response.status).toBe(status);
+  });
 
   it("returns 405 for unsupported methods", async () => {
     for (const method of ["POST", "PUT", "DELETE", "PATCH"] as const) {
@@ -325,7 +323,7 @@ describe("GET /api/v1/w/[wId]/analytics/export", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("Content-Type")).toBe("text/csv");
     expect(response.headers.get("Content-Disposition")).toContain(
-      "dust_usage_metrics_2024-06-01_2024-06-30.csv"
+      "uday_usage_metrics_2024-06-01_2024-06-30.csv"
     );
     const csv = await response.text();
     expect(csv).toContain("date,messages,conversations,activeUsers");
@@ -429,7 +427,8 @@ describe("GET /api/v1/w/[wId]/analytics/export", () => {
       createdAt: "2024-06-01 10:00:00",
       assistantId: "agent-1",
       assistantName: "TestAgent",
-      conversationUrl: "https://dust.tt/w/ws-1/conversation/conv-1",
+      conversationUrl:
+        "https://uday.prossimatech.com/w/ws-1/conversation/conv-1",
       userId: "user-1",
       userEmail: "alice@example.com",
       thumb: "up",

@@ -4,8 +4,8 @@ import {
   CLAUDE_SONNET_5_5_MODEL_ID,
 } from "./anthropic";
 import {
-  GEMINI_3_5_FLASH_LITE_MODEL_ID,
   GEMINI_3_1_PRO_MODEL_ID,
+  GEMINI_3_5_FLASH_LITE_MODEL_ID,
   GEMINI_3_8_FLASH_MODEL_ID,
 } from "./google_ai_studio";
 import {

@@ -81,12 +81,12 @@ describe("annotations block parsing", () => {
 
   it("round-trips a message that mentions an agent", () => {
     const document = withMessage({
-      body: ":mention[@dust]{sId=abc} can you refine this?",
+      body: ":mention[@Uday]{sId=abc} can you refine this?",
     });
     const source = unwrap(serializeDfm(document));
 
     expect(source).toContain(
-      "\n\n:mention[@dust]{sId=abc} can you refine this?\n"
+      "\n\n:mention[@Uday]{sId=abc} can you refine this?\n"
     );
     expect(unwrap(parseDfm(source))).toEqual(document);
   });
@@ -384,12 +384,13 @@ describe("annotations block serialization", () => {
       withMessage({ createdAt: "2026-04-31T00:00:00.000Z" }),
       "without a valid timestamp",
     ],
-  ] satisfies [string, DfmDocument, string][])(
-    "refuses to serialize %s",
-    (_, document, message) => {
-      expectError(serializeDfm(document), message);
-    }
-  );
+  ] satisfies [
+    string,
+    DfmDocument,
+    string,
+  ][])("refuses to serialize %s", (_, document, message) => {
+    expectError(serializeDfm(document), message);
+  });
 });
 
 describe("dfmCommentSchema", () => {

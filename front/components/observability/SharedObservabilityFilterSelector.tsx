@@ -3,7 +3,10 @@ import { useObservabilityContext } from "@app/components/agent_builder/observabi
 import type { AgentVersionMarker } from "@app/lib/api/assistant/observability/version_markers";
 import { formatDateTime } from "@app/lib/i18n/format";
 import { useAgentVersionMarkers } from "@app/lib/swr/assistants";
-import type { ButtonSizeType } from "@dust-tt/sparkle";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg, plural } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
+import type { ButtonSizeType } from "@uday-tt/sparkle";
 import {
   Button,
   ButtonsSwitch,
@@ -13,10 +16,7 @@ import {
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuTrigger,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg, plural } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useEffect } from "react";
 
 function getVersionValue(

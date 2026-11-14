@@ -14,6 +14,8 @@ import {
 import type { SandboxAdminPod } from "@app/types/api/sandbox/egress_policy";
 import type { EgressPolicy } from "@app/types/sandbox/egress_policy";
 import type { LightWorkspaceType } from "@app/types/user";
+import { plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Building04,
   Button,
@@ -29,9 +31,7 @@ import {
   Spinner,
   Trash01,
   XClose,
-} from "@dust-tt/sparkle";
-import { plural } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import type { MouseEvent } from "react";
 import { useMemo, useState } from "react";
 

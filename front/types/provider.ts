@@ -6,7 +6,7 @@ export type ProviderType = {
   config: string;
 };
 
-export type DustManagedCredentialsType = {
+export type UdayManagedCredentialsType = {
   SERP_API_KEY?: string;
   BROWSERLESS_API_KEY?: string;
   FIRECRAWL_API_KEY?: string;
@@ -16,7 +16,7 @@ export type DustManagedCredentialsType = {
   EXA_API_KEY?: string;
 };
 
-export type CredentialsType = DustManagedCredentialsType & LLMCredentialsType;
+export type CredentialsType = UdayManagedCredentialsType & LLMCredentialsType;
 
 export const AzureOpenAIErrorResponseSchema = z.object({
   error: z.object({ message: z.string() }),

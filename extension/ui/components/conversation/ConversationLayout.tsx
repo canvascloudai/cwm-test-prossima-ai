@@ -4,6 +4,7 @@ import { AgentSidebarMenu } from "@app/components/assistant/conversation/Sidebar
 import { StatusBanners } from "@app/components/navigation/AppStatusBanner";
 import { SidebarContext } from "@app/components/sparkle/SidebarContext";
 import { useAuth } from "@app/lib/auth/AuthContext";
+import { useLingui } from "@lingui/react/macro";
 import {
   ArrowLeft,
   BarHeader,
@@ -13,8 +14,7 @@ import {
   SheetContent,
   SheetHeader,
   SheetTitle,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import type React from "react";
 import { useContext } from "react";
 import { useNavigate } from "react-router-dom";

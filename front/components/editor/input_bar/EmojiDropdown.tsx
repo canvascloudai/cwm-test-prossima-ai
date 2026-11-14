@@ -2,14 +2,14 @@ import type {
   EmojiDropdownOnKeyDown,
   EmojiDropdownProps,
 } from "@app/components/editor/input_bar/types";
+import type { EmojiMartData } from "@emoji-mart/data";
+import { Trans } from "@lingui/react/macro";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-} from "@dust-tt/sparkle";
-import type { EmojiMartData } from "@emoji-mart/data";
-import { Trans } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { init, SearchIndex } from "emoji-mart";
 import shuffle from "lodash/shuffle";
 import type React from "react";

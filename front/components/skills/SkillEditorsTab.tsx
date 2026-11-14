@@ -18,9 +18,9 @@ import type { SkillWithRelationsType } from "@app/types/assistant/skill_configur
 import { editorUserSchema } from "@app/types/editors";
 import { isEditorsSkillSuggestion } from "@app/types/suggestions/skill_suggestion";
 import type { UserType, WorkspaceType } from "@app/types/user";
-import { Button, Plus } from "@dust-tt/sparkle";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { Button, Plus } from "@uday-tt/sparkle";
 import { useMemo } from "react";
 import { useController, useForm } from "react-hook-form";
 import { z } from "zod";

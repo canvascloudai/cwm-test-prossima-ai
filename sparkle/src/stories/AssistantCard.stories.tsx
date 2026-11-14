@@ -59,7 +59,8 @@ const actionsMenu = (
 export const WithActionsMenu: Story = {
   args: {
     title: "supportExpert",
-    pictureUrl: "https://dust.tt/static/droidavatar/Droid_Pink_4.jpg",
+    pictureUrl:
+      "https://uday.prossimatech.com/static/droidavatar/Droid_Pink_4.jpg",
     subtitle: "By: Edouard Wautier",
     description:
       "Finds solutions from best-in-class tickets and internal procedures.",
@@ -76,8 +77,9 @@ export const WithActionsMenu: Story = {
 export const SecondaryVariant: Story = {
   args: {
     title: "docsWriter",
-    pictureUrl: "https://dust.tt/static/droidavatar/Droid_Yellow_4.jpg",
-    subtitle: "By: Dust",
+    pictureUrl:
+      "https://uday.prossimatech.com/static/droidavatar/Droid_Yellow_4.jpg",
+    subtitle: "By: Uday",
     description: "Drafts and reviews product documentation from your specs.",
     onClick: fn(),
     action: actionsMenu,
@@ -94,7 +96,8 @@ export const SecondaryVariant: Story = {
 export const LongContentTruncation: Story = {
   args: {
     title: "salesPipelineReviewAssistantEMEA",
-    pictureUrl: "https://dust.tt/static/droidavatar/Droid_Green_2.jpg",
+    pictureUrl:
+      "https://uday.prossimatech.com/static/droidavatar/Droid_Green_2.jpg",
     subtitle: "By: Edouard Wautier, Pierrette Louant, Fabienne Lescure",
     description:
       "Reviews open opportunities across the EMEA pipeline every morning, flags deals with no activity in the last fourteen days, summarizes blockers from CRM notes and call transcripts, and drafts follow-up emails for account executives to review before their stand-up meeting.",
@@ -114,19 +117,19 @@ export const CompactGrid: Story = {
       <CompactAssistantCard
         title="analyst"
         description="Self-service analytics agent for SQL queries, spreadsheets, data warehouses, and visualizations."
-        pictureUrl="https://dust.tt/static/droidavatar/Droid_Lime_3.jpg"
+        pictureUrl="https://uday.prossimatech.com/static/droidavatar/Droid_Lime_3.jpg"
         onClick={fn()}
       />
       <CompactAssistantCard
         title="codingBuddy"
         description="Assistant for code beginners. Get help writing code and getting started."
-        pictureUrl="https://dust.tt/static/droidavatar/Droid_Yellow_3.jpg"
+        pictureUrl="https://uday.prossimatech.com/static/droidavatar/Droid_Yellow_3.jpg"
         onClick={fn()}
       />
       <CompactAssistantCard
         title="supportExpert"
         description="Find solutions from best-in-class tickets and internal procedures."
-        pictureUrl="https://dust.tt/static/droidavatar/Droid_Pink_4.jpg"
+        pictureUrl="https://uday.prossimatech.com/static/droidavatar/Droid_Pink_4.jpg"
         onClick={fn()}
       />
     </CardGrid>
@@ -146,13 +149,13 @@ export const LargeListRows: Story = {
         title="@gpt4"
         description="OpenAI's most powerful and recent model (128k context)."
         onClick={fn()}
-        pictureUrl="https://dust.tt/static/systemavatar/gpt4_avatar_full.png"
+        pictureUrl="https://uday.prossimatech.com/static/systemavatar/gpt4_avatar_full.png"
         subtitle="Stanislas Polu, Pauline Pham, Henry Fontanier, Edouard Wautier"
       />
       <LargeAssistantCard
         title="@hiringPartner"
         description="Screens inbound applications against the role scorecard, drafts structured interview debriefs, and keeps the hiring committee up to date with a weekly summary of pipeline health, offer status, and candidate feedback across all open roles."
-        pictureUrl="https://dust.tt/static/droidavatar/Droid_Yellow_2.jpg"
+        pictureUrl="https://uday.prossimatech.com/static/droidavatar/Droid_Yellow_2.jpg"
         subtitle="Stanislas Polu"
         onClick={fn()}
       />

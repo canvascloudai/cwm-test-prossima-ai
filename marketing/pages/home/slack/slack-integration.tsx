@@ -1,4 +1,4 @@
-import { LegacyButton as Button } from "@dust-tt/sparkle";
+import { LegacyButton as Button } from "@uday-tt/sparkle";
 import {
   Grid,
   H1,
@@ -50,11 +50,12 @@ interface PainPoint {
 const INSTALLATION_STEPS: InstallationStep[] = [
   {
     number: "1.",
-    title: "Connect to Your Dust Workspace",
-    description: "Log in to Dust as a workspace admin at dust.tt.",
+    title: "Connect to Your Uday Workspace",
+    description:
+      "Log in to Uday as a workspace admin at uday.prossimatech.com.",
     image: {
       src: "/static/landing/slack/Login.png",
-      alt: "Dust login interface",
+      alt: "Uday login interface",
     },
   },
   {
@@ -69,16 +70,16 @@ const INSTALLATION_STEPS: InstallationStep[] = [
   },
   {
     number: "3.",
-    title: "Start Using Dust in Slack",
+    title: "Start Using Uday in Slack",
     description: (
       <>
-        Mention <span className="font-medium text-blue-600">@dust</span> in any
+        Mention <span className="font-medium text-blue-600">@Uday</span> in any
         Slack channel or send a direct message to get started immediately.
       </>
     ),
     image: {
       src: "/static/landing/slack/Slack.png",
-      alt: "Slack interface with Dust integration",
+      alt: "Slack interface with Uday integration",
     },
   },
 ];
@@ -102,7 +103,7 @@ const PAIN_POINTS: PainPoint[] = [
     icon: "/static/landing/industry/d-green.svg",
     title: "Smart automation that works for you",
     description:
-      "Connect Dust agents to Slack workflows for automated responses and proactive task management.",
+      "Connect Uday agents to Slack workflows for automated responses and proactive task management.",
     color: "green",
   },
 ];
@@ -131,7 +132,7 @@ function HeroSection() {
             mono
             className="mb-4 text-4xl font-medium leading-tight md:text-5xl lg:text-6xl xl:text-7xl"
           >
-            Dust app for <br />
+            Uday app for <br />
             Slack
           </H1>
           <P
@@ -164,7 +165,7 @@ function HeroSection() {
               <div className="relative z-10 mx-auto flex w-full items-center justify-center">
                 <img
                   src="/static/landing/slack/Incident_copilot_slack.png"
-                  alt="Slack integration preview showing Dust AI assistant in action"
+                  alt="Slack integration preview showing Uday AI assistant in action"
                   className="h-auto w-full max-w-lg rounded-2xl object-contain lg:max-w-xl xl:max-w-2xl"
                 />
               </div>
@@ -256,17 +257,17 @@ function InstallationSection() {
   );
 }
 
-// oxlint-disable-next-line dust/nextjsPageComponentNaming -- pre-existing
+// oxlint-disable-next-line uday/nextjsPageComponentNaming -- pre-existing
 export default function SlackIntegration() {
   const router = useRouter();
 
   return (
     <>
       <PageMetadata
-        title="Dust Slack Integration: AI-Powered Knowledge Hub"
-        description="Transform your Slack workspace into an AI-powered knowledge hub with the Dust app for Slack."
+        title="Uday Slack Integration: AI-Powered Knowledge Hub"
+        description="Transform your Slack workspace into an AI-powered knowledge hub with the Uday app for Slack."
         pathname={router.asPath}
-        ogImage="https://dust.tt/static/landing/hero_dust.png"
+        ogImage="https://uday.prossimatech.com/static/landing/hero_uday.png"
       />
 
       <div className="container flex w-full flex-col gap-16 px-2 py-2">

@@ -68,7 +68,7 @@ Completed and verified before resuming the full benchmark suites below.
 
 ## 8. Networked GCP evaluation
 
-- [x] Reuse the existing dust-dev nodes and native FDB configuration; isolate v3 builds and reports.
+- [x] Reuse the existing uday-dev nodes and native FDB configuration; isolate v3 builds and reports.
 - [x] Build and test natively on the workload VM; validate mounts at both freshness bounds.
 - [x] Run the full 10k untar/filesystem benchmark sequentially at 1s and 8s.
 - [x] Record both tables, drain, profiles, and topology; restore the interactive v2 services.

@@ -10,6 +10,8 @@ import type { WorkOSConnectionSyncStatus } from "@app/lib/types/workos";
 import type { PlanType } from "@app/types/plan";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
 import type { LightWorkspaceType, WorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
+import type { PaginationState } from "@tanstack/react-table";
 import {
   Button,
   Chip,
@@ -29,9 +31,7 @@ import {
   SheetTrigger,
   Spinner,
   Users01,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
-import type { PaginationState } from "@tanstack/react-table";
+} from "@uday-tt/sparkle";
 import type { ReactNode } from "react";
 import React, { useState } from "react";
 

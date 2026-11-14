@@ -6,6 +6,7 @@ import { formatTimestampToFriendlyDate } from "@app/lib/client/friendly_date";
 import { hasRelations } from "@app/lib/skill";
 import type { GetSkillWithRelationsResponseBody } from "@app/types/api/skills";
 import type { UserType, WorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Avatar,
   InfoCircle,
@@ -14,8 +15,7 @@ import {
   TabsList,
   TabsTrigger,
   Users01,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useMemo, useState } from "react";
 
 type SkillTabType = "info" | "editors";

@@ -1,4 +1,5 @@
 import type { GroupType } from "@app/types/groups";
+import { useLingui } from "@lingui/react/macro";
 import {
   Button,
   ButtonsSwitch,
@@ -8,8 +9,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
   SearchInput,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import type { ReactNode } from "react";
 
 interface UsageMembersSectionProps {

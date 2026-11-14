@@ -22,7 +22,7 @@ import {
   User01,
   Zap,
   Umbrella03,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import { cn } from "@sparkle/lib/utils";
 import {
   type ComponentType,

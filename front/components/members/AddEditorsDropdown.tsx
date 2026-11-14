@@ -1,6 +1,7 @@
 import type { SearchMemberWithWorkspaceType } from "@app/components/members/MemberSelectionTable";
 import { useSearchMembers } from "@app/lib/swr/memberships";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Avatar,
   DropdownMenu,
@@ -10,8 +11,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   Spinner,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import type { ReactElement } from "react";
 import { useState } from "react";
 

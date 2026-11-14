@@ -10,10 +10,10 @@ import type {
 } from "@app/scripts/seed/factories";
 import {
   createSeedContext,
-  WORKSPACE_SID,
   getFrameManifestPath,
   seedConversations,
   seedFrames,
+  WORKSPACE_SID,
 } from "@app/scripts/seed/factories";
 import { GLOBAL_AGENTS_SID } from "@app/types/assistant/assistant";
 import type { FileShareScope } from "@app/types/files";
@@ -142,7 +142,7 @@ makeScript(
       };
     });
     await seedConversations(ctx, conversations, {
-      defaultAgentId: GLOBAL_AGENTS_SID.DUST,
+      defaultAgentId: GLOBAL_AGENTS_SID.UDAY,
       additionalUsers: new Map([[ctx.user.sId, ctx.user]]),
     });
 

@@ -7,9 +7,9 @@ import {
 import type { FrameRuntimeImportName } from "@viz/app/lib/frame-runtime-imports";
 import type { VisualizationDataAPI } from "@viz/app/lib/visualization-api";
 import type { WriteFileParams } from "@viz/app/types";
-import * as dustFrame from "@viz/components/dust/frame";
-import * as dustSlideshowV1 from "@viz/components/dust/slideshow/v1";
-import * as dustSlideshowV2 from "@viz/components/dust/slideshow/v2";
+import * as udayFrame from "@viz/components/uday/frame";
+import * as udaySlideshowV1 from "@viz/components/uday/slideshow/v1";
+import * as udaySlideshowV2 from "@viz/components/uday/slideshow/v2";
 import * as shadcn from "@viz/components/ui";
 import * as utils from "@viz/lib/utils";
 import * as lucide from "lucide-react";
@@ -46,10 +46,10 @@ export function createFrameRuntimeImports({
     "@viz/lib/utils": utils,
     "lucide-react": lucide,
     "motion/react": motion,
-    "@dust/frame": dustFrame,
-    "@dust/slideshow/v1": dustSlideshowV1,
-    "@dust/slideshow/v2": dustSlideshowV2,
-    "@dust/react-hooks": {
+    "@Uday/frame": udayFrame,
+    "@Uday/slideshow/v1": udaySlideshowV1,
+    "@Uday/slideshow/v2": udaySlideshowV2,
+    "@Uday/react-hooks": {
       SandboxFunctionCallError,
       callFunction: (functionId: string, input?: unknown) =>
         dataAPI.callFunction(functionId, input),

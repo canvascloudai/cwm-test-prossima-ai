@@ -6,11 +6,6 @@ import {
   ConfluenceSpaceModel,
 } from "@connectors/lib/models/confluence";
 import {
-  DustProjectConfigurationModel,
-  DustProjectConversationModel,
-  DustProjectMountFileModel,
-} from "@connectors/lib/models/dust_project";
-import {
   GithubCodeDirectoryModel,
   GithubCodeFileModel,
   GithubCodeRepositoryModel,
@@ -72,6 +67,11 @@ import {
   SlackMessagesModel,
 } from "@connectors/lib/models/slack";
 import { SnowflakeConfigurationModel } from "@connectors/lib/models/snowflake";
+import {
+  UdayProjectConfigurationModel,
+  UdayProjectConversationModel,
+  UdayProjectMountFileModel,
+} from "@connectors/lib/models/uday_project";
 import {
   WebCrawlerConfigurationHeaderModel,
   WebCrawlerConfigurationModel,
@@ -157,12 +157,12 @@ async function main(): Promise<void> {
   await GongConfigurationModel.sync({ alter: true });
   await GongTranscriptModel.sync({ alter: true });
   await GongUserModel.sync({ alter: true });
-  await DustProjectConfigurationModel.sync({ alter: true });
-  await DustProjectConversationModel.sync({ alter: true });
-  await DustProjectMountFileModel.sync({ alter: true });
+  await UdayProjectConfigurationModel.sync({ alter: true });
+  await UdayProjectConversationModel.sync({ alter: true });
+  await UdayProjectMountFileModel.sync({ alter: true });
 
   // enable the `unaccent` extension
-  // oxlint-disable-next-line dust/noRawSql -- DB setup requires raw SQL for extensions
+  // oxlint-disable-next-line uday/noRawSql -- DB setup requires raw SQL for extensions
   await connectorsSequelize.query("CREATE EXTENSION IF NOT EXISTS unaccent;");
 
   await addSearchVectorTrigger(
@@ -201,7 +201,7 @@ async function addSearchVectorTrigger(
   functionName: string
 ) {
   // this creates/updates a function that will be called on every insert/update
-  // oxlint-disable-next-line dust/noRawSql -- add function
+  // oxlint-disable-next-line uday/noRawSql -- add function
   await sequelizeConnection.query(`
       CREATE OR REPLACE FUNCTION ${functionName}() RETURNS trigger AS $$
       begin
@@ -214,7 +214,7 @@ async function addSearchVectorTrigger(
     `);
 
   // this creates/updates a trigger that will call the function above
-  // oxlint-disable-next-line dust/noRawSql -- DB setup requires raw SQL for triggers
+  // oxlint-disable-next-line uday/noRawSql -- DB setup requires raw SQL for triggers
   await sequelizeConnection.query(`
       DO $$ BEGIN
         IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = '${triggerName}') THEN

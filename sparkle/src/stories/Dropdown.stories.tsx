@@ -106,7 +106,7 @@ export const Default: Story = {
             icon={() => (
               <Avatar
                 size="xs"
-                visual="https://dust.tt/static/droidavatar/Droid_Lime_3.jpg"
+                visual="https://uday.prossimatech.com/static/droidavatar/Droid_Lime_3.jpg"
               />
             )}
             label="@hello"
@@ -118,7 +118,7 @@ export const Default: Story = {
             icon={() => (
               <Avatar
                 size="xs"
-                visual="https://dust.tt/static/droidavatar/Droid_Pink_3.jpg"
+                visual="https://uday.prossimatech.com/static/droidavatar/Droid_Pink_3.jpg"
               />
             )}
             label="@helloWorld"
@@ -493,7 +493,7 @@ export const WithSearchbarHeader: Story = {
               value={searchText}
               onChange={setSearchText}
               name="search"
-              placeholder="Search in Dust"
+              placeholder="Search in Uday"
               button={<Button icon={Upload01} label="Upload File" />}
             />
           }
@@ -523,7 +523,7 @@ export const WithSearchbarHeader: Story = {
             <div className="flex h-full w-full items-center justify-center py-8">
               <div className="flex flex-col items-center justify-center gap-0 text-center text-base font-semibold text-primary-400">
                 <Icon visual={SearchMd} size="sm" />
-                Search in Dust
+                Search in Uday
               </div>
             </div>
           )}

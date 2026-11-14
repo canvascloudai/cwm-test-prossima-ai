@@ -20,8 +20,8 @@ import {
 } from "@app/lib/utils/router";
 import type { TemplateTagCodeType } from "@app/types/assistant/templates";
 import { isTemplateTagCodeArray } from "@app/types/assistant/templates";
-import { Button, Page, SearchInput } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { Button, Page, SearchInput } from "@uday-tt/sparkle";
 import type { ReactNode } from "react";
 import { useMemo, useState } from "react";
 
@@ -107,7 +107,7 @@ export function CreateAgentPage() {
         <div className="flex flex-col gap-6">
           <Page.Header
             title={t`Start with a template`}
-            description={t`Explore different ways to use Dust. Find a setup that works for you and make it your own.`}
+            description={t`Explore different ways to use Uday. Find a setup that works for you and make it your own.`}
           />
 
           <div className="flex flex-col gap-6">

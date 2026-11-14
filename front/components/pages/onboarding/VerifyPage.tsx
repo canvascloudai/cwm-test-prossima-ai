@@ -16,17 +16,17 @@ import {
 import { useAppRouter } from "@app/lib/platform";
 import { useAuthContext, useVerifyData } from "@app/lib/swr/workspaces";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
+import { plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
+import { Turnstile } from "@marsidev/react-turnstile";
 import {
   Button,
-  DustLogoSquare,
   Icon,
   Page,
   Spinner,
   Stars02,
-} from "@dust-tt/sparkle";
-import { plural } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
-import { Turnstile } from "@marsidev/react-turnstile";
+  UdayLogoSquare,
+} from "@uday-tt/sparkle";
 import type React from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Country } from "react-phone-number-input";
@@ -498,7 +498,7 @@ function PhoneInputStep({
               </div>
             ) : (
               <>
-                <DustLogoSquare className="-ml-11 h-10 w-32" />
+                <UdayLogoSquare className="-ml-11 h-10 w-32" />
                 <Page.Header title={t`Phone number`} />
                 <p className="-mt-4 text-muted-foreground">
                   <Trans>
@@ -663,7 +663,7 @@ function CaptchaStep({
       <div className="flex h-full flex-col justify-center">
         <Page.Horizontal>
           <Page.Vertical sizing="grow" gap="lg">
-            <DustLogoSquare className="-ml-11 h-10 w-32" />
+            <UdayLogoSquare className="-ml-11 h-10 w-32" />
             <Page.Header title={t`Verify you're human`} />
             <p className="-mt-4 text-muted-foreground">
               <Trans>
@@ -740,7 +740,7 @@ function WelcomeStep({ credits, onStartBuilding }: WelcomeStepProps) {
         <div className="flex max-w-xl flex-col items-center gap-6 text-center">
           <Icon visual={Stars02} size="lg" className="text-highlight-500" />
           <h1 className="text-4xl font-bold text-foreground">
-            <Trans>You're in. Welcome to Dust.</Trans>
+            <Trans>You're in. Welcome to Uday.</Trans>
           </h1>
           <p className="text-lg text-muted-foreground">
             <Trans>

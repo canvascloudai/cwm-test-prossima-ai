@@ -1,6 +1,6 @@
 import { TRACKING_AREAS, trackEvent } from "@app/lib/tracking";
-import { Button } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { Button } from "@uday-tt/sparkle";
 
 interface DiscoverButtonProps {
   onClick: () => void;

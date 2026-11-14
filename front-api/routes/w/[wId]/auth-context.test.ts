@@ -98,7 +98,7 @@ describe("GET /api/w/:wId/auth-context collab URL", () => {
 
   it("returns the cell's collab URL where it is deployed", async () => {
     vi.spyOn(config, "getCollabPublicUrl").mockReturnValue(
-      "wss://dust.tt/api/collab"
+      "wss://uday.prossimatech.com/api/collab"
     );
     const { workspace } = await createPrivateApiMockRequest();
 
@@ -106,6 +106,8 @@ describe("GET /api/w/:wId/auth-context collab URL", () => {
       `/api/w/${workspace.sId}/auth-context`
     );
 
-    expect((await response.json()).collabUrl).toBe("wss://dust.tt/api/collab");
+    expect((await response.json()).collabUrl).toBe(
+      "wss://uday.prossimatech.com/api/collab"
+    );
   });
 });

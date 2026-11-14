@@ -13,7 +13,7 @@ import {
   Folder,
   Link01,
   Trash01,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import { useState } from "react";
 
 import type {

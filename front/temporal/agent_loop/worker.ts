@@ -61,7 +61,7 @@ import TsconfigPathsPlugin from "tsconfig-paths-webpack-plugin";
 /**
  * @cc [owner:philipperolet,label:performance] below-pod-grace-period
  * `SHUTDOWN_GRACE_TIME_MS` MUST stay below the `terminationGracePeriodSeconds` of the agent loop
- * deployments (dust-infra `helm/applications/charts/front/values.yaml`), so that the worker
+ * deployments (uday-infra `helm/applications/charts/front/values.yaml`), so that the worker
  * finishes draining before Kubernetes sends SIGKILL.
  */
 const SHUTDOWN_GRACE_TIME_MS = 120 * 1_000;
@@ -109,7 +109,7 @@ async function runAgentLoopWorkerForQueue({
   const { connection, namespace } = await getTemporalAgentWorkerConnection();
 
   // Initialize LLMs instrumentation for the worker.
-  initializeOpenTelemetryInstrumentation({ serviceName: "dust-agent-loop" });
+  initializeOpenTelemetryInstrumentation({ serviceName: "uday-agent-loop" });
 
   const spanExporter = new NoopSpanExporter();
 

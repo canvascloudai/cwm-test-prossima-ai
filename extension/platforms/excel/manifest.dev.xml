@@ -6,10 +6,10 @@
   xsi:type="TaskPaneApp">
   <Id>2e7ea4d8-8dea-4d0a-b674-c783bf76c981</Id>
   <Version>1.0</Version>
-  <ProviderName>Dust</ProviderName>
+  <ProviderName>Uday</ProviderName>
   <DefaultLocale>en-US</DefaultLocale>
-  <DisplayName DefaultValue="Dust"/>
-  <Description DefaultValue="Dust in Excel."/>
+  <DisplayName DefaultValue="Uday"/>
+  <Description DefaultValue="Uday in Excel."/>
   <Hosts>
     <Host Name="Workbook"/>
   </Hosts>
@@ -23,26 +23,26 @@
         <DesktopFormFactor>
           <ExtensionPoint xsi:type="PrimaryCommandSurface">
             <OfficeTab id="TabHome">
-              <Group id="Dust.Group">
-                <Label resid="Dust.Label"/>
+              <Group id="Uday.Group">
+                <Label resid="Uday.Label"/>
                 <Icon>
-                  <bt:Image size="16" resid="Dust.Icon16"/>
-                  <bt:Image size="32" resid="Dust.Icon32"/>
-                  <bt:Image size="80" resid="Dust.Icon80"/>
+                  <bt:Image size="16" resid="Uday.Icon16"/>
+                  <bt:Image size="32" resid="Uday.Icon32"/>
+                  <bt:Image size="80" resid="Uday.Icon80"/>
                 </Icon>
-                <Control xsi:type="Button" id="Dust.Button">
-                  <Label resid="Dust.Label"/>
+                <Control xsi:type="Button" id="Uday.Button">
+                  <Label resid="Uday.Label"/>
                   <Supertip>
-                    <Title resid="Dust.Label"/>
-                    <Description resid="Dust.Tooltip"/>
+                    <Title resid="Uday.Label"/>
+                    <Description resid="Uday.Tooltip"/>
                   </Supertip>
                   <Icon>
-                    <bt:Image size="16" resid="Dust.Icon16"/>
-                    <bt:Image size="32" resid="Dust.Icon32"/>
-                    <bt:Image size="80" resid="Dust.Icon80"/>
+                    <bt:Image size="16" resid="Uday.Icon16"/>
+                    <bt:Image size="32" resid="Uday.Icon32"/>
+                    <bt:Image size="80" resid="Uday.Icon80"/>
                   </Icon>
                   <Action xsi:type="ShowTaskpane">
-                    <SourceLocation resid="Dust.Taskpane"/>
+                    <SourceLocation resid="Uday.Taskpane"/>
                   </Action>
                 </Control>
               </Group>
@@ -53,18 +53,18 @@
     </Hosts>
     <Resources>
       <bt:Images>
-        <bt:Image id="Dust.Icon16" DefaultValue="https://dust.tt/static/favicon.png"/>
-        <bt:Image id="Dust.Icon32" DefaultValue="https://dust.tt/static/favicon@2x.png"/>
-        <bt:Image id="Dust.Icon80" DefaultValue="https://dust.tt/static/favicon@3x.png"/>
+        <bt:Image id="Uday.Icon16" DefaultValue="https://uday.prossimatech.com/static/favicon.png"/>
+        <bt:Image id="Uday.Icon32" DefaultValue="https://uday.prossimatech.com/static/favicon@2x.png"/>
+        <bt:Image id="Uday.Icon80" DefaultValue="https://uday.prossimatech.com/static/favicon@3x.png"/>
       </bt:Images>
       <bt:Urls>
-        <bt:Url id="Dust.Taskpane" DefaultValue="https://localhost:3014/taskpane.html"/>
+        <bt:Url id="Uday.Taskpane" DefaultValue="https://localhost:3014/taskpane.html"/>
       </bt:Urls>
       <bt:ShortStrings>
-        <bt:String id="Dust.Label" DefaultValue="Dust"/>
+        <bt:String id="Uday.Label" DefaultValue="Uday"/>
       </bt:ShortStrings>
       <bt:LongStrings>
-        <bt:String id="Dust.Tooltip" DefaultValue="Open Dust."/>
+        <bt:String id="Uday.Tooltip" DefaultValue="Open Uday."/>
       </bt:LongStrings>
     </Resources>
   </VersionOverrides>

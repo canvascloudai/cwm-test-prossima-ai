@@ -3,8 +3,8 @@ import type { PendingToolCall } from "@app/components/assistant/conversation/typ
 import { getPendingToolCallKey } from "@app/components/assistant/conversation/types";
 import { getToolCallDisplayLabel } from "@app/lib/actions/tool_display_labels";
 import type { InlineActivityStep } from "@app/types/assistant/conversation";
-import { AnimatedText, Check, XCircle } from "@dust-tt/sparkle";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { AnimatedText, Check, XCircle } from "@uday-tt/sparkle";
 
 interface ChildAgentActivityTimelineProps {
   inlineActivitySteps: InlineActivityStep[];

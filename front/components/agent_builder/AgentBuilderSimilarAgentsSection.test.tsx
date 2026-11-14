@@ -1,9 +1,8 @@
+import { LightWorkspaceFactory } from "@app/tests/utils/LightWorkspaceFactory";
 import type { LightAgentConfigurationType } from "@app/types/assistant/agent";
 import { Err, Ok } from "@app/types/shared/result";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
-import { LightWorkspaceFactory } from "@app/tests/utils/LightWorkspaceFactory";
 import { AgentBuilderSimilarAgentsSection } from "./AgentBuilderSimilarAgentsSection";
 
 const owner = LightWorkspaceFactory.build({ sId: "w_1", role: "user" });

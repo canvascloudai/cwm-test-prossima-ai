@@ -3,14 +3,14 @@ import {
   seatTypeChipColor,
   seatTypeDisplayName,
 } from "@app/components/workspace/billing/seatTypeUtils";
+import { ModelTierPickerDropdown } from "@app/components/workspace/ModelTierPickerDropdown";
+import { ModelTiersInfoButton } from "@app/components/workspace/ModelTiersInfoModal";
 import {
   buildMemberEmailColumn,
   buildMemberNameColumn,
   MemberEmailSkeleton,
   MemberNameSkeleton,
 } from "@app/components/workspace/member_name_column";
-import { ModelTierPickerDropdown } from "@app/components/workspace/ModelTierPickerDropdown";
-import { ModelTiersInfoButton } from "@app/components/workspace/ModelTiersInfoModal";
 import {
   AT_POOL_LIMIT_BAR_CLASSES,
   getSeatBarClasses,
@@ -61,7 +61,17 @@ import {
 } from "@app/types/memberships";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
 import { ONE_DAY_MS } from "@app/types/shared/utils/date_utils";
-import type { DataTableSkeletonCellProps, MenuItem } from "@dust-tt/sparkle";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg, plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
+import type {
+  CellContext,
+  ColumnDef,
+  PaginationState,
+  RowSelectionState,
+  SortingState,
+} from "@tanstack/react-table";
+import type { DataTableSkeletonCellProps, MenuItem } from "@uday-tt/sparkle";
 import {
   Button,
   Chip,
@@ -79,17 +89,7 @@ import {
   ProgressBar,
   Spinner,
   Tooltip,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg, plural } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
-import type {
-  CellContext,
-  ColumnDef,
-  PaginationState,
-  RowSelectionState,
-  SortingState,
-} from "@tanstack/react-table";
+} from "@uday-tt/sparkle";
 import { useMemo, useRef, useState } from "react";
 
 const EMPTY_USER_MODEL_TIER_SELECTION_BY_USER_ID: Record<
@@ -1326,7 +1326,7 @@ function buildOffPaceColumn(t: Translate): ColumnDef<RowData, string> {
                 msg`Consuming credits ahead of the billing cycle's pace`
               ),
               critical: t(
-                msg`At this rate, this user will reach their limit before the cycle ends and lose access to Dust until it resets.`
+                msg`At this rate, this user will reach their limit before the cycle ends and lose access to Uday until it resets.`
               ),
             }}
           />

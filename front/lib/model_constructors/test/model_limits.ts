@@ -13,8 +13,8 @@ type Limits = {
 //
 //   - the `model_constructors` endpoint, which carries the REAL provider values
 //     and whose `contextSize`/`maxOutputTokens` are deliberately typed as
-//     `number` so the Dust layer can override them;
-//   - the `llms` dust endpoint, which applies the product caps;
+//     `number` so the Uday layer can override them;
+//   - the `llms` uday endpoint, which applies the product caps;
 //   - the legacy `ModelConfigurationType`, which the UI and prompt builder read;
 //   - `MODEL_PRICING`, which bills.
 //
@@ -23,30 +23,30 @@ type Limits = {
 // the authoritative figure is the provider doc URL quoted at each definition.
 export function itKeepsLimitsAndPricingConsistent({
   streamEndpoint,
-  dustStreamEndpoint,
+  udayStreamEndpoint,
   modelConfig,
   native,
-  dust,
+  uday,
 }: {
   streamEndpoint: Limits & { tokenPricing: TokenPricing };
-  dustStreamEndpoint: Limits;
+  udayStreamEndpoint: Limits;
   modelConfig: ModelConfigurationType;
   native: Limits;
-  dust: Limits;
+  uday: Limits;
 }) {
-  it("keeps the native limits on the endpoint and the Dust caps everywhere else", () => {
+  it("keeps the native limits on the endpoint and the Uday caps everywhere else", () => {
     expect(streamEndpoint.contextSize).toBe(native.contextSize);
     expect(streamEndpoint.maxOutputTokens).toBe(native.maxOutputTokens);
 
-    expect(dustStreamEndpoint.contextSize).toBe(dust.contextSize);
-    expect(dustStreamEndpoint.maxOutputTokens).toBe(dust.maxOutputTokens);
+    expect(udayStreamEndpoint.contextSize).toBe(uday.contextSize);
+    expect(udayStreamEndpoint.maxOutputTokens).toBe(uday.maxOutputTokens);
 
-    expect(modelConfig.contextSize).toBe(dust.contextSize);
-    expect(modelConfig.generationTokensCount).toBe(dust.maxOutputTokens);
+    expect(modelConfig.contextSize).toBe(uday.contextSize);
+    expect(modelConfig.generationTokensCount).toBe(uday.maxOutputTokens);
 
     // A cap may only ever narrow what the provider offers.
-    expect(dust.contextSize).toBeLessThanOrEqual(native.contextSize);
-    expect(dust.maxOutputTokens).toBeLessThanOrEqual(native.maxOutputTokens);
+    expect(uday.contextSize).toBeLessThanOrEqual(native.contextSize);
+    expect(uday.maxOutputTokens).toBeLessThanOrEqual(native.maxOutputTokens);
   });
 
   it("keeps token pricing synchronized between the endpoint and billing", () => {

@@ -5,7 +5,7 @@ import { McpService } from "@extension/shared/services/mcp";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 
 const CHROME_MCP_SERVER_NAME = "chrome-mcp-server";
-const CHROME_MCP_CLIENT_NAME = "dust-chrome-extension";
+const CHROME_MCP_CLIENT_NAME = "uday-chrome-extension";
 
 /**
  * Chrome-specific implementation of the MCP service.

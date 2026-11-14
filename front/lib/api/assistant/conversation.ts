@@ -103,7 +103,7 @@ import {
 } from "@app/lib/models/agent/conversation";
 import { triggerConversationUnreadNotifications } from "@app/lib/notifications/triggers/conversation-unread";
 import { notifyNewProjectConversation } from "@app/lib/notifications/triggers/project-new-conversation";
-import { isEnterpriseOrDust } from "@app/lib/plans/plan_codes";
+import { isEnterpriseOrUday } from "@app/lib/plans/plan_codes";
 import { computeEffectiveMessageLimit } from "@app/lib/plans/usage/limits";
 import { AgentMCPActionResource } from "@app/lib/resources/agent_mcp_action_resource";
 import { AgentResource } from "@app/lib/resources/agent_resource";
@@ -482,7 +482,7 @@ export function isUserMessageContextValid(
 
   const {
     "user-agent": userAgent,
-    "x-dust-extension-version": extensionVersion,
+    "x-uday-extension-version": extensionVersion,
     "x-zendesk-user-id": zendeskUserId,
   } = headers;
 
@@ -502,7 +502,7 @@ export function isUserMessageContextValid(
       );
     case "cli":
     case "cli_programmatic":
-      return authMethod === "oauth" && userAgent === "Dust CLI";
+      return authMethod === "oauth" && userAgent === "Uday CLI";
     case "extension":
       return authMethod === "oauth" && !!extensionVersion;
     case "raycast":
@@ -564,7 +564,7 @@ export async function postUserMessage(
     context,
     agenticMessageData,
     skipToolsValidation,
-    skipDustAutoMention,
+    skipUdayAutoMention,
     doNotAssociateUser,
     modelSelection,
     onlyWhenIdle = false,
@@ -576,7 +576,7 @@ export async function postUserMessage(
     agenticMessageData?: AgenticMessageData;
     skipToolsValidation: boolean;
     doNotAssociateUser?: boolean;
-    skipDustAutoMention?: boolean;
+    skipUdayAutoMention?: boolean;
     modelSelection?: ModelSelectionType;
     onlyWhenIdle?: boolean;
   }
@@ -643,13 +643,13 @@ export async function postUserMessage(
   // visibility decisions downstream depend on user intent, not on server-injected mentions.
   const explicitAgentMentions = mentions.filter(isAgentMention);
 
-  // Auto-inject @dust for mention-less web/extension messages in single-user conversations.
+  // Auto-inject @Uday for mention-less web/extension messages in single-user conversations.
   // Must run before the plan rate-limit check so the resulting agent message is counted.
   // Inject into the mentions side-channel only, do not prepend into content.
   // Note: the per-pod default agent is applied client-side via the input bar sticky mention,
   // so the normal pod flow sends an explicit mention and never reaches this backstop.
   if (
-    !skipDustAutoMention &&
+    !skipUdayAutoMention &&
     mentions.length === 0 &&
     (context.origin === "web" || context.origin === "extension")
   ) {
@@ -659,13 +659,13 @@ export async function postUserMessage(
       });
 
     if (!hasOtherHumans) {
-      const dustAgent = await AgentResource.fetchById(
+      const udayAgent = await AgentResource.fetchById(
         auth,
-        GLOBAL_AGENTS_SID.DUST
+        GLOBAL_AGENTS_SID.UDAY
       );
 
-      if (dustAgent && dustAgent.status === "active") {
-        mentions.push({ configurationId: dustAgent.sId });
+      if (udayAgent && udayAgent.status === "active") {
+        mentions.push({ configurationId: udayAgent.sId });
       }
     }
   }
@@ -1700,7 +1700,7 @@ export async function retryAgentMessage(
       status_code: 403,
       api_error: {
         type: "workspace_auth_error",
-        message: "The answer to a message posted by Dust cannot be retried.",
+        message: "The answer to a message posted by Uday cannot be retried.",
       },
     });
   }
@@ -2520,7 +2520,7 @@ export async function checkMessagesLimit(
       });
     }
 
-    const sidekickDailyLimit = isEnterpriseOrDust(auth.plan())
+    const sidekickDailyLimit = isEnterpriseOrUday(auth.plan())
       ? SIDEKICK_MESSAGE_RATE_LIMIT_PER_ACTOR_PER_DAY_ENTERPRISE
       : SIDEKICK_MESSAGE_RATE_LIMIT_PER_ACTOR_PER_DAY;
     const remaining = await rateLimiter({
@@ -2676,7 +2676,7 @@ export async function checkMessagesLimit(
             api_error: {
               type: "rate_limit_error",
               message:
-                "This API key has reached its credit spend limit. Please increase the limit in the Developers > API Keys section of the Dust dashboard.",
+                "This API key has reached its credit spend limit. Please increase the limit in the Developers > API Keys section of the Uday dashboard.",
             },
           });
         }

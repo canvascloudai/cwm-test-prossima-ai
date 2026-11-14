@@ -3,14 +3,14 @@ import { MCPServerHeaders } from "@app/components/actions/mcp/MCPServerHeaders";
 import { requiresBearerTokenConfiguration } from "@app/lib/actions/mcp_helper";
 import type { DefaultRemoteMCPServerConfig } from "@app/lib/actions/mcp_internal_actions/remote_servers";
 import type { MCPServerType } from "@app/lib/api/mcp";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Icon,
   InfoCircle,
   Label,
   SliderToggle,
   Tooltip,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useController, useFormContext } from "react-hook-form";
 
 interface CustomHeadersConfigurationSectionProps {

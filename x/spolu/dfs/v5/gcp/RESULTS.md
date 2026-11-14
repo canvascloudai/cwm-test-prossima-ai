@@ -1,4 +1,4 @@
-# Benchmark results — dfs v5 dust-dev
+# Benchmark results — dfs v5 uday-dev
 
 Run started **2026-10-07T06:08:32Z** and completed successfully: **all 24 timed checks, both full-content hash passes and final cleanup passed**, exit 0.
 Untar: **14.660s + 0.088s remaining durable client drain = 14.748s**.
@@ -6,7 +6,7 @@ Unmount including drain: 0.165s. Server mutation success means FDB committed; no
 
 ## Fixture and method
 
-- Existing dust-dev fixture: five n2-standard-8 VMs (8 vCPU / 32 GiB each). FUSE and DFS share the workload VM in us-central1-a and communicate over loopback. FDB traffic crosses the VPC.
+- Existing uday-dev fixture: five n2-standard-8 VMs (8 vCPU / 32 GiB each). FUSE and DFS share the workload VM in us-central1-a and communicate over loopback. FDB traffic crosses the VPC.
 - FDB 7.3.69: 18 processes across four hosts and three zones (us-central1-a, b, f), double replication, three coordinators, ssd-2. Cluster configuration is identical before/after and remained healthy. No cloud resources or FDB settings were changed; existing data and v2/v3/v4 sources/binaries were preserved.
 - Rust 1.98.1 release, Linux 7.0.0-1011-gcp x86-64, Python 3.13.5, ripgrep 14.1.1. Sources and build output are isolated in /opt/dfs/v5 and /target/v5. Tests, clippy, release build and unprivileged mounted checks passed before timing. No builds/tests overlapped measurements.
 - Same source and jd corpus as the [local run](../bench/RESULTS.md): 10,000 files, 100 directories, 177,499,149 document bytes, seed 42. Untar uses the uncompressed archive including manifest.json, 13 directories deep through /shared and an inherited grant.

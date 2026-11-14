@@ -108,16 +108,16 @@ msgid "Spreadsheets do not expose raw contents."
 msgstr "Les tableurs n’exposent pas de contenu brut."
 
 #: front/components/DataSourceViewDocumentModal.tsx
-msgid "They are made available in Dust via the `Table Query` action in assistants."
-msgstr "Ils sont accessibles dans Dust via l’action `Table Query` des agents."
+msgid "They are made available in Uday via the `Table Query` action in assistants."
+msgstr "Ils sont accessibles dans Uday via l’action `Table Query` des agents."
 
 #: front/components/DataSourceViewDocumentModal.tsx
 msgid "Otherwise, this is unexpected."
 msgstr "Sinon, ce n’est pas normal."
 
 #: front/components/DataSourceViewDocumentModal.tsx
-msgid "Please contact support@dust.tt for assistance on synchronizing the document."
-msgstr "Contactez support@dust.tt pour obtenir de l’aide sur la synchronisation du document."
+msgid "Please contact ashish@prossimatech.com for assistance on synchronizing the document."
+msgstr "Contactez ashish@prossimatech.com pour obtenir de l’aide sur la synchronisation du document."
 
 #: front/components/DataSourceViewDocumentModal.tsx
 msgid "Content of the document:"
@@ -164,8 +164,8 @@ msgid "Fair use principles for user seats"
 msgstr "Principes d’usage raisonnable des sièges utilisateur"
 
 #: front/components/FairUsageModal.tsx
-msgid "Each user seat at Dust is tied to a specific human user, and is destined to be used by that person only, for the purposes of typing and sending messages manually (as opposed to using programmatic methods such as scripts, API calls, etc. which is covered separately)."
-msgstr "Chaque siège utilisateur Dust est lié à une personne précise et doit être utilisé par elle seule, pour saisir et envoyer des messages manuellement (par opposition aux envois automatisés, comme les scripts ou les appels d’API, qui sont traités séparément)."
+msgid "Each user seat at Uday is tied to a specific human user, and is destined to be used by that person only, for the purposes of typing and sending messages manually (as opposed to using programmatic methods such as scripts, API calls, etc. which is covered separately)."
+msgstr "Chaque siège utilisateur Uday est lié à une personne précise et doit être utilisé par elle seule, pour saisir et envoyer des messages manuellement (par opposition aux envois automatisés, comme les scripts ou les appels d’API, qui sont traités séparément)."
 
 #: front/components/FairUsageModal.tsx
 msgid "To prevent abuse, a \"fair use\" limit applies to each user seat."
@@ -180,8 +180,8 @@ msgid "In particular, it is considered unfair to share a single seat between mul
 msgstr "En particulier, partager un même siège entre plusieurs personnes est considéré comme contraire à l’usage raisonnable."
 
 #: front/components/FairUsageModal.tsx
-msgid "Can messages be sent programmatically with Dust?"
-msgstr "Peut-on envoyer des messages via l’API avec Dust ?"
+msgid "Can messages be sent programmatically with Uday?"
+msgstr "Peut-on envoyer des messages via l’API avec Uday ?"
 
 #: front/components/FairUsageModal.tsx
 msgid "Yes, and this usage is encouraged."
@@ -192,12 +192,12 @@ msgid "However, such messages are not covered by individual user seats and fair 
 msgstr "Cependant, ces messages ne relèvent pas des sièges utilisateur individuels ni des limites d’usage raisonnable, et sont facturés séparément."
 
 #: front/components/FairUsageModal.tsx
-msgid "Dust plans already include monthly credits for programmatic usage, and more credits can be purchased if needed, see [Programmatic usage at Dust]({PROGRAMMATIC_USAGE_URL})."
-msgstr "Les forfaits Dust incluent déjà des crédits mensuels pour l’utilisation via l’API, et vous pouvez en acheter davantage si besoin. Voir [Utilisation via l’API chez Dust]({PROGRAMMATIC_USAGE_URL})."
+msgid "Uday plans already include monthly credits for programmatic usage, and more credits can be purchased if needed, see [Programmatic usage at Uday]({PROGRAMMATIC_USAGE_URL})."
+msgstr "Les forfaits Uday incluent déjà des crédits mensuels pour l’utilisation via l’API, et vous pouvez en acheter davantage si besoin. Voir [Utilisation via l’API chez Uday]({PROGRAMMATIC_USAGE_URL})."
 
 #: front/components/FairUsageModal.tsx
-msgid "Dust's fair use policy"
-msgstr "Politique d’usage raisonnable de Dust"
+msgid "Uday's fair use policy"
+msgstr "Politique d’usage raisonnable de Uday"
 
 #: front/components/NodePathTooltip.tsx
 msgid "Folders"
@@ -221,8 +221,8 @@ msgid "Help"
 msgstr "Aide"
 
 #: front/components/UserMenu.tsx
-msgid "Help on how to use Dust"
-msgstr "Aide sur l’utilisation de Dust"
+msgid "Help on how to use Uday"
+msgstr "Aide sur l’utilisation de Uday"
 
 #: front/components/UserMenu.tsx
 msgid "Success !"
@@ -249,8 +249,8 @@ msgid "Workspace"
 msgstr "Workspace"
 
 #: front/components/UserMenu.tsx
-msgid "Learn about Dust"
-msgstr "Découvrir Dust"
+msgid "Learn about Uday"
+msgstr "Découvrir Uday"
 
 #: front/components/UserMenu.tsx
 msgid "Guides & documentation"
@@ -438,8 +438,8 @@ msgid "No groups"
 msgstr "Aucun groupe"
 
 #: front/components/UserSettingsPopover.tsx
-msgid "Dust role"
-msgstr "Rôle Dust"
+msgid "Uday role"
+msgstr "Rôle Uday"
 
 #: front/components/UserSettingsPopover.tsx
 msgctxt "theme"
@@ -481,24 +481,24 @@ msgid "Customization"
 msgstr "Personnalisation"
 
 #: front/components/UserSettingsPopover.tsx
-msgid "Adjust how Dust looks and behaves for you."
-msgstr "Adaptez l’apparence et le comportement de Dust."
+msgid "Adjust how Uday looks and behaves for you."
+msgstr "Adaptez l’apparence et le comportement de Uday."
 
 #: front/components/UserSettingsPopover.tsx
 msgid "Language"
 msgstr "Langue"
 
 #: front/components/UserSettingsPopover.tsx
-msgid "Language used by Dust for you, across all your workspaces"
-msgstr "Langue de Dust pour vous, dans tous vos workspaces"
+msgid "Language used by Uday for you, across all your workspaces"
+msgstr "Langue de Uday pour vous, dans tous vos workspaces"
 
 #: front/components/UserSettingsPopover.tsx
 msgid "Theme"
 msgstr "Thème"
 
 #: front/components/UserSettingsPopover.tsx
-msgid "Choose how Dust looks on this device"
-msgstr "Choisissez l’apparence de Dust sur cet appareil"
+msgid "Choose how Uday looks on this device"
+msgstr "Choisissez l’apparence de Uday sur cet appareil"
 
 #: front/components/UserSettingsPopover.tsx
 msgid "Conversation font"
@@ -543,8 +543,8 @@ msgid "Notifications"
 msgstr "Notifications"
 
 #: front/components/UserSettingsPopover.tsx
-msgid "Control how and when Dust notifies you"
-msgstr "Choisissez comment et quand Dust vous notifie"
+msgid "Control how and when Uday notifies you"
+msgstr "Choisissez comment et quand Uday vous notifie"
 
 #: front/components/UserSettingsPopover.tsx
 msgid "Inbox notifications"
@@ -583,8 +583,8 @@ msgid "Enable memory"
 msgstr "Activer la mémoire"
 
 #: front/components/UserSettingsPopover.tsx
-msgid "Dust builds a personal memory from your conversations and uses it to tailor future responses."
-msgstr "Dust constitue une mémoire personnelle à partir de vos conversations et l’utilise pour adapter ses prochaines réponses."
+msgid "Uday builds a personal memory from your conversations and uses it to tailor future responses."
+msgstr "Uday constitue une mémoire personnelle à partir de vos conversations et l’utilise pour adapter ses prochaines réponses."
 
 #: front/components/UserSettingsPopover.tsx
 msgid "Agents use your memory when answering, so their responses, including in Slack, can reflect what it contains."

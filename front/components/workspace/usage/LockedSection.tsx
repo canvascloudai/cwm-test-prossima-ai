@@ -1,11 +1,11 @@
+import { useLingui } from "@lingui/react/macro";
 import {
   cn,
   TooltipContent,
   TooltipProvider,
   TooltipRoot,
   TooltipTrigger,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 
 interface LockedSectionProps {
   locked: boolean;

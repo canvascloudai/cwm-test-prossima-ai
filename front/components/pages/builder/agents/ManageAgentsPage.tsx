@@ -1,6 +1,8 @@
 import { AgentEditBar } from "@app/components/assistant/AgentEditBar";
 import { CreateAgentDropdown } from "@app/components/assistant/CreateAgentDropdown";
 import { AgentDetailsSheet } from "@app/components/assistant/details/AgentDetailsSheet";
+import { AgentFilterPanel } from "@app/components/assistant/manager/AgentFilterPanel";
+import { AgentSearchTable } from "@app/components/assistant/manager/AgentSearchTable";
 import type { AgentFilter } from "@app/components/assistant/manager/agentFilter";
 import {
   AGENT_FILTER_CATEGORIES,
@@ -9,20 +11,18 @@ import {
   AGENT_SEARCH_TABS,
   toAgentSearchFilters,
 } from "@app/components/assistant/manager/agentFilter";
-import { AgentFilterPanel } from "@app/components/assistant/manager/AgentFilterPanel";
-import { AgentSearchTable } from "@app/components/assistant/manager/AgentSearchTable";
 import {
   ManageTrackingContext,
   trackManageDetails,
   useManageTracking,
   useTrackManageResults,
 } from "@app/components/pages/builder/manageTracking";
+import { FilterSummaryChips } from "@app/components/shared/filter_panel/FilterSummaryChips";
 import {
   clearFilterCategory,
   getFilterSummaries,
   selectAllFilterOptions,
 } from "@app/components/shared/filter_panel/filterState";
-import { FilterSummaryChips } from "@app/components/shared/filter_panel/FilterSummaryChips";
 import {
   getSearchFilterCategorySingularLabels,
   getSearchFilterPresets,
@@ -46,6 +46,8 @@ import type {
   SearchAgentsResponseBody,
 } from "@app/types/agent_search/agent_search";
 import { isString } from "@app/types/shared/utils/general";
+import { Trans, useLingui } from "@lingui/react/macro";
+import type { PaginationState } from "@tanstack/react-table";
 import {
   Button,
   ButtonsSwitch,
@@ -53,9 +55,7 @@ import {
   EmptyCTA,
   Page,
   SearchInput,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
-import type { PaginationState } from "@tanstack/react-table";
+} from "@uday-tt/sparkle";
 import type { ReactNode } from "react";
 import { useCallback, useMemo, useState } from "react";
 
@@ -78,7 +78,7 @@ type AgentSearchItem = SearchAgentsResponseBody["agents"][number];
 
 /**
  * @cc [owner:aubin-tchoi,label:product] editable-default-list
- * The editable Dust tab MUST include disabled default agents, using the same table
+ * The editable Uday tab MUST include disabled default agents, using the same table
  * as custom agents. Read-only views MUST retain their search endpoint and expose no toggles.
  */
 function AgentsList({
@@ -302,7 +302,7 @@ interface ManageAgentsPageProps {
  */
 /**
  * @cc [owner:aubin-tchoi,label:product] default-agent-management
- * The editable Dust tab MUST include disabled default agents and allow only workspace
+ * The editable Uday tab MUST include disabled default agents and allow only workspace
  * admins to change their status. Read-only views MUST NOT expose mutation controls.
  * Only visible filter categories may constrain results and facets; hidden selections remain
  * available when switching back to a tab that supports them.
@@ -361,7 +361,7 @@ export function ManageAgentsPage({
     isAdmin &&
     selectedTab === "all";
   useSetContentWidth("wide");
-  useSetPageTitle(t`Dust - Manage agents`);
+  useSetPageTitle(t`Uday - Manage agents`);
 
   // Only admins may list the agents they neither edit nor share a space with. Archived agents
   // are listed unrestricted for admins, as in the legacy page.

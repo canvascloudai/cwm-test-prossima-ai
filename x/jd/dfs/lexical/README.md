@@ -8,7 +8,7 @@ The optional HTTP listener defaults to `127.0.0.1:7447` and must be exposed thro
 a TLS proxy for remote access.
 
 All builds, tests and measurements run on the dedicated
-`dfs-tantivy-jd-20261002-server` and client in GCP project `dust-dev`.
+`dfs-tantivy-jd-20261002-server` and client in GCP project `uday-dev`.
 Never run local tests or touch the parallel Slate experiment.
 
 ## Queries

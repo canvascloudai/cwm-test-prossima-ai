@@ -13,7 +13,7 @@ async fn stores() -> anyhow::Result<(Store, Store)> {
 }
 
 #[tokio::test]
-#[ignore = "requires isolated TxnKV cluster in dust-dev"]
+#[ignore = "requires isolated TxnKV cluster in uday-dev"]
 async fn independent_records_commit_without_tenant_root_conflict() -> anyhow::Result<()> {
     let (a, b) = stores().await?;
     let mut first = a.snapshot("tenant").await?.batch();
@@ -30,7 +30,7 @@ async fn independent_records_commit_without_tenant_root_conflict() -> anyhow::Re
 }
 
 #[tokio::test]
-#[ignore = "requires isolated TxnKV cluster in dust-dev"]
+#[ignore = "requires isolated TxnKV cluster in uday-dev"]
 async fn read_dependencies_prevent_write_skew_and_preserve_snapshot() -> anyhow::Result<()> {
     let (a, b) = stores().await?;
     let mut seed = a.snapshot("tenant").await?.batch();
@@ -56,7 +56,7 @@ async fn read_dependencies_prevent_write_skew_and_preserve_snapshot() -> anyhow:
 }
 
 #[tokio::test]
-#[ignore = "requires isolated TxnKV cluster in dust-dev"]
+#[ignore = "requires isolated TxnKV cluster in uday-dev"]
 async fn guarded_empty_range_conflicts_with_concurrent_insert() -> anyhow::Result<()> {
     let (a, b) = stores().await?;
     let mut first = a.snapshot("tenant").await?.batch();
@@ -79,7 +79,7 @@ async fn guarded_empty_range_conflicts_with_concurrent_insert() -> anyhow::Resul
 }
 
 #[tokio::test]
-#[ignore = "requires isolated TxnKV cluster in dust-dev"]
+#[ignore = "requires isolated TxnKV cluster in uday-dev"]
 async fn ordered_scan_bounds_and_immutable_cache_obey_snapshot_timestamp() -> anyhow::Result<()> {
     let (a, b) = stores().await?;
     let old = a.snapshot("tenant").await?;
@@ -114,7 +114,7 @@ async fn ordered_scan_bounds_and_immutable_cache_obey_snapshot_timestamp() -> an
 }
 
 #[tokio::test]
-#[ignore = "requires isolated TxnKV cluster in dust-dev"]
+#[ignore = "requires isolated TxnKV cluster in uday-dev"]
 async fn prefetched_immutable_checks_preserve_conflicts_and_staged_values() -> anyhow::Result<()> {
     let (a, b) = stores().await?;
     let key = b"chunk\0\0prefetched".to_vec();

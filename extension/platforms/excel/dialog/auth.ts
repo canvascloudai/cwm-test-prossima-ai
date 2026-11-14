@@ -1,9 +1,9 @@
 /// <reference types="office-js" />
 import { assertNever } from "@app/types/shared/utils/assert_never";
-import { DUST_US_URL } from "@extension/shared/lib/config";
+import { UDAY_US_URL } from "@extension/shared/lib/config";
 
 // The only page of the Office auth dialog. It is opened twice:
-// 1. By the task pane, with the PKCE challenge: it goes to the Dust login.
+// 1. By the task pane, with the PKCE challenge: it goes to the Uday login.
 // 2. By the login redirect: it sends `code` or `error` to the task pane. Any URL without a PKCE
 //    challenge sends a message, so a wrong URL gives an error, not a new login.
 const OFFICE_JS_URL =
@@ -42,7 +42,7 @@ const goToLogin = (codeChallenge: string, organizationId: string | null) => {
     code_challenge_method: "S256",
     ...(organizationId ? { organizationId } : {}),
   });
-  window.location.replace(`${DUST_US_URL}/api/workos/login?${loginParams}`);
+  window.location.replace(`${UDAY_US_URL}/api/workos/login?${loginParams}`);
 };
 
 // Sends `code=<code>` or `error=<error>` to the task pane, which reads it in `openAuthDialog`.

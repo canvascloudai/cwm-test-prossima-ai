@@ -14,8 +14,8 @@ import type { OAuthProvider, OAuthUseCase } from "@app/types/oauth/lib";
 import { Err, Ok } from "@app/types/shared/result";
 import type { SpaceType } from "@app/types/space";
 import type { WorkspaceType } from "@app/types/user";
-import { Button, RefreshCw02, SliderToggle } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { Button, RefreshCw02, SliderToggle } from "@uday-tt/sparkle";
 import { useState } from "react";
 
 export function BotToggle({
@@ -132,7 +132,7 @@ export function BotToggle({
       sendNotification({
         type: "error",
         title: t`Failed to reconnect ${name}.`,
-        description: t`Could not reconnect the Dust ${name}.`,
+        description: t`Could not reconnect the Uday ${name}.`,
       });
     } else {
       const updateRes = await updateConnectorConnectionId(

@@ -1,5 +1,6 @@
 import type { ConnectorProviderConfiguration } from "@app/lib/connector_providers";
 import { CONNECTOR_UI_CONFIGURATIONS } from "@app/lib/connector_providers_ui";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   BookOpen01,
   Button,
@@ -11,8 +12,7 @@ import {
   SheetContent,
   SheetHeader,
   SheetTitle,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useEffect, useState } from "react";
 
 type CreateConnectionOAuthModalProps = {
@@ -86,7 +86,7 @@ export function CreateConnectionOAuthModal({
                     </div>
                     <div className="copy-sm font-normal text-muted-foreground">
                       <Trans>
-                        Dust's use of information received from the Google APIs
+                        Uday's use of information received from the Google APIs
                         will adhere to{" "}
                         <Hoverable
                           variant="highlight"
@@ -108,7 +108,7 @@ export function CreateConnectionOAuthModal({
                         By connecting Google Drive, you acknowledge and agree
                         that within your Google Drive, the data contained in the
                         files and folders that you choose to synchronize with
-                        Dust will be transmitted to third-party entities,
+                        Uday will be transmitted to third-party entities,
                         including but not limited to Artificial Intelligence
                         (AI) model providers, for the purpose of processing and
                         analysis. This process is an integral part of the

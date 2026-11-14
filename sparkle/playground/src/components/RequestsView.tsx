@@ -8,7 +8,7 @@ import {
   ListItemSection,
   MessageQuestionCircle,
   User01,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import { Fragment, useEffect, useMemo, useState } from "react";
 
 import type { AdminRequest } from "../data/types";

@@ -6,6 +6,9 @@ import { formatDateTime } from "@app/lib/i18n/format";
 import type { DfmComment, DfmMessage } from "@app/lib/markdown/dfm";
 import { readMessageSuggestions } from "@app/lib/markdown/dfm";
 import type { Result } from "@app/types/shared/result";
+import { plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
+import type { Extensions } from "@tiptap/core";
 import {
   AlertCircle,
   Button,
@@ -16,10 +19,7 @@ import {
   Tooltip,
   Trash01,
   XClose,
-} from "@dust-tt/sparkle";
-import { plural } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
-import type { Extensions } from "@tiptap/core";
+} from "@uday-tt/sparkle";
 import type { ComponentType, ReactNode } from "react";
 import { Fragment, useMemo, useRef, useState } from "react";
 
@@ -101,7 +101,7 @@ const MessageByline = ({
       </span>
       {verified === false && (
         <Tooltip
-          label={t`Dust cannot confirm who wrote this message. It may come from an agent or an edit made outside the editor.`}
+          label={t`Uday cannot confirm who wrote this message. It may come from an agent or an edit made outside the editor.`}
           tooltipTriggerAsChild
           mountPortalContainer={mountPortalContainer}
           trigger={

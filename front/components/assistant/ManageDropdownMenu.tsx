@@ -8,6 +8,7 @@ import {
   getSkillBuilderRoute,
 } from "@app/lib/utils/router";
 import type { LightWorkspaceType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import {
   Button,
   ContactsRobot,
@@ -16,8 +17,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
   Robot,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useState } from "react";
 
 interface ManageDropdownMenuProps {

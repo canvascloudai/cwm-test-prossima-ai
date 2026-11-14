@@ -1,5 +1,5 @@
 import type { Authenticator } from "@app/lib/auth";
-import { DustError } from "@app/lib/error";
+import { UdayError } from "@app/lib/error";
 import { WebhookSourcesViewModel } from "@app/lib/models/agent/triggers/webhook_sources_view";
 import { ResourceWithSpace } from "@app/lib/resources/resource_with_space";
 import { SpaceResource } from "@app/lib/resources/space_resource";
@@ -34,7 +34,8 @@ export type GetWebhookSourceViewsListResponseBody = {
 };
 
 // Attributes are marked as read-only to reflect the stateless nature of our Resource.
-export interface WebhookSourcesViewResource extends ReadonlyAttributesType<WebhookSourcesViewModel> {}
+export interface WebhookSourcesViewResource
+  extends ReadonlyAttributesType<WebhookSourcesViewModel> {}
 export class WebhookSourcesViewResource extends ResourceWithSpace<WebhookSourcesViewModel> {
   static model: ModelStatic<WebhookSourcesViewModel> = WebhookSourcesViewModel;
   readonly editedByUser?: Attributes<UserModel>;
@@ -75,7 +76,7 @@ export class WebhookSourcesViewResource extends ResourceWithSpace<WebhookSources
       blob.webhookSourceId
     );
     if (!webhookSource) {
-      throw new DustError(
+      throw new UdayError(
         "webhook_source_not_found",
         "Webhook source not found for the new view."
       );
@@ -356,10 +357,10 @@ export class WebhookSourcesViewResource extends ResourceWithSpace<WebhookSources
   public async updateName(
     auth: Authenticator,
     name: string
-  ): Promise<Result<number, DustError<"unauthorized">>> {
+  ): Promise<Result<number, UdayError<"unauthorized">>> {
     if (!auth.can("admin", this)) {
       return new Err(
-        new DustError("unauthorized", "Not allowed to update name.")
+        new UdayError("unauthorized", "Not allowed to update name.")
       );
     }
 
@@ -433,10 +434,10 @@ export class WebhookSourcesViewResource extends ResourceWithSpace<WebhookSources
     auth: Authenticator,
     description?: string,
     icon?: string
-  ): Promise<Result<number, DustError<"unauthorized">>> {
+  ): Promise<Result<number, UdayError<"unauthorized">>> {
     if (!auth.can("admin", this)) {
       return new Err(
-        new DustError(
+        new UdayError(
           "unauthorized",
           "Not allowed to update description and icon."
         )

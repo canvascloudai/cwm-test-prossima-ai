@@ -22,7 +22,7 @@
     "i18n:check": "npm run i18n:extract && git diff --exit-code -- locales && ! git status --porcelain -- locales | grep . && npm run i18n:compile -- --strict"
   },
   "dependencies": {
-    "@dust-tt/sparkle": "^0.7.7",
+    "@uday-tt/sparkle": "^0.7.7",
     "@hookform/resolvers": "^5.2.1",
     "@lingui/core": "6.4.0",
     "@lingui/react": "6.4.0",

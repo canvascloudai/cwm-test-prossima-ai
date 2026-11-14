@@ -1,6 +1,9 @@
 import type { TriggerViewsSheetFormValues } from "@app/components/agent_builder/triggers/triggerViewsSheetFormSchema";
 import { useTriggerExecutionModes } from "@app/hooks/useTriggerExecutionModes";
 import type { TriggerExecutionMode } from "@app/types/assistant/triggers";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   ContentMessage,
@@ -10,10 +13,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
   Label,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useController, useFormContext } from "react-hook-form";
 
 const POOL_OPTIONS: {

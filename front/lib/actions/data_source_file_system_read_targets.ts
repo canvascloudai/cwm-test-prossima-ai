@@ -9,7 +9,7 @@ const EXACT_NODE_READ_TARGETS = [
   { nodeId: "gdrive-sharedWithMe", target: "Google Drive shared with me" },
   { nodeId: "notion-syncing", target: "Notion syncing resources" },
   { nodeId: "notion-unknown", target: "Notion orphaned resources" },
-  { nodeId: "project-context-folder", target: "Dust project context" },
+  { nodeId: "project-context-folder", target: "Uday project context" },
 ];
 
 const NUMBERED_NODE_READ_TARGETS = [
@@ -32,14 +32,14 @@ const PATTERN_NODE_READ_TARGETS = [
     target: "Salesforce record",
   },
   {
-    pattern: /^dust-project-\d+-project-.+-conversation-.+$/,
-    target: "Dust project conversation",
+    pattern: /^uday-project-\d+-project-.+-conversation-.+$/,
+    target: "Uday project conversation",
   },
   {
-    pattern: /^dust-project-\d+-project-.+-metadata$/,
-    target: "Dust project metadata",
+    pattern: /^uday-project-\d+-project-.+-metadata$/,
+    target: "Uday project metadata",
   },
-  { pattern: /^dust-project-\d+-project-.+$/, target: "Dust project" },
+  { pattern: /^uday-project-\d+-project-.+$/, target: "Uday project" },
 ];
 
 const PREFIX_NODE_READ_TARGETS = [
@@ -69,8 +69,8 @@ const PREFIX_NODE_READ_TARGETS = [
   { prefix: "gong-transcript-folder-", target: "Gong transcripts" },
   { prefix: "gong-transcript-", target: "Gong transcript" },
   { prefix: "salesforce-synced-query-", target: "Salesforce synced query" },
-  { prefix: "dpd_", target: "Dust project folder" },
-  { prefix: "dpf_", target: "Dust project file" },
+  { prefix: "dpd_", target: "Uday project folder" },
+  { prefix: "dpf_", target: "Uday project file" },
 ];
 
 function getDataSourceFileSystemNodeReadTarget(nodeId: string): string | null {

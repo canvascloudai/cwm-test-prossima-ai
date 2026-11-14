@@ -1,12 +1,12 @@
 import type { Authenticator } from "@app/lib/auth";
-import { DustError } from "@app/lib/error";
+import { UdayError } from "@app/lib/error";
 import type { AgentResource } from "@app/lib/resources/agent_resource";
 import { MembershipResource } from "@app/lib/resources/membership_resource";
 import { UserResource } from "@app/lib/resources/user_resource";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 
-export type AgentEditorsChangeError = DustError<
+export type AgentEditorsChangeError = UdayError<
   | "unauthorized"
   | "active_custom_agent_required"
   // The change itself is malformed: empty, or a user both added and removed.
@@ -49,7 +49,7 @@ export async function validateAgentEditorsChange(
 ): Promise<Result<AgentEditorsChange, AgentEditorsChangeError>> {
   if (!auth.can("admin", agent)) {
     return new Err(
-      new DustError(
+      new UdayError(
         "unauthorized",
         "Only editors of this agent or workspace admins can change its editors."
       )
@@ -58,7 +58,7 @@ export async function validateAgentEditorsChange(
 
   if (agent.scope === "global" || agent.status !== "active") {
     return new Err(
-      new DustError(
+      new UdayError(
         "active_custom_agent_required",
         "Only active custom agents can have their editors changed."
       )
@@ -67,7 +67,7 @@ export async function validateAgentEditorsChange(
 
   if (addUserIds.length === 0 && removeUserIds.length === 0) {
     return new Err(
-      new DustError(
+      new UdayError(
         "invalid_request_error",
         "Provide at least one user to add or remove as editor."
       )
@@ -80,7 +80,7 @@ export async function validateAgentEditorsChange(
   ];
   if (inBothLists.length > 0) {
     return new Err(
-      new DustError(
+      new UdayError(
         "invalid_request_error",
         `Some users are both added and removed: ${inBothLists.join(", ")}.`
       )
@@ -93,7 +93,7 @@ export async function validateAgentEditorsChange(
   const missingIds = userIds.filter((id) => !foundUserIds.has(id));
   if (missingIds.length > 0) {
     return new Err(
-      new DustError(
+      new UdayError(
         "user_not_found",
         `Some users were not found: ${missingIds.join(", ")}.`
       )
@@ -112,7 +112,7 @@ export async function validateAgentEditorsChange(
   const nonMembers = usersToAdd.filter((u) => !memberUserModelIds.has(u.id));
   if (nonMembers.length > 0) {
     return new Err(
-      new DustError(
+      new UdayError(
         "editor_not_workspace_member",
         `Some users are not active members of this workspace: ${nonMembers
           .map((u) => u.sId)
@@ -129,7 +129,7 @@ export async function validateAgentEditorsChange(
   );
   if (alreadyEditors.length > 0) {
     return new Err(
-      new DustError(
+      new UdayError(
         "user_already_agent_editor",
         `Some users are already editors of the agent: ${alreadyEditors
           .map((u) => u.sId)
@@ -143,7 +143,7 @@ export async function validateAgentEditorsChange(
   );
   if (notEditors.length > 0) {
     return new Err(
-      new DustError(
+      new UdayError(
         "user_not_agent_editor",
         `Some users are not editors of the agent: ${notEditors
           .map((u) => u.sId)
@@ -159,7 +159,7 @@ export async function validateAgentEditorsChange(
   ];
   if (nextEditors.length === 0) {
     return new Err(
-      new DustError(
+      new UdayError(
         "agent_editor_required",
         "This change would leave the agent without any editor. Keep or add at least one editor."
       )

@@ -1,6 +1,6 @@
 import CustomErrorPage from "@app/components/pages/CustomErrorPage";
-import { LogIn01 } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { LogIn01 } from "@uday-tt/sparkle";
 
 export default function Custom404() {
   const { t } = useLingui();

@@ -1,7 +1,7 @@
 # dfs (henry): design and tradeoffs
 
 Living document, updated with every design change and benchmark finding. The source specification is
-the "Dust filesystem specification" (2026-10-05); this file records what the prototype implements,
+the "Uday filesystem specification" (2026-10-05); this file records what the prototype implements,
 where it deviates, and why.
 
 Status: **bounded-staleness design implemented, benchmarked at 1 s and 8 s, all local checks
@@ -252,7 +252,7 @@ and after the sparse overlay, spans 2.19 to 2.48 s), vs Spolu pinned 65.6 s and 
 Native tar of the same archive on this machine: 0.23 s. Deep-grant untar (1000 files): 0.160 s /
 0.173 s (first build of this design: 1.73 s; lease design: 11.27 s).
 
-`git clone https://github.com/dust-tt/dust` (1.03 GB pack, ~15.3k files; network included) then
+`git clone https://github.com/prossima-ai/Beta-App-ProssimaAI` (1.03 GB pack, ~15.3k files; network included) then
 `git status` twice (`bench/git.py`), three runs per budget, each with its own native clone (six
 native samples); median [min to max]. Validated after a server restart: clean status and every
 tracked file re-hashed through the mount equal to its blob at HEAD.

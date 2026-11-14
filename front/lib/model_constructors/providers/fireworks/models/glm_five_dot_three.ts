@@ -30,14 +30,16 @@ const configSchema = fireworksConfigSchema.extend({
 
 // Mixin carrying shared config; runtime base differs per surface.
 export function WithZAiGlm53Config<
-  TBase extends abstract new (...args: any[]) => object,
+  TBase extends abstract new (
+    ...args: any[]
+  ) => object,
 >(Base: TBase) {
   abstract class ZAiGlm53 extends Base {
     static readonly model = GLM_5P3;
 
     static readonly configSchema = configSchema;
 
-    // Typed as `number` so the Dust layer can apply product caps.
+    // Typed as `number` so the Uday layer can apply product caps.
     static readonly contextSize: number = CONTEXT_SIZE;
     static readonly maxOutputTokens: number = MAX_OUTPUT_TOKENS;
   }

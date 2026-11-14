@@ -8,6 +8,7 @@ import { useSpaceInfo, useUpdateSpace } from "@app/lib/swr/spaces";
 import { areOpenPodsAllowed } from "@app/lib/workspace_policies";
 import type { RichSpaceType } from "@app/types/api/spaces";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   ScrollArea,
@@ -16,8 +17,7 @@ import {
   SliderToggle,
   Tooltip,
   Users01,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useCallback, useContext, useState } from "react";
 
 interface PodSettingsParticipantsTabProps {

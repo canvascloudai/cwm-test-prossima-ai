@@ -4,6 +4,7 @@ import { useUpdateAgentTags } from "@app/lib/swr/tags";
 import { isGlobalAgentId } from "@app/types/assistant/assistant";
 import type { TagType } from "@app/types/tag";
 import type { WorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Check,
@@ -16,8 +17,7 @@ import {
   DropdownMenuTagList,
   DropdownMenuTrigger,
   Spinner,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useState } from "react";
 
 type TableTagSelectorProps = {

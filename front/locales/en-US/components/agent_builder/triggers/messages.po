@@ -59,8 +59,8 @@ msgid "Some requests were not processed for this trigger."
 msgstr "Some requests were not processed for this trigger."
 
 #: front/components/agent_builder/triggers/RecentWebhookRequests.tsx
-msgid "Contact <0>support@dust.tt</0> to increase the rate limit for this trigger."
-msgstr "Contact <0>support@dust.tt</0> to increase the rate limit for this trigger."
+msgid "Contact <0>ashish@prossimatech.com</0> to increase the rate limit for this trigger."
+msgstr "Contact <0>ashish@prossimatech.com</0> to increase the rate limit for this trigger."
 
 #: front/components/agent_builder/triggers/RecentWebhookRequests.tsx
 msgid "No payload available."
@@ -221,8 +221,8 @@ msgid "Status"
 msgstr "Status"
 
 #: front/components/agent_builder/triggers/TriggerStatusToggle.tsx
-msgid "This trigger's status is managed by Dust."
-msgstr "This trigger's status is managed by Dust."
+msgid "This trigger's status is managed by Uday."
+msgstr "This trigger's status is managed by Uday."
 
 #: front/components/agent_builder/triggers/TriggerStatusToggle.tsx
 msgid "Only a manager or an admin can re-enable this trigger."

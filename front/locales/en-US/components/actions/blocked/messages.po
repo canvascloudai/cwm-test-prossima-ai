@@ -18,12 +18,12 @@ msgid "Connect account"
 msgstr "Connect account"
 
 #: front/components/actions/blocked/PersonalAuthenticationCard.tsx
-msgid "Dust needs access to {serverDisplayName} to complete this action."
-msgstr "Dust needs access to {serverDisplayName} to complete this action."
+msgid "Uday needs access to {serverDisplayName} to complete this action."
+msgstr "Uday needs access to {serverDisplayName} to complete this action."
 
 #: front/components/actions/blocked/PersonalAuthenticationCard.tsx
-msgid "Dust needs access to this service to complete this action."
-msgstr "Dust needs access to this service to complete this action."
+msgid "Uday needs access to this service to complete this action."
+msgstr "Uday needs access to this service to complete this action."
 
 #: front/components/actions/blocked/PersonalAuthenticationCard.tsx
 msgid "Once connected, {serverDisplayName} will remain connected for future requests."
@@ -187,8 +187,8 @@ msgid "Allow agent to set the Pod default agent?"
 msgstr "Allow agent to set the Pod default agent?"
 
 #: front/components/actions/blocked/toolValidationLabels.ts
-msgid "Allow agent to reset the Pod default agent to Dust?"
-msgstr "Allow agent to reset the Pod default agent to Dust?"
+msgid "Allow agent to reset the Pod default agent to Uday?"
+msgstr "Allow agent to reset the Pod default agent to Uday?"
 
 #: front/components/actions/blocked/toolValidationLabels.ts
 msgid "Allow agent to set the Pod default agent to {agentName}?"

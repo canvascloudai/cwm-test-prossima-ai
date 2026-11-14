@@ -49,12 +49,12 @@ const SKILL_ACTIONS = [
 ];
 
 const PICTURE_URLS = [
-  "https://dust.tt/static/droidavatar/Droid_Green_7.jpg",
-  "https://dust.tt/static/droidavatar/Droid_Indigo_1.jpg",
-  "https://dust.tt/static/droidavatar/Droid_Purple_5.jpg",
-  "https://dust.tt/static/droidavatar/Droid_Red_3.jpg",
-  "https://dust.tt/static/droidavatar/Droid_Teal_2.jpg",
-  "https://dust.tt/static/droidavatar/Droid_Yellow_4.jpg",
+  "https://uday.prossimatech.com/static/droidavatar/Droid_Green_7.jpg",
+  "https://uday.prossimatech.com/static/droidavatar/Droid_Indigo_1.jpg",
+  "https://uday.prossimatech.com/static/droidavatar/Droid_Purple_5.jpg",
+  "https://uday.prossimatech.com/static/droidavatar/Droid_Red_3.jpg",
+  "https://uday.prossimatech.com/static/droidavatar/Droid_Teal_2.jpg",
+  "https://uday.prossimatech.com/static/droidavatar/Droid_Yellow_4.jpg",
 ];
 
 // Topic × role/action pairs give unique names that share words, so name search and pagination

@@ -5,7 +5,7 @@ import { useWorkspace } from "@app/lib/auth/AuthContext";
 import { useRequiredPathParam } from "@app/lib/platform";
 import { usePokePageMetadata } from "@app/poke/swr/currentPage";
 import { usePokeFrameFunctionDetails } from "@app/poke/swr/frame_function_details";
-import { Chip, LinkWrapper, Spinner } from "@dust-tt/sparkle";
+import { Chip, LinkWrapper, Spinner } from "@uday-tt/sparkle";
 
 export function FrameFunctionPage() {
   const owner = useWorkspace();

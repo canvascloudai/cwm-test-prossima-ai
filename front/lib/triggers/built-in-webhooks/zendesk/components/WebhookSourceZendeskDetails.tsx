@@ -1,7 +1,7 @@
 import type { WebhookDetailsComponentProps } from "@app/components/triggers/webhook_preset_components";
 import { ZendeskWebhookStoredMetadataSchema } from "@app/lib/triggers/built-in-webhooks/zendesk/types";
-import { Button, LinkExternal01, Page } from "@dust-tt/sparkle";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { Button, LinkExternal01, Page } from "@uday-tt/sparkle";
 
 export function WebhookSourceZendeskDetails({
   webhookSource,

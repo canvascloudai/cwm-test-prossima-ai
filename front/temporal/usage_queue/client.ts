@@ -92,7 +92,7 @@ export async function launchTrackProgrammaticUsageWorkflow({
 }): Promise<Result<undefined, Error>> {
   const { workspaceId } = authType;
 
-  const { agentMessageId, conversationId, dustRunIds } = agentLoopArgs;
+  const { agentMessageId, conversationId, udayRunIds } = agentLoopArgs;
 
   const client = await getTemporalClientForFrontNamespace();
 
@@ -100,7 +100,7 @@ export async function launchTrackProgrammaticUsageWorkflow({
     agentMessageId,
     conversationId,
     workspaceId,
-    runKey: dustRunIds?.length ? computeRunKey(dustRunIds) : "legacy",
+    runKey: udayRunIds?.length ? computeRunKey(udayRunIds) : "legacy",
   });
 
   try {
@@ -142,7 +142,7 @@ export async function launchEmitMetronomeUsageEventsWorkflow({
   agentLoopArgs: AgentLoopArgs;
 }): Promise<Result<undefined, Error>> {
   const { workspaceId } = authType;
-  const { agentMessageId, conversationId, dustRunIds } = agentLoopArgs;
+  const { agentMessageId, conversationId, udayRunIds } = agentLoopArgs;
 
   const client = await getTemporalClientForFrontNamespace();
 
@@ -150,7 +150,7 @@ export async function launchEmitMetronomeUsageEventsWorkflow({
     agentMessageId,
     conversationId,
     workspaceId,
-    runKey: dustRunIds?.length ? computeRunKey(dustRunIds) : "legacy",
+    runKey: udayRunIds?.length ? computeRunKey(udayRunIds) : "legacy",
   });
 
   try {

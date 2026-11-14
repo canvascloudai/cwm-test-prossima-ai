@@ -26,7 +26,7 @@ async function createOnboardingConversation(
   workspace: WorkspaceType
 ): Promise<ConversationWithoutContentType> {
   const conversation = await ConversationFactory.create(auth, {
-    agentConfigurationId: GLOBAL_AGENTS_SID.DUST,
+    agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
     messagesCreatedAt: [],
   });
   await auth

@@ -1,4 +1,4 @@
-import { type ButtonBaseProps, Button } from "@sparkle/components/Button";
+import { Button, type ButtonBaseProps } from "@sparkle/components/Button";
 import { cn } from "@sparkle/lib/utils";
 import * as React from "react";
 

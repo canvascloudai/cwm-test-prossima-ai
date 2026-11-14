@@ -4,9 +4,8 @@ import { RegionalModelsOnlyToggle } from "@app/components/pages/workspace/model_
 import type { WhitelistableModelMakerIdType } from "@app/types/assistant/models/types";
 import type { ProvidersSelection } from "@app/types/provider_selection";
 import type { LightWorkspaceType } from "@app/types/user";
-
-import { SettingsList, SliderToggle } from "@dust-tt/sparkle";
 import { Trans } from "@lingui/react/macro";
+import { SettingsList, SliderToggle } from "@uday-tt/sparkle";
 import { useCallback, useState } from "react";
 
 interface ProvidersToggleListProps {

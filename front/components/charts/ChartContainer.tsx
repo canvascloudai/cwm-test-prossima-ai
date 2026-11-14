@@ -4,6 +4,7 @@ import type {
 } from "@app/components/charts/ChartLegend";
 import { ChartLegend } from "@app/components/charts/ChartLegend";
 import { CHART_HEIGHT } from "@app/components/charts/constants";
+import { useLingui } from "@lingui/react/macro";
 import {
   Button,
   cn,
@@ -14,8 +15,7 @@ import {
   SheetHeader,
   SheetTitle,
   Spinner,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import type { ReactElement, ReactNode } from "react";
 import { useState } from "react";
 import { ResponsiveContainer } from "recharts";

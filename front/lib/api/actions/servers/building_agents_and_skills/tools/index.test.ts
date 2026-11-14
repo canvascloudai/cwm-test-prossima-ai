@@ -535,7 +535,7 @@ describe("building_agents_and_skills tools", () => {
       args: Record<string, unknown>
     ) => {
       const conversation = await ConversationFactory.create(auth, {
-        agentConfigurationId: "dust",
+        agentConfigurationId: "uday",
         messagesCreatedAt: [],
       });
       return getTool(SUGGEST_TOOL_NAME).handler(
@@ -1063,7 +1063,7 @@ describe("building_agents_and_skills tools", () => {
       ) => {
         const workspace = auth.getNonNullableWorkspace();
         const conversation = await ConversationFactory.create(auth, {
-          agentConfigurationId: GLOBAL_AGENTS_SID.DUST,
+          agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
           messagesCreatedAt: [],
         });
         const sandboxAuthRes = await Authenticator.fromSandboxToken(
@@ -1071,7 +1071,7 @@ describe("building_agents_and_skills tools", () => {
             wId: workspace.sId,
             cId: conversation.sId,
             uId: auth.getNonNullableUser().sId,
-            aId: GLOBAL_AGENTS_SID.DUST,
+            aId: GLOBAL_AGENTS_SID.UDAY,
             aV: 0,
             mId: "test-message-id",
             sbId: "test-sandbox-id",
@@ -2049,7 +2049,7 @@ describe("building_agents_and_skills tools", () => {
         extractBatchId(
           await runSuggest(
             authenticator,
-            editSubAgents(agent.sId, { addAgentIds: [GLOBAL_AGENTS_SID.DUST] })
+            editSubAgents(agent.sId, { addAgentIds: [GLOBAL_AGENTS_SID.UDAY] })
           )
         );
       });

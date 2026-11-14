@@ -1,5 +1,5 @@
 import { redeemCollabTicket } from "@app/lib/api/collab/tickets";
-import { DustFileSystem, DustFileSystemError } from "@app/lib/api/file_system";
+import { UdayFileSystem, UdayFileSystemError } from "@app/lib/api/file_system";
 import { WRITE_CANONICAL_FILE_CONTENT_MAX_BYTES } from "@app/lib/api/files/file_system_ops";
 import { WorkspaceResource } from "@app/lib/resources/workspace_resource";
 import { FeatureFlagFactory } from "@app/tests/utils/FeatureFlagFactory";
@@ -81,7 +81,7 @@ describe("POST /api/w/:wId/files/collab-tickets", () => {
     const { workspace, auth } = await createPrivateApiMockRequest();
     await FeatureFlagFactory.basic(auth, "co_edition");
     const filePath = await writeUserFile(auth, "notes.md", "# Notes\n");
-    vi.spyOn(DustFileSystem.prototype, "stat").mockResolvedValue(
+    vi.spyOn(UdayFileSystem.prototype, "stat").mockResolvedValue(
       new Ok({
         contentType: "text/markdown",
         sizeBytes: WRITE_CANONICAL_FILE_CONTENT_MAX_BYTES + 1,
@@ -98,8 +98,8 @@ describe("POST /api/w/:wId/files/collab-tickets", () => {
     const { workspace, auth } = await createPrivateApiMockRequest();
     await FeatureFlagFactory.basic(auth, "co_edition");
     const filePath = await writeUserFile(auth, "notes.md", "# Notes\n");
-    vi.spyOn(DustFileSystem.prototype, "checkWriteAccess").mockReturnValue(
-      new Err(new DustFileSystemError("internal", "Read-only mount."))
+    vi.spyOn(UdayFileSystem.prototype, "checkWriteAccess").mockReturnValue(
+      new Err(new UdayFileSystemError("internal", "Read-only mount."))
     );
 
     const response = await post(workspace.sId, filePath);

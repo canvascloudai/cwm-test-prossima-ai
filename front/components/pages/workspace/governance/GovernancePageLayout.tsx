@@ -1,6 +1,6 @@
 import { AdminPageContainer } from "@app/components/layouts/AdminPageContainer";
-import { Page } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { Page } from "@uday-tt/sparkle";
 import type { ReactNode } from "react";
 
 interface GovernancePageLayoutProps {

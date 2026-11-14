@@ -3,16 +3,16 @@
 # volume, and wait until it is available. Safe to re-run.
 set -euo pipefail
 
-DUST_DEV_SCRIPT_NAME=ensure-fdb
+UDAY_DEV_SCRIPT_NAME=ensure-fdb
 # shellcheck source=dev/scripts/common.sh
 source "$(dirname "$0")/common.sh"
 # shellcheck source=dev/scripts/env.sh
 source "$(dirname "$0")/env.sh"
 
-FDB_WAIT_SECONDS="${DUST_FDB_WAIT_SECONDS:-60}"
+FDB_WAIT_SECONDS="${UDAY_FDB_WAIT_SECONDS:-60}"
 FDB_CLI_TIMEOUT_SECONDS=5
 # fdbserver reserves a 2GiB page cache by default; keep it small for a dev container.
-FDB_CACHE_MEMORY="${DUST_FDB_CACHE_MEMORY:-512MiB}"
+FDB_CACHE_MEMORY="${UDAY_FDB_CACHE_MEMORY:-512MiB}"
 
 fdb_available() {
   fdbcli --timeout "$FDB_CLI_TIMEOUT_SECONDS" --exec "status minimal" 2>/dev/null |
@@ -20,17 +20,17 @@ fdb_available() {
 }
 
 start_fdb_server() {
-  mkdir -p "$DUST_FDB_DATA_DIR" "$DUST_FDB_LOG_DIR" "$DUST_INFRA_LOG_DIR"
+  mkdir -p "$UDAY_FDB_DATA_DIR" "$UDAY_FDB_LOG_DIR" "$UDAY_INFRA_LOG_DIR"
   log "Starting FoundationDB on 127.0.0.1:${FDB_PORT}..."
   # Own session, like Qdrant: fdbserver has no daemon mode and must outlive this script.
   setsid nohup fdbserver \
     --cluster-file "$FDB_CLUSTER_FILE" \
     --public-address "127.0.0.1:${FDB_PORT}" \
     --listen-address "127.0.0.1:${FDB_PORT}" \
-    --datadir "$DUST_FDB_DATA_DIR" \
-    --logdir "$DUST_FDB_LOG_DIR" \
+    --datadir "$UDAY_FDB_DATA_DIR" \
+    --logdir "$UDAY_FDB_LOG_DIR" \
     --cache-memory "$FDB_CACHE_MEMORY" \
-    </dev/null >>"${DUST_INFRA_LOG_DIR}/fdb.log" 2>&1 &
+    </dev/null >>"${UDAY_INFRA_LOG_DIR}/fdb.log" 2>&1 &
 }
 
 # On a fresh data volume the server runs but no database exists yet; `configure new`
@@ -41,7 +41,7 @@ wait_for_database() {
     attempt=$((attempt + 1))
     if [ "$attempt" -gt "$FDB_WAIT_SECONDS" ]; then
       log "FoundationDB did not become available within ${FDB_WAIT_SECONDS}s"
-      tail -20 "${DUST_INFRA_LOG_DIR}/fdb.log" 2>/dev/null || true
+      tail -20 "${UDAY_INFRA_LOG_DIR}/fdb.log" 2>/dev/null || true
       return 1
     fi
     fdbcli --timeout "$FDB_CLI_TIMEOUT_SECONDS" --exec "configure new single ssd" >/dev/null 2>&1 || true

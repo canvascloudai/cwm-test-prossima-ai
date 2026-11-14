@@ -20,7 +20,8 @@ import {
   FILES_SIDE_PANEL_TYPE,
 } from "@app/types/conversation_side_panel";
 import type { WorkspaceType } from "@app/types/user";
-import type { BreadcrumbsItem } from "@dust-tt/sparkle";
+import { useLingui } from "@lingui/react/macro";
+import type { BreadcrumbsItem } from "@uday-tt/sparkle";
 import {
   ArrowLeft,
   Breadcrumbs,
@@ -32,8 +33,7 @@ import {
   Folder,
   GitBranch01,
   Tooltip,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useState } from "react";
 
 const BREADCRUMB_MIDDLE_TRUNCATE_LENGTH = 35;

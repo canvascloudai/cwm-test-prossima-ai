@@ -4,6 +4,7 @@ import { useIsMobile } from "@app/lib/swr/useIsMobile";
 import { isFrameV2ContentType } from "@app/types/files";
 import type { LightWorkspaceType } from "@app/types/user";
 import { datadogLogs } from "@datadog/browser-logs";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Download01,
@@ -14,8 +15,7 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import type React from "react";
 import { useState } from "react";
 

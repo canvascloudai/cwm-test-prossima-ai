@@ -7,7 +7,7 @@ import { ViewFrameTable } from "@app/components/poke/frames/view";
 import { PluginList } from "@app/components/poke/plugins/PluginList";
 import { useWorkspace } from "@app/lib/auth/AuthContext";
 import { usePokeFrameDetails } from "@app/poke/swr/frames";
-import { LinkWrapper, Spinner } from "@dust-tt/sparkle";
+import { LinkWrapper, Spinner } from "@uday-tt/sparkle";
 
 interface FrameV2PageProps {
   frameId: string;

@@ -1,12 +1,12 @@
 import { assertNever } from "@app/types/shared/utils/assert_never";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   ContentMessage,
   ContentMessageAction,
   InfoCircle,
   RefreshCw02,
   UsersPlus,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 
 type BuilderType = "agent" | "skill";
 

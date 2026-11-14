@@ -10,7 +10,7 @@ import { serializeMention } from "@app/lib/mentions/format";
 import logger from "@app/logger/logger";
 import type { LightAgentConfigurationType } from "@app/types/assistant/agent";
 import { Err, Ok } from "@app/types/shared/result";
-import { DustAPI } from "@dust-tt/client";
+import { UdayAPI } from "@uday-tt/client";
 
 const MAX_INSTRUCTIONS_LENGTH = 1000;
 
@@ -25,8 +25,8 @@ const handlers: ToolHandlers<typeof AGENT_ROUTER_TOOLS_METADATA> = {
     }
 
     const prodCredentials = await prodAPICredentialsForOwner(owner);
-    const api = new DustAPI(
-      apiConfig.getDustAPIConfig(),
+    const api = new UdayAPI(
+      apiConfig.getUdayAPIConfig(),
       {
         ...prodCredentials,
         extraHeaders: {
@@ -76,8 +76,8 @@ const handlers: ToolHandlers<typeof AGENT_ROUTER_TOOLS_METADATA> = {
     }
 
     const prodCredentials = await prodAPICredentialsForOwner(owner);
-    const api = new DustAPI(
-      apiConfig.getDustAPIConfig(),
+    const api = new UdayAPI(
+      apiConfig.getUdayAPIConfig(),
       {
         ...prodCredentials,
         extraHeaders: {
@@ -116,7 +116,7 @@ const handlers: ToolHandlers<typeof AGENT_ROUTER_TOOLS_METADATA> = {
     }
 
     const formattedSuggestedAgents = suggestedAgentsRes.value
-      .filter((agent) => agent.sId !== "dust")
+      .filter((agent) => agent.sId !== "uday")
       .map((agent) => {
         const instructions = agent.instructions || "";
         const truncatedInstructions =

@@ -2,8 +2,8 @@ import { getSkillAvatarIcon } from "@app/lib/skill";
 import { useMentionSuggestions } from "@app/lib/swr/mentions";
 import { classNames } from "@app/lib/utils";
 import { GLOBAL_AGENTS_SID } from "@app/types/assistant/assistant";
-import { DUST_AVATAR_URL } from "@app/types/assistant/avatar";
-import { Avatar, MOTION_EASINGS } from "@dust-tt/sparkle";
+import { UDAY_AVATAR_URL } from "@app/types/assistant/avatar";
+import { Avatar, MOTION_EASINGS } from "@uday-tt/sparkle";
 import type { MotionValue } from "framer-motion";
 import {
   animate,
@@ -43,9 +43,9 @@ type TeaserItem =
 const DEFAULT_TEASER_ITEMS: TeaserItem[] = [
   {
     kind: "agent",
-    id: GLOBAL_AGENTS_SID.DUST,
-    name: "Dust",
-    pictureUrl: DUST_AVATAR_URL,
+    id: GLOBAL_AGENTS_SID.UDAY,
+    name: "Uday",
+    pictureUrl: UDAY_AVATAR_URL,
   },
   {
     kind: "skill",

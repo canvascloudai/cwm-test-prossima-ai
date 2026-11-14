@@ -33,6 +33,13 @@ import type {
   ConsumptionTopSortOrder,
 } from "@app/types/api/analytics/consumption";
 import { CONSUMPTION_DIMENSION_FILTER_KEYS } from "@app/types/api/analytics/consumption";
+import { Trans, useLingui } from "@lingui/react/macro";
+import type {
+  ColumnDef,
+  OnChangeFn,
+  PaginationState,
+  SortingState,
+} from "@tanstack/react-table";
 import {
   ArrowNarrowDownRight,
   ArrowNarrowUpRight,
@@ -42,7 +49,6 @@ import {
   ChevronUp,
   cn,
   DataTable,
-  DustLogoSquare,
   FilterFunnel01,
   Icon,
   MOTION_EASINGS,
@@ -52,15 +58,9 @@ import {
   TabsList,
   TabsTrigger,
   Tooltip,
+  UdayLogoSquare,
   XCircle,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
-import type {
-  ColumnDef,
-  OnChangeFn,
-  PaginationState,
-  SortingState,
-} from "@tanstack/react-table";
+} from "@uday-tt/sparkle";
 import {
   AnimatePresence,
   domMax,
@@ -326,7 +326,7 @@ function buildColumns({
               <span className="flex size-7 shrink-0 items-center justify-center">
                 <Icon
                   visual={
-                    getModelLogoByModelId(row.id, isDark) ?? DustLogoSquare
+                    getModelLogoByModelId(row.id, isDark) ?? UdayLogoSquare
                   }
                   size="sm"
                 />
@@ -678,7 +678,8 @@ export function useConsumptionAttributionRowsQueryState(): ConsumptionAttributio
   };
 }
 
-interface ConsumptionAttributionRowsViewProps extends ConsumptionAttributionRowsProps {
+interface ConsumptionAttributionRowsViewProps
+  extends ConsumptionAttributionRowsProps {
   data: ConsumptionAttributionRowsData;
   emptyMessage: string;
   queryState: ConsumptionAttributionRowsQueryState;
@@ -971,7 +972,8 @@ export interface ConsumptionAttributionTableProps {
   onConversationNavigate?: () => void;
 }
 
-interface ConsumptionAttributionTableViewProps extends ConsumptionAttributionTableProps {
+interface ConsumptionAttributionTableViewProps
+  extends ConsumptionAttributionTableProps {
   AttributionRowsComponent: ComponentType<ConsumptionAttributionRowsProps>;
 }
 

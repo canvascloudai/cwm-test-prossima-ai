@@ -341,14 +341,14 @@ async function handleDataSourceWithProvider({
   const embedderConfig = EMBEDDING_CONFIGS[dataSourceEmbedder];
   const coreAPI = new CoreAPI(config.getCoreAPIConfig(), logger);
 
-  const dustProject = await coreAPI.createProject();
-  if (dustProject.isErr()) {
+  const udayProject = await coreAPI.createProject();
+  if (udayProject.isErr()) {
     return apiError(ctx, {
       status_code: 500,
       api_error: {
         type: "internal_server_error",
         message: "Failed to create internal project for the data source.",
-        data_source_error: dustProject.error,
+        data_source_error: udayProject.error,
       },
     });
   }
@@ -370,8 +370,8 @@ async function handleDataSourceWithProvider({
     );
   }
 
-  const dustDataSource = await coreAPI.createDataSource({
-    projectId: dustProject.value.project.project_id.toString(),
+  const udayDataSource = await coreAPI.createDataSource({
+    projectId: udayProject.value.project.project_id.toString(),
     config: {
       embedder_config: {
         embedder: {
@@ -390,24 +390,24 @@ async function handleDataSourceWithProvider({
     name: dataSourceName,
   });
 
-  if (dustDataSource.isErr()) {
+  if (udayDataSource.isErr()) {
     return apiError(ctx, {
       status_code: 500,
       api_error: {
         type: "internal_server_error",
         message: "Failed to create the data source.",
-        data_source_error: dustDataSource.error,
+        data_source_error: udayDataSource.error,
       },
     });
   }
 
-  const dustProjectId = dustProject.value.project.project_id.toString();
-  const dustDataSourceId = dustDataSource.value.data_source.data_source_id;
+  const udayProjectId = udayProject.value.project.project_id.toString();
+  const udayDataSourceId = udayDataSource.value.data_source.data_source_id;
 
   const rollbackCoreDataSource = async () => {
     const deleteRes = await coreAPI.deleteDataSource({
-      projectId: dustProjectId,
-      dataSourceId: dustDataSourceId,
+      projectId: udayProjectId,
+      dataSourceId: udayDataSourceId,
       caller: "private-api-create-rollback",
     });
     if (deleteRes.isErr()) {
@@ -445,8 +445,8 @@ async function handleDataSourceWithProvider({
             isConnectorProviderAssistantDefaultSelected(provider),
           connectorProvider: provider,
           description: dataSourceDescription,
-          dustAPIProjectId: dustProjectId,
-          dustAPIDataSourceId: dustDataSourceId,
+          udayAPIProjectId: udayProjectId,
+          udayAPIDataSourceId: udayDataSourceId,
           name: dataSourceName,
           workspaceId: owner.id,
         },
@@ -553,8 +553,8 @@ async function handleDataSourceWithProvider({
       }
 
       const deleteRes = await coreAPI.deleteDataSource({
-        projectId: dustProjectId,
-        dataSourceId: dustDataSourceId,
+        projectId: udayProjectId,
+        dataSourceId: udayDataSourceId,
         caller: "private-api-connector-rollback",
       });
       if (deleteRes.isErr()) {

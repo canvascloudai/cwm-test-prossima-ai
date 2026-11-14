@@ -9,6 +9,7 @@ import { formatRelativeTime } from "@app/lib/client/relative_time";
 import { getFileTypeIcon } from "@app/lib/file_icon_utils";
 import { getFileProcessedUrl } from "@app/lib/swr/files";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Avatar,
   Card,
@@ -19,8 +20,7 @@ import {
   SpaceClosed,
   Spinner,
   Tooltip,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useMemo } from "react";
 
 interface FilesTabProps {

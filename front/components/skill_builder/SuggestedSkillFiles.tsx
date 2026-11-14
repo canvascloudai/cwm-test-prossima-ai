@@ -1,8 +1,8 @@
 import { SuggestedChangeRow } from "@app/components/shared/SuggestedChangeRow";
 import { useSkill } from "@app/lib/swr/skill_configurations";
 import type { SkillFilesSuggestionType } from "@app/types/suggestions/skill_suggestion";
-import { Avatar, File02, LoadingBlock } from "@dust-tt/sparkle";
 import { Trans } from "@lingui/react/macro";
+import { Avatar, File02, LoadingBlock } from "@uday-tt/sparkle";
 
 interface SuggestedSkillFilesProps {
   suggestion: SkillFilesSuggestionType;

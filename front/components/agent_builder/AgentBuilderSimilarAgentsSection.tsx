@@ -3,15 +3,15 @@ import type { AgentBuilderFormData } from "@app/components/agent_builder/agentBu
 import { AgentDetailsSheet } from "@app/components/assistant/details/AgentDetailsSheet";
 import { useDebounceWithAbort } from "@app/hooks/useDebounce";
 import { useFeatureFlags } from "@app/lib/auth/AuthContext";
-import { getAgentDisplayDescription } from "@app/lib/dust_provided_descriptions";
 import {
   useAgentConfigurations,
   useSimilarAgents,
 } from "@app/lib/swr/assistants";
+import { getAgentDisplayDescription } from "@app/lib/uday_provided_descriptions";
 import type { LightAgentConfigurationType } from "@app/types/assistant/agent";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
-import { Avatar, cn, Spinner } from "@dust-tt/sparkle";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { Avatar, cn, Spinner } from "@uday-tt/sparkle";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { useWatch } from "react-hook-form";
 

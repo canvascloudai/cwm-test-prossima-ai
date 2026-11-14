@@ -8,8 +8,8 @@ import {
 } from "@app/hooks/conversations/usePlanFile";
 import type { ConversationWithoutContentType } from "@app/types/assistant/conversation";
 import type { LightWorkspaceType } from "@app/types/user";
-import { Archive, Button, Markdown, Spinner, XClose } from "@dust-tt/sparkle";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { Archive, Button, Markdown, Spinner, XClose } from "@uday-tt/sparkle";
 import { useContext } from "react";
 
 interface ConversationPlanModePanelProps {

@@ -37,8 +37,8 @@ export function Landing({ news }: HomeProps) {
   return (
     <>
       <PageMetadata
-        title="Dust - Multiplayer AI for human-agent collaboration"
-        description="Dust connects your company knowledge, tools, and teams so you can create, share, and run agents across real workflows. Use different models for different tasks, with people in control."
+        title="Uday - AI agents for your workspace"
+        description="Uday connects your company knowledge, tools, and teams so you can create, share, and run agents across real workflows. Use different models for different tasks, with people in control."
         pathname={router.asPath}
       />
       <IntroSection news={news} />
@@ -46,7 +46,7 @@ export function Landing({ news }: HomeProps) {
   );
 }
 
-// oxlint-disable-next-line dust/nextjsPageComponentNaming -- pre-existing
+// oxlint-disable-next-line uday/nextjsPageComponentNaming -- pre-existing
 export default function Home({ news }: HomeProps) {
   return <Landing news={news} />;
 }

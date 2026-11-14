@@ -131,8 +131,8 @@ msgid "Set the properties and types to ensure your dataset is valid when you upd
 msgstr "Définissez les propriétés et leurs types pour garantir la validité de votre jeu de données lors de ses mises à jour. Les descriptions des propriétés servent à générer les entrées de votre app lorsqu’elle est exécutée depuis un agent."
 
 #: front/components/app/DatasetView.tsx
-msgid "(JSON inputs are only supported when using Dust Apps through the API and not through agent actions)"
-msgstr "(Les entrées JSON ne sont prises en charge que lorsque les apps Dust sont utilisées via l’API, et non via les actions d’agent)"
+msgid "(JSON inputs are only supported when using Uday Apps through the API and not through agent actions)"
+msgstr "(Les entrées JSON ne sont prises en charge que lorsque les apps Uday sont utilisées via l’API, et non via les actions d’agent)"
 
 #: front/components/app/DatasetView.tsx
 msgid "Delete property"
@@ -313,8 +313,8 @@ msgid "Input"
 msgstr "Entrée"
 
 #: front/components/app/NewBlock.tsx
-msgid "Select a dataset of inputs used for the design your Dust app. Each element in the dataset kicks off a separate parallel execution of the Dust app."
-msgstr "Sélectionner un jeu de données d’entrées utilisé pour concevoir votre app Dust. Chaque élément du jeu de données déclenche une exécution parallèle distincte de l’app Dust."
+msgid "Select a dataset of inputs used for the design your Uday app. Each element in the dataset kicks off a separate parallel execution of the Uday app."
+msgstr "Sélectionner un jeu de données d’entrées utilisé pour concevoir votre app Uday. Chaque élément du jeu de données déclenche une exécution parallèle distincte de l’app Uday."
 
 #: front/components/app/NewBlock.tsx
 msgid "Add block"
@@ -373,21 +373,21 @@ msgid "You cannot invite other members while your workspace has a failed payment
 msgstr "Vous ne pouvez pas inviter d’autres membres tant que votre workspace a un paiement en échec."
 
 #: front/components/app/ReachedLimitPopup.tsx
-msgid "Dust trial message limit reached"
-msgstr "Limite de messages de l’essai Dust atteinte"
+msgid "Uday trial message limit reached"
+msgstr "Limite de messages de l’essai Uday atteinte"
 
 #: front/components/app/ReachedLimitPopup.tsx
 #: front/components/app/TrialMessageUsage.tsx
-msgid "Subscribe to Dust"
-msgstr "S’abonner à Dust"
+msgid "Subscribe to Uday"
+msgstr "S’abonner à Uday"
 
 #: front/components/app/ReachedLimitPopup.tsx
 msgid "Ok"
 msgstr "OK"
 
 #: front/components/app/ReachedLimitPopup.tsx
-msgid "You have reached the message limit under the trial. You can subscribe to a paid plan to continue using Dust."
-msgstr "Vous avez atteint la limite de messages de l’essai. Vous pouvez vous abonner à un forfait payant pour continuer à utiliser Dust."
+msgid "You have reached the message limit under the trial. You can subscribe to a paid plan to continue using Uday."
+msgstr "Vous avez atteint la limite de messages de l’essai. Vous pouvez vous abonner à un forfait payant pour continuer à utiliser Uday."
 
 #: front/components/app/ReachedLimitPopup.tsx
 msgid "Credit quota exceeded"
@@ -422,8 +422,8 @@ msgid "Manage credits"
 msgstr "Gérer les crédits"
 
 #: front/components/app/ReachedLimitPopup.tsx
-msgid "Your workspace has run out of credits. Please purchase more credits to continue using Dust."
-msgstr "Votre workspace n’a plus de crédits. Achetez des crédits pour continuer à utiliser Dust."
+msgid "Your workspace has run out of credits. Please purchase more credits to continue using Uday."
+msgstr "Votre workspace n’a plus de crédits. Achetez des crédits pour continuer à utiliser Uday."
 
 #: front/components/app/ReachedLimitPopup.tsx
 msgid "Your workspace has run out of credits. Please contact your administrator to purchase more credits."
@@ -458,8 +458,8 @@ msgid "You have reached your personal usage cap. On the usage page you can chang
 msgstr "Vous avez atteint votre plafond d’utilisation personnel. Sur la page d’utilisation, vous pouvez changer de siège ou ajuster les plafonds des utilisateurs."
 
 #: front/components/app/ReachedLimitPopup.tsx
-msgid "You have reached your personal usage cap. Please contact your Dust representative to adjust it."
-msgstr "Vous avez atteint votre plafond d’utilisation personnel. Contactez votre représentant Dust pour l’ajuster."
+msgid "You have reached your personal usage cap. Please contact your Uday representative to adjust it."
+msgstr "Vous avez atteint votre plafond d’utilisation personnel. Contactez votre représentant Uday pour l’ajuster."
 
 #: front/components/app/ReachedLimitPopup.tsx
 msgid "You have reached your personal usage cap. Please contact your administrator to increase it."

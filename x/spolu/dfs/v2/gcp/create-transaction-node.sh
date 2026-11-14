@@ -7,10 +7,10 @@ if [[ $# != 1 || $1 != --create ]]; then
 fi
 
 gcloud compute firewall-rules update dfs-v2-spolu-internal \
-  --project=dust-dev --allow=tcp:4500-4505,icmp
+  --project=uday-dev --allow=tcp:4500-4505,icmp
 
 gcloud compute instances create dfs-v2-spolu-tx-a \
-  --project=dust-dev --zone=us-central1-a \
+  --project=uday-dev --zone=us-central1-a \
   --machine-type=n2-standard-8 --provisioning-model=STANDARD \
   --subnet=dfs-v2-spolu-us-central1 \
   --private-network-ip=10.84.0.21 --no-address \

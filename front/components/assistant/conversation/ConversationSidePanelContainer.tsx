@@ -1,19 +1,19 @@
-import {
-  DEFAULT_RIGHT_PANEL_SIZE,
-  getDefaultRightPanelSize,
-} from "@app/components/assistant/conversation/constant";
 import ConversationSidePanelContent from "@app/components/assistant/conversation/ConversationSidePanelContent";
 import {
   useConversationSidePanelContext,
   useRegisterSidePanelConversation,
 } from "@app/components/assistant/conversation/ConversationSidePanelContext";
+import {
+  DEFAULT_RIGHT_PANEL_SIZE,
+  getDefaultRightPanelSize,
+} from "@app/components/assistant/conversation/constant";
 import { useHashParam } from "@app/hooks/useHashParams";
 import { useLockDocumentScroll } from "@app/hooks/useLockDocumentScroll";
 import { useIsMobile } from "@app/lib/swr/useIsMobile";
 import type { ConversationWithoutContentType } from "@app/types/assistant/conversation";
 import { FULL_SCREEN_HASH_PARAM } from "@app/types/conversation_side_panel";
 import type { LightWorkspaceType } from "@app/types/user";
-import { ResizableSidePanel } from "@dust-tt/sparkle";
+import { ResizableSidePanel } from "@uday-tt/sparkle";
 import type { ReactNode } from "react";
 import { useEffect, useRef } from "react";
 import type { ImperativePanelHandle } from "react-resizable-panels";

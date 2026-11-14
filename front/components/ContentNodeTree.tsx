@@ -11,7 +11,10 @@ import { classNames } from "@app/lib/utils";
 import { getSafeSourceUrl } from "@app/lib/utils/source_urls";
 import type { ContentNode } from "@app/types/connectors/connectors_api";
 import type { APIError } from "@app/types/error";
-import type { NotificationType } from "@dust-tt/sparkle";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg, plural } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
+import type { NotificationType } from "@uday-tt/sparkle";
 import {
   Brackets,
   Button,
@@ -21,10 +24,7 @@ import {
   Spinner,
   Tree,
   useSheetViewport,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg, plural } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import type { ReactNode } from "react";
 import React, {
   useCallback,

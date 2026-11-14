@@ -8,17 +8,17 @@
 
 import { MentionDropdown } from "@app/components/mentions/MentionDropdown";
 import { useAuth } from "@app/lib/auth/AuthContext";
-import { getAgentDisplayDescription } from "@app/lib/dust_provided_descriptions";
+import { getAgentDisplayDescription } from "@app/lib/uday_provided_descriptions";
 import type { RichMention } from "@app/types/assistant/mentions";
 import type { WorkspaceType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import {
   cn,
   TooltipContent,
   TooltipProvider,
   TooltipRoot,
   TooltipTrigger,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 
 interface MentionDisplayProps {
   mention: RichMention;

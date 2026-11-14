@@ -5,9 +5,9 @@ import {
 } from "@app/components/workspace/seat_styles";
 import { formatCredits, roundCredits } from "@app/lib/client/credits";
 import type { SharedUsageLimitWithUsage } from "@app/types/api/groups/shared_usage_limit";
-import { ProgressBar } from "@dust-tt/sparkle";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import { ProgressBar } from "@uday-tt/sparkle";
 
 interface SharedUsageLimitCellProps {
   usage: Omit<SharedUsageLimitWithUsage, "usageTarget"> | undefined;

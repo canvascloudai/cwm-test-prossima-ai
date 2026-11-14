@@ -19,11 +19,11 @@ import { joinMountRelativePath } from "@app/components/file_explorer/utils";
 import { DropzoneContainer } from "@app/components/misc/DropzoneContainer";
 import { CreateFolderDialog } from "@app/components/pod/files/CreateFolderDialog";
 import { EditPodFileTabDialog } from "@app/components/pod/files/EditPodFileTabDialog";
+import { PodFrameSheet } from "@app/components/pod/files/PodFrameSheet";
 import {
   ARCHIVE_FILE_EXTENSION,
   partitionArchiveFiles,
 } from "@app/components/pod/files/podArchiveUpload";
-import { PodFrameSheet } from "@app/components/pod/files/PodFrameSheet";
 import SpaceManagedDatasourcesViewsModal from "@app/components/spaces/SpaceManagedDatasourcesViewsModal";
 import { useFileUploaderService } from "@app/hooks/useFileUploaderService";
 import { useFolderPathUrlState } from "@app/hooks/useFolderPathUrlState";
@@ -63,6 +63,8 @@ import {
 } from "@app/types/pod_file_tab";
 import type { PodType } from "@app/types/space";
 import type { WorkspaceType } from "@app/types/user";
+import { msg } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   CloudArrowLeftRight,
@@ -82,9 +84,7 @@ import {
   Pin02,
   Tooltip,
   UploadCloud02,
-} from "@dust-tt/sparkle";
-import { msg } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import type React from "react";
 import {
   useCallback,

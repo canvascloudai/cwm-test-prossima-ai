@@ -67,10 +67,10 @@ vi.mock("dd-trace", () => ({
 import logger from "@connectors/logger/logger";
 
 import {
-  DustConnectorWorkflowError,
   ExternalOAuthTokenError,
   RemoteDatabaseConnectionNotReadonlyError,
   ThirdPartyConfigurationError,
+  UdayConnectorWorkflowError,
 } from "./error";
 import { ActivityInboundLogInterceptor } from "./temporal_monitoring";
 
@@ -204,7 +204,7 @@ describe("ActivityInboundLogInterceptor", () => {
       "snowflake"
     );
     const error = new Error(
-      `Error uploading to dust: ${JSON.stringify({
+      `Error uploading to uday: ${JSON.stringify({
         error: {
           type: "workspace_can_use_product_required_error",
           message:
@@ -290,7 +290,7 @@ describe("ActivityInboundLogInterceptor", () => {
       ],
       [
         "an Error cause",
-        new DustConnectorWorkflowError(
+        new UdayConnectorWorkflowError(
           "Error tokenizing text",
           "transient_upstream_activity_error",
           relocatedApiError

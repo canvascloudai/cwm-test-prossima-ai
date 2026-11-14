@@ -11,11 +11,13 @@ import {
 } from "@app/components/workspace/analytics/creditsTableCells";
 import { useTriggerExecutionModes } from "@app/hooks/useTriggerExecutionModes";
 import type { AutomationTriggerRow } from "@app/lib/api/analytics/automations/triggers";
-import { getAgentDisplayDescription } from "@app/lib/dust_provided_descriptions";
 import { useWorkspacePermissions } from "@app/lib/swr/permissions";
+import { getAgentDisplayDescription } from "@app/lib/uday_provided_descriptions";
 import { normalizeWebhookIcon } from "@app/lib/webhook_source";
 import type { TriggerExecutionMode } from "@app/types/assistant/triggers";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
+import { Trans, useLingui } from "@lingui/react/macro";
+import type { ColumnDef } from "@tanstack/react-table";
 import {
   Avatar,
   Button,
@@ -30,9 +32,7 @@ import {
   DropdownMenuTrigger,
   Icon,
   Tooltip,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
-import type { ColumnDef } from "@tanstack/react-table";
+} from "@uday-tt/sparkle";
 import type { ComponentType } from "react";
 
 interface TypeLabelProps {

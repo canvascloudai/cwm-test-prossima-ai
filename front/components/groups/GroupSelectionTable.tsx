@@ -3,13 +3,6 @@ import { useGroups } from "@app/lib/swr/groups";
 import type { GroupKind, GroupType } from "@app/types/groups";
 import { MANAGEABLE_GROUP_KINDS } from "@app/types/groups";
 import type { LightWorkspaceType } from "@app/types/user";
-import {
-  Chip,
-  createSelectionColumn,
-  DataTable,
-  SearchInput,
-  Users01,
-} from "@dust-tt/sparkle";
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import type {
@@ -18,6 +11,13 @@ import type {
   PaginationState,
   RowSelectionState,
 } from "@tanstack/react-table";
+import {
+  Chip,
+  createSelectionColumn,
+  DataTable,
+  SearchInput,
+  Users01,
+} from "@uday-tt/sparkle";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 export interface GroupRowData {

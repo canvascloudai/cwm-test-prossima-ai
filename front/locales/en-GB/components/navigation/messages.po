@@ -146,7 +146,7 @@ msgid "When your subscription wraps up, your connections and team member access 
 msgstr ""
 
 #: front/components/navigation/TrialBanner.tsx
-msgid "Subscribe to Dust"
+msgid "Subscribe to Uday"
 msgstr ""
 
 #: front/components/navigation/TrialBanner.tsx

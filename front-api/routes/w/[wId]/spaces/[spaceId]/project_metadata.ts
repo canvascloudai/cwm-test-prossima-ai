@@ -191,7 +191,7 @@ app.patch(
     }
 
     // Validate the default agent exists and is usable (handles both global agents like
-    // "claude-4.5-sonnet" and workspace agents). A null value clears the default (@dust).
+    // "claude-4.5-sonnet" and workspace agents). A null value clears the default (@Uday).
     if (body.defaultAgentId) {
       const agent = await AgentResource.fetchById(auth, body.defaultAgentId);
       if (!agent || !auth.can("read", agent) || agent.status !== "active") {

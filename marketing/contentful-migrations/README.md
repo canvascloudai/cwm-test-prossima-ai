@@ -23,7 +23,7 @@ The CLI prints the plan and asks for confirmation before writing.
 ### Running from a git worktree
 
 `node_modules` in a worktree may be a symlink to the main checkout's tree (it is
-in `dust-logo-bars`). `npm install` there would reconcile the *main* checkout's
+in `uday-logo-bars`). `npm install` there would reconcile the *main* checkout's
 installed packages against this branch's lockfile, breaking whatever is checked
 out over there. Run the CLI through `npx` instead, which caches outside the
 project:

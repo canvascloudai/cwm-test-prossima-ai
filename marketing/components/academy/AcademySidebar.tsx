@@ -7,7 +7,7 @@ import {
   Sheet,
   SheetContent,
   SheetTitle,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import { AcademySearch } from "@marketing/components/academy/AcademyComponents";
 import { TableOfContents } from "@marketing/components/blog/TableOfContents";
 import type { TocItem } from "@marketing/lib/contentful/tableOfContents";

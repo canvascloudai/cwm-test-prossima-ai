@@ -66,7 +66,7 @@ msgid "In-app popup"
 msgstr ""
 
 #: front/components/me/NotificationPreferences.tsx
-msgid "Show a popup inside Dust"
+msgid "Show a popup inside Uday"
 msgstr ""
 
 #: front/components/me/NotificationPreferences.tsx
@@ -197,7 +197,7 @@ msgid "Disabled following a plan downgrade."
 msgstr ""
 
 #: front/components/me/UserAutomationsTable.tsx
-msgid "This automation is managed by Dust."
+msgid "This automation is managed by Uday."
 msgstr ""
 
 #: front/components/me/UserAutomationsTable.tsx

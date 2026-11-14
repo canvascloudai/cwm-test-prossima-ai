@@ -71,7 +71,7 @@ const EXCLUDED_MCP_SERVERS = new Set([
   "extract_data",
   "image_generation",
   "run_agent",
-  "run_dust_app",
+  "run_uday_app",
   "agent_memory",
   "deep_dive",
   "interactive_content",
@@ -90,7 +90,7 @@ const EXCLUDED_MCP_SERVERS = new Set([
 const EXCLUDED_CONNECTORS = new Set<ConnectorProvider>([
   "slack_bot",
   "microsoft_bot",
-  "dust_project", // Internal connector for Dust projects
+  "uday_project", // Internal connector for Uday projects
 ]);
 
 // Category mapping for MCP servers
@@ -208,7 +208,7 @@ const CONNECTOR_CATEGORY_MAP: Record<ConnectorProvider, IntegrationCategory> = {
   bigquery: "data",
   salesforce: "crm",
   gong: "transcripts",
-  dust_project: "development", // Internal connector
+  uday_project: "development", // Internal connector
 };
 
 // Display names for MCP servers (snake_case to Title Case)
@@ -354,10 +354,10 @@ export function buildPublicIntegrationRegistry(): IntegrationBase[] {
       continue;
     }
 
-    // Skip servers still gated behind a dust-only flag
+    // Skip servers still gated behind a uday-only flag
     if (
       remote.featureFlag &&
-      WHITELISTABLE_FEATURES_CONFIG[remote.featureFlag].stage === "dust_only"
+      WHITELISTABLE_FEATURES_CONFIG[remote.featureFlag].stage === "uday_only"
     ) {
       continue;
     }
@@ -436,7 +436,7 @@ export function buildPublicIntegrationRegistry(): IntegrationBase[] {
       name: "Google Meet",
       type: "connector",
       description:
-        "Connect Google Meet recordings to Dust. AI automatically summarizes your meetings, extracts action items, and syncs insights to your workspace.",
+        "Connect Google Meet recordings to Uday. AI automatically summarizes your meetings, extracts action items, and syncs insights to your workspace.",
       icon: "GcalLogo", // Using Google Calendar logo as closest match
       documentationUrl: null,
       authorizationRequired: true,
@@ -448,7 +448,7 @@ export function buildPublicIntegrationRegistry(): IntegrationBase[] {
       name: "Modjo",
       type: "connector",
       description:
-        "Connect Modjo call recordings to Dust. AI analyzes sales calls, extracts key insights, and helps your team improve performance.",
+        "Connect Modjo call recordings to Uday. AI analyzes sales calls, extracts key insights, and helps your team improve performance.",
       icon: "ActionMegaphoneIcon",
       documentationUrl: null,
       authorizationRequired: true,

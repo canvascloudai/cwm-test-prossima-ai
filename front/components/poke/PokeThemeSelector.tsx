@@ -5,7 +5,7 @@ import {
   Monitor01,
   Moon01,
   Sun,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 
 const THEME_OPTIONS = {
   light: { label: "Light", icon: Sun },

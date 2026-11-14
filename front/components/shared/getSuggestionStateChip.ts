@@ -1,8 +1,8 @@
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
 import type { SkillSuggestionState } from "@app/types/suggestions/skill_suggestion";
-import { CheckCircle, Clock, XCircle } from "@dust-tt/sparkle";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
+import { CheckCircle, Clock, XCircle } from "@uday-tt/sparkle";
 import type { ComponentType } from "react";
 
 export function getSuggestionStateChip(state: SkillSuggestionState): {

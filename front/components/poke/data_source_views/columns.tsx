@@ -1,8 +1,8 @@
 import { PokeColumnSortableHeader } from "@app/components/poke/PokeColumnSortableHeader";
 import { formatTimestampToFriendlyDate } from "@app/lib/client/friendly_date";
 import type { AgentsUsageType } from "@app/types/data_source";
-import { LinkWrapper } from "@dust-tt/sparkle";
 import type { ColumnDef } from "@tanstack/react-table";
+import { LinkWrapper } from "@uday-tt/sparkle";
 
 interface DataSourceView {
   dataSourceLink: string;

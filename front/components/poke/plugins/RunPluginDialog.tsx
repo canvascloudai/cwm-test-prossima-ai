@@ -18,6 +18,7 @@ import {
   CheckboxWithText,
   Clipboard,
   ClipboardCheck,
+  cn,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -25,9 +26,8 @@ import {
   DialogTitle,
   Markdown,
   Spinner,
-  cn,
   useCopyToClipboard,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import { AlertCircle } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 

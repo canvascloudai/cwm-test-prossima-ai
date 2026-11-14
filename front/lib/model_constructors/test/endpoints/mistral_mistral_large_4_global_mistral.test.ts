@@ -8,7 +8,7 @@ import type { StreamSetup } from "@app/lib/model_constructors/test/setup";
 export const MistralMistralLarge4GlobalMistralStreamSetup: StreamSetup = {
   createInstance: () =>
     new MistralMistralLarge4GlobalMistralStream({
-      MISTRAL_API_KEY: process.env.DUST_MANAGED_MISTRAL_API_KEY ?? "",
+      MISTRAL_API_KEY: process.env.UDAY_MANAGED_MISTRAL_API_KEY ?? "",
     }),
   tests: {
     "simple/no-tools/t-default/r-default": null,

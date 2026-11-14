@@ -23,8 +23,8 @@ import { FileResource } from "@app/lib/resources/file_resource";
 import logger from "@app/logger/logger";
 import { ensureFileSize, isSupportedFileContentType } from "@app/types/files";
 import { Err, Ok } from "@app/types/shared/result";
-import { INTERNAL_MIME_TYPES } from "@dust-tt/client";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { INTERNAL_MIME_TYPES } from "@uday-tt/client";
 
 const ZENDESK_TAG_MAX_LENGTH = 255;
 const ZENDESK_TAG_REGEX = /^[a-z0-9_\-/]+$/;

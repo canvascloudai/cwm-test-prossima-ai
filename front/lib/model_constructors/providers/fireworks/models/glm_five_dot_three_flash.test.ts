@@ -1,6 +1,6 @@
 // @vitest-environment node
 
-import { DustZAiGlmFiveDotThreeFlashGlobalFireworksStream } from "@app/lib/llms/stream/endpoints/z_ai_glm_five_dot_three_flash_global_fireworks";
+import { UdayZAiGlmFiveDotThreeFlashGlobalFireworksStream } from "@app/lib/llms/stream/endpoints/z_ai_glm_five_dot_three_flash_global_fireworks";
 import { ZAiGlmFiveDotThreeFlashGlobalFireworksStream } from "@app/lib/model_constructors/stream/endpoints/z_ai_glm_five_dot_three_flash_global_fireworks";
 import { itKeepsLimitsAndPricingConsistent } from "@app/lib/model_constructors/test/model_limits";
 import {
@@ -12,10 +12,10 @@ import { describe, expect, it } from "vitest";
 describe("GLM-5.3 Flash model configuration", () => {
   itKeepsLimitsAndPricingConsistent({
     streamEndpoint: ZAiGlmFiveDotThreeFlashGlobalFireworksStream,
-    dustStreamEndpoint: DustZAiGlmFiveDotThreeFlashGlobalFireworksStream,
+    udayStreamEndpoint: UdayZAiGlmFiveDotThreeFlashGlobalFireworksStream,
     modelConfig: FIREWORKS_GLM_5P3_FLASH_MODEL_CONFIG,
     native: { contextSize: 1_048_576, maxOutputTokens: 131_072 },
-    dust: { contextSize: 256_000, maxOutputTokens: 64_000 },
+    uday: { contextSize: 256_000, maxOutputTokens: 64_000 },
   });
   it("uses the Fireworks model path and the documented reasoning default", () => {
     const endpoint = new ZAiGlmFiveDotThreeFlashGlobalFireworksStream({

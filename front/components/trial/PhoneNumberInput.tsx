@@ -6,7 +6,7 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
   Input,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import React from "react";
 import type { Country } from "react-phone-number-input";
 import PhoneInput from "react-phone-number-input";
@@ -76,10 +76,8 @@ const CountrySelectComponent = ({
   );
 };
 
-interface InputComponentProps extends Omit<
-  React.InputHTMLAttributes<HTMLInputElement>,
-  "onChange"
-> {
+interface InputComponentProps
+  extends Omit<React.InputHTMLAttributes<HTMLInputElement>, "onChange"> {
   value: string;
   onChange: (event: React.ChangeEvent<HTMLInputElement>) => void;
   country?: string;

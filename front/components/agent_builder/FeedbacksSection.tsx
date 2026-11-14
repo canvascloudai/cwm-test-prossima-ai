@@ -11,6 +11,7 @@ import {
 import { getConversationRoute } from "@app/lib/utils/router";
 import type { LightAgentConfigurationType } from "@app/types/assistant/agent";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Avatar,
   Button,
@@ -30,8 +31,7 @@ import {
   ThumbsDown,
   ThumbsUp,
   Timeline,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { memo, useEffect, useState } from "react";
 import { useInView } from "react-intersection-observer";
 

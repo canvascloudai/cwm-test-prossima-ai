@@ -19,7 +19,7 @@ import {
   PopoverRoot,
   PopoverTrigger,
   Spinner,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import { Check } from "lucide-react";
 import React from "react";
 

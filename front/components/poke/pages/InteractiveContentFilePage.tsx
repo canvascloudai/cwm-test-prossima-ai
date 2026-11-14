@@ -12,7 +12,7 @@ import {
   LinkExternal01,
   Page,
   useCopyToClipboard,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 
 interface InteractiveContentFilePageProps {
   content: string | null;

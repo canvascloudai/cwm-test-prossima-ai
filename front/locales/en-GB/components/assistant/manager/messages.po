@@ -153,7 +153,7 @@ msgid "Cancel"
 msgstr ""
 
 #: front/components/assistant/manager/GlobalAgentAction.tsx
-msgid "Check Dust plans"
+msgid "Check Uday plans"
 msgstr ""
 
 #: front/components/assistant/manager/TableTagSelector.tsx

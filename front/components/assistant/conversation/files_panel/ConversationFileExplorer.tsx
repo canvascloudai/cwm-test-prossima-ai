@@ -38,10 +38,10 @@ import {
   podFileTabBasename,
 } from "@app/types/pod_file_tab";
 import type { LightWorkspaceType } from "@app/types/user";
-import { Button, LayoutAlt02, Pin02, XClose } from "@dust-tt/sparkle";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import { Button, LayoutAlt02, Pin02, XClose } from "@uday-tt/sparkle";
 import { useCallback, useContext, useMemo, useState } from "react";
 
 /** The confirm copy for each deletable entry kind, or null for kinds that cannot be deleted. */

@@ -244,7 +244,7 @@ async function setupFrameExecutionTest({
   const sandbox = await SandboxResource.makeNew(authenticator, {
     providerId: "test-frame-provider-id",
     status: "running",
-    baseImage: "dust-base",
+    baseImage: "uday-base",
     version: "0.0.0-test",
   });
   vi.mocked(ensureFrameSandboxReady).mockResolvedValue(
@@ -829,14 +829,14 @@ describe("SandboxFunctionInvocationResource", () => {
     );
     const execOptions = execSpy.mock.calls[0]?.[2];
     expect(execOptions?.envVars).toMatchObject({
-      DUST_POD_DATABASES_DIR: "/sandbox-state/databases",
-      DUST_POD_DATABASE_MAX_SIZE_BYTES: "1073741824",
-      DUST_POD_DATABASE_PREFIX: "",
-      DUST_FUNCTIONS_DIR: `/frames/${frame.sId}/publications/${publicationId}/functions`,
-      DUST_SANDBOX_TOKEN: "sbt-frame-function-token",
+      UDAY_POD_DATABASES_DIR: "/sandbox-state/databases",
+      UDAY_POD_DATABASE_MAX_SIZE_BYTES: "1073741824",
+      UDAY_POD_DATABASE_PREFIX: "",
+      UDAY_FUNCTIONS_DIR: `/frames/${frame.sId}/publications/${publicationId}/functions`,
+      UDAY_SANDBOX_TOKEN: "sbt-frame-function-token",
     });
     expect(execOptions?.envVars).not.toHaveProperty(
-      "DUST_FRAME_PUBLICATION_DESCRIPTOR_PATH"
+      "UDAY_FRAME_PUBLICATION_DESCRIPTOR_PATH"
     );
     expect(invocation.gcsPath).toBe(
       `w/${authenticator.getNonNullableWorkspace().sId}/frames/${frame.sId}/invocations/${invocation.sId}`
@@ -969,7 +969,7 @@ describe("SandboxFunctionInvocationResource", () => {
         stdout: stdoutEnvelope({
           ok: true,
           resultFile:
-            "/tmp/dust-fn-results/0f8e4d2a-1b3c-4d5e-8f90-a1b2c3d4e5f6.json",
+            "/tmp/uday-fn-results/0f8e4d2a-1b3c-4d5e-8f90-a1b2c3d4e5f6.json",
           resultBytes: 300_000,
         }),
         stderr: "",
@@ -993,7 +993,7 @@ describe("SandboxFunctionInvocationResource", () => {
 
     expect(readFileSpy).toHaveBeenCalledWith(
       authenticator,
-      "/tmp/dust-fn-results/0f8e4d2a-1b3c-4d5e-8f90-a1b2c3d4e5f6.json",
+      "/tmp/uday-fn-results/0f8e4d2a-1b3c-4d5e-8f90-a1b2c3d4e5f6.json",
       {
         user: "agent-proxied",
         maxBytes: SANDBOX_FUNCTION_RESULT_MAX_BYTES,
@@ -1018,7 +1018,7 @@ describe("SandboxFunctionInvocationResource", () => {
         stdout: stdoutEnvelope({
           ok: true,
           resultFile:
-            "/tmp/dust-fn-results/0f8e4d2a-1b3c-4d5e-8f90-a1b2c3d4e5f6.json",
+            "/tmp/uday-fn-results/0f8e4d2a-1b3c-4d5e-8f90-a1b2c3d4e5f6.json",
           resultBytes: 300_000,
         }),
         stderr: "",
@@ -1041,29 +1041,29 @@ describe("SandboxFunctionInvocationResource", () => {
     expect((await loadedPoke(refetched)).error).toMatchObject({
       code: "invocation_failed",
       message:
-        "Frame function result could not be read back from /tmp/dust-fn-results/0f8e4d2a-1b3c-4d5e-8f90-a1b2c3d4e5f6.json: file not found",
+        "Frame function result could not be read back from /tmp/uday-fn-results/0f8e4d2a-1b3c-4d5e-8f90-a1b2c3d4e5f6.json: file not found",
     });
   });
 
-  it.each(["errored", "succeeded"] as const)(
-    "does not execute an invocation with terminal status %s",
-    async (status) => {
-      const { authenticator, sandbox, invocation } = await setupExecutionTest();
-      const execSpy = vi.spyOn(sandbox, "exec");
+  it.each([
+    "errored",
+    "succeeded",
+  ] as const)("does not execute an invocation with terminal status %s", async (status) => {
+    const { authenticator, sandbox, invocation } = await setupExecutionTest();
+    const execSpy = vi.spyOn(sandbox, "exec");
 
-      if (status === "errored") {
-        await invocation.fail(new Error("execution failed"));
-      } else {
-        await invocation.succeed({ commentId: "comment-1" });
-      }
-
-      const result = await invocation.execute(authenticator);
-
-      expect(result.isOk()).toBe(true);
-      expect(generateSandboxFunctionInvocationToken).not.toHaveBeenCalled();
-      expect(execSpy).not.toHaveBeenCalled();
+    if (status === "errored") {
+      await invocation.fail(new Error("execution failed"));
+    } else {
+      await invocation.succeed({ commentId: "comment-1" });
     }
-  );
+
+    const result = await invocation.execute(authenticator);
+
+    expect(result.isOk()).toBe(true);
+    expect(generateSandboxFunctionInvocationToken).not.toHaveBeenCalled();
+    expect(execSpy).not.toHaveBeenCalled();
+  });
 
   it("clears user identity when the executor differs from the invocation user", async () => {
     const { workspace, sandbox, invocation } = await setupExecutionTest();
@@ -1087,7 +1087,7 @@ describe("SandboxFunctionInvocationResource", () => {
     }
 
     expect(execSpy.mock.calls[0]?.[2]?.envVars).toMatchObject({
-      DUST_POD_USER_IDENTITY: "",
+      UDAY_POD_USER_IDENTITY: "",
     });
   });
 
@@ -1124,7 +1124,7 @@ describe("SandboxFunctionInvocationResource", () => {
 
     expect(result.isOk()).toBe(true);
     const identity = JSON.parse(
-      execSpy.mock.calls[0]?.[2]?.envVars?.DUST_POD_USER_IDENTITY ?? ""
+      execSpy.mock.calls[0]?.[2]?.envVars?.UDAY_POD_USER_IDENTITY ?? ""
     );
     expect(identity.canWriteFrameSource).toBe(true);
   });
@@ -1156,7 +1156,7 @@ describe("SandboxFunctionInvocationResource", () => {
 
     expect(result.isOk()).toBe(true);
     const identity = JSON.parse(
-      execSpy.mock.calls[0]?.[2]?.envVars?.DUST_POD_USER_IDENTITY ?? ""
+      execSpy.mock.calls[0]?.[2]?.envVars?.UDAY_POD_USER_IDENTITY ?? ""
     );
     expect(identity.canWriteFrameSource).toBe(false);
   });
@@ -1449,7 +1449,7 @@ describe("SandboxFunctionInvocationResource.createAndStartExecution", () => {
     // the workflow's.
     const [, , execOptions] = execSpy.mock.calls[0]!;
     expect(execOptions?.timeoutMs).toBe(10 * 1000);
-    expect(execOptions?.envVars?.DUST_FUNCTION_WARM_ENABLED).toBe("1");
+    expect(execOptions?.envVars?.UDAY_FUNCTION_WARM_ENABLED).toBe("1");
     // A fast function runs under a token that cannot call tools.
     expect(generateSandboxFunctionInvocationToken).toHaveBeenCalledWith(
       expect.anything(),
@@ -1506,7 +1506,7 @@ describe("SandboxFunctionInvocationResource.createAndStartExecution", () => {
       expect.objectContaining({ noTools: false })
     );
     const [, , execOptions] = execSpy.mock.calls[0]!;
-    expect(execOptions?.envVars?.DUST_FUNCTION_WARM_ENABLED).toBe("0");
+    expect(execOptions?.envVars?.UDAY_FUNCTION_WARM_ENABLED).toBe("0");
   });
 
   it("starts the workflow for a durable function", async () => {

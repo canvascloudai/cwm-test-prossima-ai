@@ -17,8 +17,8 @@ import type {
 } from "@connectors/types";
 import { normalizeError } from "@connectors/types";
 import { withTransaction } from "@connectors/types/shared/utils/sql_utils";
-import type { ConnectorProvider, Result } from "@dust-tt/client";
-import { Err, Ok } from "@dust-tt/client";
+import type { ConnectorProvider, Result } from "@uday-tt/client";
+import { Err, Ok } from "@uday-tt/client";
 import type {
   Attributes,
   CreationAttributes,
@@ -30,7 +30,8 @@ import type {
 // Attributes are marked as read-only to reflect the stateless nature of our Resource.
 // This design will be moved up to BaseResource once we transition away from Sequelize.
 
-export interface ConnectorResource extends ReadonlyAttributesType<ConnectorModel> {}
+export interface ConnectorResource
+  extends ReadonlyAttributesType<ConnectorModel> {}
 export class ConnectorResource extends BaseResource<ConnectorModel> {
   static model: ModelStatic<ConnectorModel> = ConnectorModel;
 

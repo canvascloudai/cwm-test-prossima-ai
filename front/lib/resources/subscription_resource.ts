@@ -2,7 +2,7 @@ import { getOrCreateWorkOSOrganization } from "@app/lib/api/workos/organization"
 import { getWorkspaceInfos } from "@app/lib/api/workspace";
 import { countActiveSeatsForWorkspace } from "@app/lib/api/workspace_seats";
 import type { Authenticator } from "@app/lib/auth";
-import type { DustError } from "@app/lib/error";
+import type { UdayError } from "@app/lib/error";
 import {
   scheduleMetronomeContractEnd,
   setMetronomeContractCustomFields,
@@ -128,7 +128,8 @@ type CachedSubscription = {
 
 // Attributes are marked as read-only to reflect the stateless nature of our Resource.
 // This design will be moved up to BaseResource once we transition away from Sequelize.
-export interface SubscriptionResource extends ReadonlyAttributesType<SubscriptionModel> {}
+export interface SubscriptionResource
+  extends ReadonlyAttributesType<SubscriptionModel> {}
 export class SubscriptionResource extends BaseResource<SubscriptionModel> {
   static model: ModelStaticWorkspaceAware<SubscriptionModel> =
     SubscriptionModel;
@@ -223,7 +224,7 @@ export class SubscriptionResource extends BaseResource<SubscriptionModel> {
     plan: PlanModel;
     metronomeContractId: string;
     now: Date;
-  }): Promise<Result<void, DustError>> {
+  }): Promise<Result<void, UdayError>> {
     return withTransaction(async (t) => {
       const activeSubscription =
         await SubscriptionResource.fetchActiveByWorkspaceModelId(
@@ -325,7 +326,7 @@ export class SubscriptionResource extends BaseResource<SubscriptionModel> {
       attributes: ["workspaceId"],
       where: { planId, status: "active" },
       // WORKSPACE_ISOLATION_BYPASS: We need to invalidate caches across all workspaces on this plan.
-      // oxlint-disable-next-line dust/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
+      // oxlint-disable-next-line uday/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
       dangerouslyBypassWorkspaceIsolationSecurity: true,
     });
 
@@ -482,7 +483,7 @@ export class SubscriptionResource extends BaseResource<SubscriptionModel> {
           status: "active",
         },
         // WORKSPACE_ISOLATION_BYPASS: workspaceId is filtered just above, but the check is refusing more than 1 elements in the array. It's ok here to have more than 1 element.
-        // oxlint-disable-next-line dust/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
+        // oxlint-disable-next-line uday/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
         dangerouslyBypassWorkspaceIsolationSecurity: true,
         include: [
           {
@@ -558,7 +559,7 @@ export class SubscriptionResource extends BaseResource<SubscriptionModel> {
       order: [["createdAt", "DESC"]],
 
       // WORKSPACE_ISOLATION_BYPASS: Used to check if a subscription is not attached to a workspace.
-      // oxlint-disable-next-line dust/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
+      // oxlint-disable-next-line uday/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
       dangerouslyBypassWorkspaceIsolationSecurity: true,
     });
 
@@ -679,7 +680,7 @@ export class SubscriptionResource extends BaseResource<SubscriptionModel> {
       where: { stripeSubscriptionId },
 
       // WORKSPACE_ISOLATION_BYPASS: Used to check across all workspaces.
-      // oxlint-disable-next-line dust/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
+      // oxlint-disable-next-line uday/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
       dangerouslyBypassWorkspaceIsolationSecurity: true,
     });
 
@@ -692,7 +693,7 @@ export class SubscriptionResource extends BaseResource<SubscriptionModel> {
     const res = await this.model.findOne({
       where: { metronomeContractId },
       // WORKSPACE_ISOLATION_BYPASS: Used to check across all workspaces.
-      // oxlint-disable-next-line dust/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
+      // oxlint-disable-next-line uday/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
       dangerouslyBypassWorkspaceIsolationSecurity: true,
     });
 
@@ -741,7 +742,7 @@ export class SubscriptionResource extends BaseResource<SubscriptionModel> {
       },
       // WORKSPACE_ISOLATION_BYPASS: Internal use to actively down the callstack get the list
       // of workspaces that are active
-      // oxlint-disable-next-line dust/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
+      // oxlint-disable-next-line uday/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
       dangerouslyBypassWorkspaceIsolationSecurity: true,
       include: [
         {
@@ -769,13 +770,13 @@ export class SubscriptionResource extends BaseResource<SubscriptionModel> {
   /**
    * Get workspace ids with an active subscription matching ANY non-free poke
    * plan-type bucket (enterprise, legacy_enterprise, legacy_pro, business,
-   * friends_and_family, dust).
+   * friends_and_family, uday).
    *
    * Used to implement the "free" plan-type filter on the poke workspaces
    * list as an exclude-list: a workspace counts as "free" if it has no
    * active subscription at all, or one that isn't in one of the other
    * buckets — there's no plan-code pattern to match "free" directly. This
-   * set is expected to stay in the low thousands (paying + legacy + F&F/dust
+   * set is expected to stay in the low thousands (paying + legacy + F&F/uday
    * tenants) even as the free-tier population grows into the hundreds of
    * thousands, since it excludes free plans entirely.
    */
@@ -790,7 +791,7 @@ export class SubscriptionResource extends BaseResource<SubscriptionModel> {
       // WORKSPACE_ISOLATION_BYPASS: Internal use to compute the (small,
       // non-free) workspace id set to exclude for poke's "free" plan-type
       // filter, across all workspaces.
-      // oxlint-disable-next-line dust/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
+      // oxlint-disable-next-line uday/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
       dangerouslyBypassWorkspaceIsolationSecurity: true,
       include: [
         {
@@ -817,7 +818,7 @@ export class SubscriptionResource extends BaseResource<SubscriptionModel> {
       },
       // WORKSPACE_ISOLATION_BYPASS: Internal maintenance script that reconciles
       // stranded subscriptions across all workspaces.
-      // oxlint-disable-next-line dust/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
+      // oxlint-disable-next-line uday/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
       dangerouslyBypassWorkspaceIsolationSecurity: true,
       include: [PlanModel],
     });
@@ -1006,7 +1007,7 @@ export class SubscriptionResource extends BaseResource<SubscriptionModel> {
   ) {
     const owner = auth.getNonNullableWorkspace();
 
-    if (!auth.isDustSuperUser()) {
+    if (!auth.isUdaySuperUser()) {
       throw new Error("Cannot upgrade workspace to plan: not allowed.");
     }
 
@@ -1075,7 +1076,7 @@ export class SubscriptionResource extends BaseResource<SubscriptionModel> {
   }): Promise<Result<undefined, Error>> {
     const owner = auth.getNonNullableWorkspace();
 
-    if (!auth.isDustSuperUser()) {
+    if (!auth.isUdaySuperUser()) {
       throw new Error("Cannot upgrade workspace to plan: not allowed.");
     }
 
@@ -1187,7 +1188,7 @@ export class SubscriptionResource extends BaseResource<SubscriptionModel> {
   > {
     const owner = auth.getNonNullableWorkspace();
 
-    if (!auth.isDustSuperUser()) {
+    if (!auth.isUdaySuperUser()) {
       throw new Error("Cannot change workspace plan: not allowed.");
     }
 
@@ -1372,7 +1373,7 @@ export class SubscriptionResource extends BaseResource<SubscriptionModel> {
       include: [WorkspaceModel],
       // WORKSPACE_ISOLATION_BYPASS: Billing flows supply a trusted subscription ID before its
       // workspace is resolved by this query.
-      // oxlint-disable-next-line dust/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
+      // oxlint-disable-next-line uday/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
       dangerouslyBypassWorkspaceIsolationSecurity: true,
     });
     if (!subscription) {

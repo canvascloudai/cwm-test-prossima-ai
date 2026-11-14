@@ -53,19 +53,21 @@ interface AgentFixture {
 const agents: AgentFixture[] = [
   {
     name: "@support",
-    avatar: "https://dust.tt/static/droidavatar/Droid_Teal_2.jpg",
+    avatar: "https://uday.prossimatech.com/static/droidavatar/Droid_Teal_2.jpg",
   },
   {
     name: "@sales",
-    avatar: "https://dust.tt/static/droidavatar/Droid_Lime_3.jpg",
+    avatar: "https://uday.prossimatech.com/static/droidavatar/Droid_Lime_3.jpg",
   },
   {
     name: "@legal",
-    avatar: "https://dust.tt/static/droidavatar/Droid_Yellow_2.jpg",
+    avatar:
+      "https://uday.prossimatech.com/static/droidavatar/Droid_Yellow_2.jpg",
   },
   {
     name: "@hr",
-    avatar: "https://dust.tt/static/droidavatar/Droid_Green_2.jpg",
+    avatar:
+      "https://uday.prossimatech.com/static/droidavatar/Droid_Green_2.jpg",
   },
 ];
 

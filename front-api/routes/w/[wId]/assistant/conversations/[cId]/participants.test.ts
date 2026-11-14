@@ -23,7 +23,7 @@ async function setupConversationOwnedByAnotherMember() {
   );
 
   const conversation = await ConversationFactory.create(otherAuth, {
-    agentConfigurationId: GLOBAL_AGENTS_SID.DUST,
+    agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
     requestedSpaceIds: [globalSpace.id],
     messagesCreatedAt: [new Date()],
   });

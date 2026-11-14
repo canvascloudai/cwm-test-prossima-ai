@@ -52,7 +52,7 @@ describe("poke tools - security gates", () => {
       }
     });
 
-    it("denies access from non-Dust workspace even for super users", async () => {
+    it("denies access from non-Uday workspace even for super users", async () => {
       const workspace = await WorkspaceFactory.basic();
       const adminAuth = await Authenticator.internalAdminForWorkspace(
         workspace.sId
@@ -77,7 +77,7 @@ describe("poke tools - security gates", () => {
 
       expect(result.isErr()).toBe(true);
       if (result.isErr()) {
-        expect(result.error.message).toContain("Dust-internal workspace");
+        expect(result.error.message).toContain("Uday-internal workspace");
       }
     });
 
@@ -98,8 +98,8 @@ describe("poke tools - security gates", () => {
         workspace.sId
       );
 
-      // Make isDustWorkspace return true by setting the env var.
-      vi.stubEnv("PRODUCTION_DUST_WORKSPACE_ID", workspace.sId);
+      // Make isUdayWorkspace return true by setting the env var.
+      vi.stubEnv("PRODUCTION_UDAY_WORKSPACE_ID", workspace.sId);
 
       // Mock getFeatureFlags to return an empty array (no poke_mcp flag).
       const authModule = await import("@app/lib/auth");
@@ -137,8 +137,8 @@ describe("poke tools - security gates", () => {
         workspace.sId
       );
 
-      // Make isDustWorkspace return true.
-      vi.stubEnv("PRODUCTION_DUST_WORKSPACE_ID", workspace.sId);
+      // Make isUdayWorkspace return true.
+      vi.stubEnv("PRODUCTION_UDAY_WORKSPACE_ID", workspace.sId);
       vi.stubEnv("WORKOS_ENVIRONMENT_ID", "123456789");
       vi.stubEnv("POKE_APP_URL", "http://localhost:3000");
 
@@ -187,8 +187,8 @@ describe("poke tools - security gates", () => {
         workspace.sId
       );
 
-      // Make isDustWorkspace return true.
-      vi.stubEnv("PRODUCTION_DUST_WORKSPACE_ID", workspace.sId);
+      // Make isUdayWorkspace return true.
+      vi.stubEnv("PRODUCTION_UDAY_WORKSPACE_ID", workspace.sId);
 
       // Mock getFeatureFlags to include poke_mcp.
       const authModule = await import("@app/lib/auth");
@@ -253,7 +253,7 @@ describe("poke tools - security gates", () => {
         workspace.sId
       );
 
-      vi.stubEnv("PRODUCTION_DUST_WORKSPACE_ID", workspace.sId);
+      vi.stubEnv("PRODUCTION_UDAY_WORKSPACE_ID", workspace.sId);
       const authModule = await import("@app/lib/auth");
       vi.spyOn(authModule, "getFeatureFlags").mockResolvedValueOnce([
         "poke_mcp",
@@ -291,7 +291,7 @@ describe("poke tools - security gates", () => {
         workspace.sId
       );
 
-      vi.stubEnv("PRODUCTION_DUST_WORKSPACE_ID", workspace.sId);
+      vi.stubEnv("PRODUCTION_UDAY_WORKSPACE_ID", workspace.sId);
       vi.stubEnv("POKE_APP_URL", "http://localhost:3000");
       const authModule = await import("@app/lib/auth");
       vi.spyOn(authModule, "getFeatureFlags").mockResolvedValueOnce([

@@ -66,8 +66,8 @@ msgid "In-app popup"
 msgstr "Fenêtre dans l’application"
 
 #: front/components/me/NotificationPreferences.tsx
-msgid "Show a popup inside Dust"
-msgstr "Afficher une fenêtre dans Dust"
+msgid "Show a popup inside Uday"
+msgstr "Afficher une fenêtre dans Uday"
 
 #: front/components/me/NotificationPreferences.tsx
 msgid "Email and Slack notifications are turned off for this workspace by an admin."
@@ -197,8 +197,8 @@ msgid "Disabled following a plan downgrade."
 msgstr "Désactivée suite au passage à un forfait inférieur."
 
 #: front/components/me/UserAutomationsTable.tsx
-msgid "This automation is managed by Dust."
-msgstr "Cette automatisation est gérée par Dust."
+msgid "This automation is managed by Uday."
+msgstr "Cette automatisation est gérée par Uday."
 
 #: front/components/me/UserAutomationsTable.tsx
 msgid "Delete automation"

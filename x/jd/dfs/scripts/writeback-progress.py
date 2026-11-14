@@ -24,7 +24,7 @@ args = parser.parse_args()
 assert args.duration > 0
 request = urllib.request.Request('http://metadata.google.internal/computeMetadata/v1/project/project-id',
                                  headers={'Metadata-Flavor': 'Google'})
-assert urllib.request.urlopen(request, timeout=5).read() == b'dust-dev'
+assert urllib.request.urlopen(request, timeout=5).read() == b'uday-dev'
 args.bin = args.bin.resolve()
 args.output = args.output.resolve()
 

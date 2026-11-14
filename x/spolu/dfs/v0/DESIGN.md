@@ -14,7 +14,7 @@ See [README.md](README.md) for the current implementation scope and local develo
 
 ## Proposed architecture
 
-Product and FUSE clients use the same authenticated server API. A tenant is a Dust workspace; each
+Product and FUSE clients use the same authenticated server API. A tenant is a Uday workspace; each
 sandbox belongs to exactly one workspace, and several sandboxes can access that workspace.
 
 The PoC runs one server process serving one shard across many workspaces and concurrent clients.
@@ -47,7 +47,7 @@ accepts these keys but does not allocate IDs. Generation needs no database round
 counter. UUIDv4 provides 122 random bits; uniqueness is probabilistic. Always generate fresh IDs for
 new objects and versions, including after recovery; never deliberately recycle them.
 
-A grant is a caller-defined opaque string, such as `u:spolu@dust.tt` or `g:engineering`; prefixes have
+A grant is a caller-defined opaque string, such as `u:spolu@prossimatech.com` or `g:engineering`; prefixes have
 no special meaning to dfs. Clients create a session with a workspace and at most **512 distinct
 grants**. Reject larger sets. Session creation authenticates the caller and authorizes its workspace
 and grant set; dfs does not resolve user identities or group membership from grant names.
@@ -212,7 +212,7 @@ grants. Session creation currently accepts only workspace and grants; `mounts` i
 ```json
 {
   "workspace_id": "workspace_123",
-  "grants": ["u:spolu@dust.tt", "g:engineering"]
+  "grants": ["u:spolu@prossimatech.com", "g:engineering"]
 }
 ```
 

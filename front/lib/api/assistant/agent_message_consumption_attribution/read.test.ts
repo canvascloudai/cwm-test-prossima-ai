@@ -27,7 +27,9 @@ const REASONING_GROSS_CREDITS_MICRO = 1_000_000;
 
 async function setupMessage({
   billedCredits = BILLED_CREDITS,
-}: { billedCredits?: number } = {}) {
+}: {
+  billedCredits?: number;
+} = {}) {
   const { authenticator: auth, workspace } = await createResourceTest({});
   const agentConfiguration = await AgentConfigurationFactory.createTestAgent(
     auth,
@@ -53,7 +55,7 @@ async function setupMessage({
     workspace,
     conversation,
     agentConfig: agentConfiguration,
-    runIds: [run.dustRunId],
+    runIds: [run.udayRunId],
   });
   await ConversationResource.updateAgentMessageCostCredits(auth, {
     agentMessageModelId: agentMessage.agentMessageId,
@@ -108,7 +110,7 @@ describe("getAgentMessageConsumption", () => {
       conversationModelId: conversation.id,
       agentMessageModelId: agentMessage.agentMessageId,
       status: "succeeded",
-      dustRunId: run.dustRunId,
+      udayRunId: run.udayRunId,
       step: 1,
     });
     const { action: secondAction } = await AgentMCPActionFactory.create(auth, {
@@ -116,7 +118,7 @@ describe("getAgentMessageConsumption", () => {
       conversationModelId: conversation.id,
       agentMessageModelId: agentMessage.agentMessageId,
       status: "succeeded",
-      dustRunId: run.dustRunId,
+      udayRunId: run.udayRunId,
       step: 2,
     });
 
@@ -188,7 +190,7 @@ describe("getAgentMessageConsumption", () => {
       agentMessage,
     } = await setupMessage({ billedCredits: BILLED_CREDITS + 4 });
     const childAgentId = hidden
-      ? GLOBAL_AGENTS_SID.DUST_TASK
+      ? GLOBAL_AGENTS_SID.UDAY_TASK
       : (
           await AgentConfigurationFactory.createTestAgent(auth, {
             name: "Research agent",
@@ -278,7 +280,7 @@ describe("getAgentMessageConsumption", () => {
         conversationModelId: conversation.id,
         agentMessageModelId: agentMessage.agentMessageId,
         status: "succeeded",
-        dustRunId: run.dustRunId,
+        udayRunId: run.udayRunId,
         functionCallName: "run_research_agent",
         toolName: "run_research_agent",
         toolServerId: runAgentServerId,
@@ -299,7 +301,7 @@ describe("getAgentMessageConsumption", () => {
         conversationModelId: childConversation.id,
         agentMessageModelId: childAgentMessage.agentMessageId,
         status: "succeeded",
-        dustRunId: run.dustRunId,
+        udayRunId: run.udayRunId,
         functionCallName: "run_web_researcher",
         toolName: "run_web_researcher",
         toolServerId: runAgentServerId,
@@ -371,7 +373,7 @@ describe("getAgentMessageConsumption", () => {
       workspace,
       conversationModelId: conversation.id,
       agentMessageModelId: agentMessage.agentMessageId,
-      dustRunId: run.dustRunId,
+      udayRunId: run.udayRunId,
     });
     const { action: hiddenHelperAction } = await AgentMCPActionFactory.create(
       auth,
@@ -380,10 +382,10 @@ describe("getAgentMessageConsumption", () => {
         conversationModelId: conversation.id,
         agentMessageModelId: agentMessage.agentMessageId,
         status: "errored",
-        dustRunId: run.dustRunId,
-        functionCallName: "run_dust_task",
-        toolName: "run_dust_task",
-        childAgentId: GLOBAL_AGENTS_SID.DUST_TASK,
+        udayRunId: run.udayRunId,
+        functionCallName: "run_uday_task",
+        toolName: "run_uday_task",
+        childAgentId: GLOBAL_AGENTS_SID.UDAY_TASK,
       }
     );
 
@@ -471,7 +473,7 @@ describe("getAgentMessageConsumption", () => {
       conversationModelId: conversation.id,
       agentMessageModelId: agentMessage.agentMessageId,
       status: "succeeded",
-      dustRunId: run.dustRunId,
+      udayRunId: run.udayRunId,
     });
 
     await AgentMessageConsumptionItemResource.recordItemsIdempotently(auth, {

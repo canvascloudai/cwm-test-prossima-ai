@@ -1,6 +1,6 @@
-import { Avatar, Button, cn, Hoverable, Spinner } from "@dust-tt/sparkle";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import { Avatar, Button, cn, Hoverable, Spinner } from "@uday-tt/sparkle";
 import type { ComponentProps, ReactNode } from "react";
 
 interface BulkSelectionBarProps {

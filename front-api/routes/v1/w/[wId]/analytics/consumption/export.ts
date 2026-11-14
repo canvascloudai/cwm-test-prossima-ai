@@ -1,11 +1,11 @@
 import { getConsumptionExportScope } from "@app/lib/api/analytics/consumption/export_access";
 import { streamConsumptionExport } from "@app/lib/api/analytics/consumption/export_lines";
 import logger from "@app/logger/logger";
-import { PostConsumptionExportRequestSchema } from "@dust-tt/client";
 import { publicApiApp } from "@front-api/middlewares/ctx";
 import { apiError } from "@front-api/middlewares/utils";
 import { validate } from "@front-api/middlewares/validator";
 import { withWorkspaceRateLimit } from "@front-api/middlewares/with_workspace_rate_limit";
+import { PostConsumptionExportRequestSchema } from "@uday-tt/client";
 
 const EXPORT_TIMEOUT_MS = 10_000;
 
@@ -240,7 +240,7 @@ app.post(
     ctx.header("Content-Type", contentType);
     ctx.header(
       "Content-Disposition",
-      `attachment; filename="dust_consumption_${startDate}_${endDate}.${ext}"`
+      `attachment; filename="uday_consumption_${startDate}_${endDate}.${ext}"`
     );
     return ctx.body(monitored);
   }

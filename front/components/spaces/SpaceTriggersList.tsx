@@ -6,9 +6,9 @@ import { formatTimestampToFriendlyDate } from "@app/lib/client/friendly_date";
 import { useWebhookSourceViews } from "@app/lib/swr/webhook_source";
 import type { SpaceType } from "@app/types/space";
 import type { LightWorkspaceType } from "@app/types/user";
-import { DataTable, Spinner } from "@dust-tt/sparkle";
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { CellContext, ColumnDef } from "@tanstack/react-table";
+import { DataTable, Spinner } from "@uday-tt/sparkle";
 import * as React from "react";
 
 type RowData = {

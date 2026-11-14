@@ -7,7 +7,7 @@ import sys
 
 root = pathlib.Path(__file__).resolve().parents[1]
 vm = sys.argv[1]
-common = ['--project=dust-dev', '--zone=us-central1-a']
+common = ['--project=uday-dev', '--zone=us-central1-a']
 serial = subprocess.check_output(['gcloud', 'compute', 'instances', 'get-serial-port-output', vm, *common], text=True)
 assert 'Cloud-init' in serial and 'finished at' in serial, 'cloud-init not finished'
 keys = re.findall(r'^ssh-ed25519 (\S+) root@' + re.escape(vm) + r'\s*$', serial, re.MULTILINE)

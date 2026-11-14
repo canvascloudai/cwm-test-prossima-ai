@@ -47,7 +47,7 @@ export async function validateFileUpload(
 > {
   if (!isSupportedFileContentType(contentType)) {
     return new Err({
-      name: "dust_error",
+      name: "uday_error",
       code: "file_type_not_supported",
       message: `Content type "${contentType}" is not supported.`,
     });
@@ -61,7 +61,7 @@ export async function validateFileUpload(
     })
   ) {
     return new Err({
-      name: "dust_error",
+      name: "uday_error",
       code: "file_type_not_supported",
       message: AUDIO_TRANSCRIPTION_UNAVAILABLE_MESSAGE,
     });
@@ -69,7 +69,7 @@ export async function validateFileUpload(
 
   if (!isUploadSupportedForContentType({ contentType, useCase })) {
     return new Err({
-      name: "dust_error",
+      name: "uday_error",
       code: "file_type_not_supported",
       message: `Content type "${contentType}" is not supported for use-case ${useCase}.`,
     });
@@ -79,7 +79,7 @@ export async function validateFileUpload(
     !ensureFileSize(contentType, fileSize, { hasSandboxTools: true, useCase })
   ) {
     return new Err({
-      name: "dust_error",
+      name: "uday_error",
       code: "file_too_large",
       message: `File "${fileName}" is too large.`,
     });
@@ -107,7 +107,7 @@ export async function processAndStoreFromUrl(
   const validUrl = validateUrl(url);
   if (!validUrl.valid) {
     return new Err({
-      name: "dust_error",
+      name: "uday_error",
       code: "invalid_request_error",
       message: "Invalid URL",
     });
@@ -116,7 +116,7 @@ export async function processAndStoreFromUrl(
   const urlSafetyError = await validateExternalUrl(validUrl.standardized);
   if (urlSafetyError) {
     return new Err({
-      name: "dust_error",
+      name: "uday_error",
       code: "file_url_not_allowed",
       message: urlSafetyError,
     });
@@ -128,7 +128,7 @@ export async function processAndStoreFromUrl(
     });
     if (!response.ok) {
       return new Err({
-        name: "dust_error",
+        name: "uday_error",
         code: "file_url_fetch_failed",
         message: `Failed to fetch URL: ${response.statusText}`,
       });
@@ -136,7 +136,7 @@ export async function processAndStoreFromUrl(
 
     if (!response.body) {
       return new Err({
-        name: "dust_error",
+        name: "uday_error",
         code: "file_url_fetch_failed",
         message: "Response body is null",
       });
@@ -150,7 +150,7 @@ export async function processAndStoreFromUrl(
 
     if (!isSupportedFileContentType(finalContentType)) {
       return new Err({
-        name: "dust_error",
+        name: "uday_error",
         code: "file_type_not_supported",
         message: "Unsupported content type",
       });
@@ -175,7 +175,7 @@ export async function processAndStoreFromUrl(
     });
   } catch (error) {
     return new Err({
-      name: "dust_error",
+      name: "uday_error",
       code: "internal_server_error",
       message: `Failed to create file from URL: ${error}`,
     });

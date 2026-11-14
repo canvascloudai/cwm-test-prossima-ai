@@ -30,7 +30,7 @@ export class UserModel extends BaseModel<UserModel> {
   declare imageUrl: string | null;
   declare pronouns: string | null;
 
-  declare isDustSuperUser: CreationOptional<boolean>;
+  declare isUdaySuperUser: CreationOptional<boolean>;
 }
 UserModel.init(
   {
@@ -93,7 +93,7 @@ UserModel.init(
       type: DataTypes.STRING(MAX_USER_PRONOUNS_LENGTH),
       allowNull: true,
     },
-    isDustSuperUser: {
+    isUdaySuperUser: {
       type: DataTypes.BOOLEAN,
       defaultValue: false,
       allowNull: false,

@@ -27,6 +27,7 @@ import { canShowAgentConversationActions } from "@app/types/assistant/assistant"
 import { normalizeError } from "@app/types/shared/utils/error_utils";
 import type { WorkspaceType } from "@app/types/user";
 import { isAdmin } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import {
   Brackets,
   Button,
@@ -45,8 +46,7 @@ import {
   StarFilled,
   Trash01,
   useCopyToClipboard,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useState } from "react";
 
 interface AgentDetailsButtonBarProps {

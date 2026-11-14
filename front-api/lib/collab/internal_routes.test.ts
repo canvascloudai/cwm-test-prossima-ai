@@ -1,7 +1,7 @@
 import { checkCollabAccess } from "@app/lib/api/collab/access";
 import { ENVELOPE_MAP_NAME } from "@app/lib/api/collab/ydoc";
 import config from "@app/lib/api/config";
-import { DustFileSystem, DustFileSystemError } from "@app/lib/api/file_system";
+import { UdayFileSystem, UdayFileSystemError } from "@app/lib/api/file_system";
 import { WRITE_CANONICAL_FILE_CONTENT_MAX_BYTES } from "@app/lib/api/files/file_system_ops";
 import { CollabAgentFactory } from "@app/tests/utils/CollabAgentFactory";
 import { FeatureFlagFactory } from "@app/tests/utils/FeatureFlagFactory";
@@ -193,8 +193,8 @@ describe("createInternalRoutes", () => {
 
   it("serves an open document's source to a user who can only read it, never their write", async () => {
     const { hocuspocus, request } = await openNotes();
-    vi.spyOn(DustFileSystem.prototype, "checkWriteAccess").mockReturnValue(
-      new Err(new DustFileSystemError("internal", "Read-only mount."))
+    vi.spyOn(UdayFileSystem.prototype, "checkWriteAccess").mockReturnValue(
+      new Err(new UdayFileSystemError("internal", "Read-only mount."))
     );
 
     const read = await post(

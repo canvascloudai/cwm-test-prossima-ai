@@ -509,7 +509,7 @@ describe("renderAllMessages", () => {
                 content: [
                   {
                     type: "text",
-                    text: "<dust_system>Enabled skill instructions</dust_system>",
+                    text: "<uday_system>Enabled skill instructions</uday_system>",
                   },
                 ],
               },
@@ -545,7 +545,7 @@ describe("renderAllMessages", () => {
     }
     expect(enabledSkillMessage.content[0]).toEqual({
       type: "text",
-      text: "<dust_system>Enabled skill instructions</dust_system>",
+      text: "<uday_system>Enabled skill instructions</uday_system>",
     });
   });
 });

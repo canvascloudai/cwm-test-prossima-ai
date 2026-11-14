@@ -7,6 +7,7 @@ import {
   ROOT_FOLDER_LABEL,
 } from "@app/components/file_explorer/utils";
 import type { Result } from "@app/types/shared/result";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Dialog,
   DialogContainer,
@@ -17,8 +18,7 @@ import {
   DialogTitle,
   Folder,
   Tree,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 interface FolderTreeNodeProps {

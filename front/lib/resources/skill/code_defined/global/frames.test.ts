@@ -83,7 +83,7 @@ describe("framesSkill.fetchInstructions", () => {
     );
     expect(instructions).toContain("configs untouched");
     expect(instructions).toContain(
-      "Frame sharing and use rights are configured by the user in the Dust UI"
+      "Frame sharing and use rights are configured by the user in the Uday UI"
     );
     expect(instructions).toContain("This command is read-only");
     expect(instructions).not.toContain("--scope");
@@ -97,7 +97,7 @@ describe("framesSkill.fetchInstructions", () => {
     expect(instructions).toContain('userIdentity: "workspace_user_required"');
     expect(instructions).toContain("### Fast and durable functions");
     expect(instructions).toContain("tools.call");
-    expect(instructions).toContain('import { tools } from "@dust/pod"');
+    expect(instructions).toContain('import { tools } from "@Uday/pod"');
     expect(instructions).toContain(
       "Computer vs Frame function — do not mix the two call styles"
     );

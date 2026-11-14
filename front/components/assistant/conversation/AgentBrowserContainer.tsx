@@ -5,8 +5,8 @@ import { useIsMobile } from "@app/lib/swr/useIsMobile";
 import { classNames, smoothScrollIntoView } from "@app/lib/utils";
 import type { LightAgentConfigurationType } from "@app/types/assistant/agent";
 import type { UserType, WorkspaceType } from "@app/types/user";
-import { Page } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { Page } from "@uday-tt/sparkle";
 import type { CSSProperties } from "react";
 import { useCallback } from "react";
 

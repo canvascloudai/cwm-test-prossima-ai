@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 copy() {
-  gcloud compute scp "$@" --project=dust-dev --zone=us-central1-a --plain --scp-flag=-icloud/ssh-key --scp-flag=-oUserKnownHostsFile=cloud/known_hosts
+  gcloud compute scp "$@" --project=uday-dev --zone=us-central1-a --plain --scp-flag=-icloud/ssh-key --scp-flag=-oUserKnownHostsFile=cloud/known_hosts
 }
 bash scripts/cloud-command.sh dfs-opt-client-jd-20260930 'cd /home/dfs/x/jd/dfs && test -s results/demand/final-corpus/completed.txt && test -s results/demand/final-large/completed.txt && test -s results/demand/correctness-cloud-final/completed.txt && gzip -c runtime/controlled/corpus/manifest.json > results/demand/corpus-manifest.json.gz && gzip -c runtime/controlled/large/manifest.json > results/demand/large-manifest.json.gz && sha256sum runtime/controlled/dfs-mount-before runtime/demand-final-bin/* vendor/benchmark.py vendor/generate.py > results/demand/measured-client-binaries.sha256 && tar -czf runtime/demand-client-export.tar.gz results/demand'
 copy dfs@dfs-opt-client-jd-20260930:/home/dfs/x/jd/dfs/runtime/demand-client-export.tar.gz cloud/demand-client-export.tar.gz

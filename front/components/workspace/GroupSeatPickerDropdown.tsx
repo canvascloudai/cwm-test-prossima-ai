@@ -1,13 +1,13 @@
 import { seatTypeDisplayName } from "@app/components/workspace/billing/seatTypeUtils";
 import type { GroupGrantableSeatType } from "@app/types/groups";
+import { useLingui } from "@lingui/react/macro";
 import {
   Button,
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuTrigger,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 
 interface GroupSeatPickerDropdownProps {
   value: GroupGrantableSeatType | null;

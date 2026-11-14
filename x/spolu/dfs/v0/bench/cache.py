@@ -154,7 +154,7 @@ def host(args):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--inside", action="store_true")
-    parser.add_argument("--bucket", default="dust-dev-dfs-poc-spolu-20260930")
+    parser.add_argument("--bucket", default="uday-dev-dfs-poc-spolu-20260930")
     parser.add_argument("--write-mode", choices=["sync", "cached"], default="cached")
     parser.add_argument("--profile", choices=["debug", "release"], default="debug")
     parser.add_argument("--archive", type=Path, default=ROOT.parent / "bench/corpus-100.tar.gz")

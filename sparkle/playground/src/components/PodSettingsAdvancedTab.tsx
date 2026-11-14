@@ -19,7 +19,7 @@ import {
   SliderToggle,
   TextArea,
   Trash01,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import { useState } from "react";
 
 import type { PodEnvVar, PodEnvVarKind } from "../data";
@@ -82,7 +82,7 @@ export function PodSettingsAdvancedTab({
 
   const handleSaveEnvVar = () => {
     const kind: PodEnvVarKind = envVarIsSecret ? "https_secret" : "config";
-    const prefix = envVarIsSecret ? "DSEC_" : "DUST_SANDBOX_";
+    const prefix = envVarIsSecret ? "DSEC_" : "UDAY_SANDBOX_";
     const allowed = envVarDomainsDraft
       .split(",")
       .map((domain) => domain.trim())
@@ -243,12 +243,12 @@ export function PodSettingsAdvancedTab({
             <ul className="flex list-disc flex-col gap-2 pl-4">
               <li>
                 <span className="font-mono">DSEC_</span> HTTPS secret: for
-                credentials. Dust injects the real value into outbound HTTPS
+                credentials. Uday injects the real value into outbound HTTPS
                 requests to the domains you allow. Code running in the Computer
                 only ever sees a placeholder.
               </li>
               <li>
-                <span className="font-mono">DUST_SANDBOX_</span> Config: for
+                <span className="font-mono">UDAY_SANDBOX_</span> Config: for
                 values that are not sensitive, such as feature flags,
                 identifiers, public endpoints, or model names. Available in
                 plain text on every new Computer.
@@ -367,7 +367,7 @@ export function PodSettingsAdvancedTab({
               placeholder="API_TOKEN"
               value={envVarNameDraft}
               message={`Saved as ${
-                envVarIsSecret ? "DSEC_" : "DUST_SANDBOX_"
+                envVarIsSecret ? "DSEC_" : "UDAY_SANDBOX_"
               }${envVarNameDraft.trim().toUpperCase()}`}
               messageStatus="info"
               onChange={(e: React.ChangeEvent<HTMLInputElement>) =>

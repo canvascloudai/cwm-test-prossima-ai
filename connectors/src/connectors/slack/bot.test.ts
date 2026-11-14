@@ -1,6 +1,6 @@
 import { SlackChatBotMessageModel } from "@connectors/lib/models/slack";
 import { ConnectorResource } from "@connectors/resources/connector_resource";
-import { DustAPI, Ok } from "@dust-tt/client";
+import { Ok, UdayAPI } from "@uday-tt/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const postEphemeral = vi.fn(async () => ({ ok: true }));
@@ -11,7 +11,7 @@ vi.mock(import("@connectors/lib/api/config"), async (importOriginal) => {
     ...original,
     apiConfig: {
       ...original.apiConfig,
-      getDustFrontAPIUrl: () => "https://dust.test",
+      getUdayFrontAPIUrl: () => "https://uday.test",
     },
   };
 });
@@ -80,10 +80,10 @@ async function makeSlackChatBotMessage(connector: ConnectorResource) {
 }
 
 function sentExtraHeaders(): Record<string, string> | undefined {
-  const [dustAPI] = vi.mocked(DustAPI.prototype.answerUserQuestion).mock
+  const [udayAPI] = vi.mocked(UdayAPI.prototype.answerUserQuestion).mock
     .contexts;
-  return dustAPI instanceof DustAPI
-    ? dustAPI._credentials.extraHeaders
+  return udayAPI instanceof UdayAPI
+    ? udayAPI._credentials.extraHeaders
     : undefined;
 }
 
@@ -104,7 +104,7 @@ function answerParams(slackTeamId: string, slackChatBotMessageId: number) {
 
 describe("botAnswerUserQuestion", () => {
   beforeEach(() => {
-    vi.spyOn(DustAPI.prototype, "answerUserQuestion").mockResolvedValue(
+    vi.spyOn(UdayAPI.prototype, "answerUserQuestion").mockResolvedValue(
       new Ok({ success: true })
     );
     notifyIfSlackUserIsNotAllowed.mockResolvedValue(
@@ -119,7 +119,7 @@ describe("botAnswerUserQuestion", () => {
     const res = await botAnswerUserQuestion(answerParams("T_OWN", message.id));
 
     expect(res.isOk()).toBe(true);
-    expect(DustAPI.prototype.answerUserQuestion).toHaveBeenCalledOnce();
+    expect(UdayAPI.prototype.answerUserQuestion).toHaveBeenCalledOnce();
   });
 
   it("rejects a message belonging to another connector", async () => {
@@ -132,7 +132,7 @@ describe("botAnswerUserQuestion", () => {
     );
 
     expect(res.isErr()).toBe(true);
-    expect(DustAPI.prototype.answerUserQuestion).not.toHaveBeenCalled();
+    expect(UdayAPI.prototype.answerUserQuestion).not.toHaveBeenCalled();
     expect(postEphemeral).not.toHaveBeenCalled();
   });
 
@@ -148,7 +148,7 @@ describe("botAnswerUserQuestion", () => {
     expect(res.isOk()).toBe(true);
     expect(sentExtraHeaders()).toEqual(
       expect.objectContaining({
-        "X-Dust-Group-Ids": "grp_guests",
+        "X-Uday-Group-Ids": "grp_guests",
         "x-api-user-email": "user@example.com",
       })
     );
@@ -165,6 +165,6 @@ describe("botAnswerUserQuestion", () => {
 
     expect(res.isOk()).toBe(true);
     expect(res.isOk() && res.value).toBeUndefined();
-    expect(DustAPI.prototype.answerUserQuestion).not.toHaveBeenCalled();
+    expect(UdayAPI.prototype.answerUserQuestion).not.toHaveBeenCalled();
   });
 });

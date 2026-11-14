@@ -1,20 +1,20 @@
 {
   "manifest_version": 3,
-  "name": "Dust",
+  "name": "Uday",
   "version": "0.1.20",
   "description": "Get more done, faster, with the power of your agents at your fingertips.",
   "icons": {
-    "16": "images/dust16.png",
-    "32": "images/dust32.png",
-    "48": "images/dust48.png",
-    "128": "images/dust128.png"
+    "16": "images/uday16.png",
+    "32": "images/uday32.png",
+    "48": "images/uday48.png",
+    "128": "images/uday128.png"
   },
   "background": {
     "scripts": ["background.js"],
     "type": "module"
   },
   "action": {
-    "default_title": "Dust ⇧⌘E"
+    "default_title": "Uday ⇧⌘E"
   },
   "commands": {
     "_execute_sidebar_action": {
@@ -26,11 +26,11 @@
   },
   "sidebar_action": {
     "default_panel": "main.html",
-    "default_title": "Dust",
+    "default_title": "Uday",
     "open_at_install": true,
     "default_icon": {
-      "16": "images/dust16.png",
-      "32": "images/dust32.png"
+      "16": "images/uday16.png",
+      "32": "images/uday32.png"
     }
   },
   "web_accessible_resources": [

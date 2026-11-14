@@ -44,7 +44,7 @@ export type ConnectorConfigurations = {
   notion: null;
   slack: SlackConfigurationType;
   slack_bot: SlackConfigurationType;
-  dust_project: null;
+  uday_project: null;
   google_drive: null;
   github: null;
   confluence: null;

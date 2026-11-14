@@ -30,8 +30,8 @@ msgid "Failed to reconnect {name}."
 msgstr "Failed to reconnect {name}."
 
 #: front/components/workspace/settings/BotToggle.tsx
-msgid "Could not reconnect the Dust {name}."
-msgstr "Could not reconnect the Dust {name}."
+msgid "Could not reconnect the Uday {name}."
+msgstr "Could not reconnect the Uday {name}."
 
 #: front/components/workspace/settings/BotToggle.tsx
 msgid "Failed to update the {name} connection"
@@ -66,8 +66,8 @@ msgid "Upload"
 msgstr "Upload"
 
 #: front/components/workspace/settings/BrandingSection.tsx
-msgid "Shown in the header of every shared Frame in place of the Dust logo. Horizontal format works best."
-msgstr "Shown in the header of every shared Frame in place of the Dust logo. Horizontal format works best."
+msgid "Shown in the header of every shared Frame in place of the Uday logo. Horizontal format works best."
+msgstr "Shown in the header of every shared Frame in place of the Uday logo. Horizontal format works best."
 
 #: front/components/workspace/settings/BrandingSection.tsx
 msgid "Logo"
@@ -86,8 +86,8 @@ msgid "Email and Slack notifications"
 msgstr "Email and Slack notifications"
 
 #: front/components/workspace/settings/ConversationExternalNotificationsToggle.tsx
-msgid "Whether members can receive conversation notifications by email or Slack. In-app Dust notifications are not affected."
-msgstr "Whether members can receive conversation notifications by email or Slack. In-app Dust notifications are not affected."
+msgid "Whether members can receive conversation notifications by email or Slack. In-app Uday notifications are not affected."
+msgstr "Whether members can receive conversation notifications by email or Slack. In-app Uday notifications are not affected."
 
 #: front/components/workspace/settings/DustMcpServerSettingsItem.tsx
 msgid "MCP server"
@@ -216,16 +216,16 @@ msgid "Slack bot"
 msgstr "Slack bot"
 
 #: front/components/workspace/settings/MessagingAppToggles.tsx
-msgid "Whether the Dust bot can be used in Slack"
-msgstr "Whether the Dust bot can be used in Slack"
+msgid "Whether the Uday bot can be used in Slack"
+msgstr "Whether the Uday bot can be used in Slack"
 
 #: front/components/workspace/settings/MessagingAppToggles.tsx
 msgid "Microsoft Teams bot"
 msgstr "Microsoft Teams bot"
 
 #: front/components/workspace/settings/MessagingAppToggles.tsx
-msgid "Whether the Dust bot can be used in Microsoft Teams"
-msgstr "Whether the Dust bot can be used in Microsoft Teams"
+msgid "Whether the Uday bot can be used in Microsoft Teams"
+msgstr "Whether the Uday bot can be used in Microsoft Teams"
 
 #: front/components/workspace/settings/OpenPodsPolicy.tsx
 msgid "Restricted and open Pods"
@@ -356,8 +356,8 @@ msgid "Allow self-improving skills"
 msgstr "Allow self-improving skills"
 
 #: front/components/workspace/settings/SelfImprovingSkillsTogglesSection.tsx
-msgid "Allow Dust to analyze conversations to improve your workspace's skills. Dust does not use conversations to train models."
-msgstr "Allow Dust to analyze conversations to improve your workspace's skills. Dust does not use conversations to train models."
+msgid "Allow Uday to analyze conversations to improve your workspace's skills. Uday does not use conversations to train models."
+msgstr "Allow Uday to analyze conversations to improve your workspace's skills. Uday does not use conversations to train models."
 
 #: front/components/workspace/settings/SelfImprovingSkillsTogglesSection.tsx
 msgid "Enable batch processing"
@@ -396,8 +396,8 @@ msgid "Warning"
 msgstr "Warning"
 
 #: front/components/workspace/settings/WorkspaceDefaultAgentPicker.tsx
-msgid "Dust is designed to give your users the best experience by default. A custom default agent may not handle every request as reliably. Do you want to set it as the workspace default anyway?"
-msgstr "Dust is designed to give your users the best experience by default. A custom default agent may not handle every request as reliably. Do you want to set it as the workspace default anyway?"
+msgid "Uday is designed to give your users the best experience by default. A custom default agent may not handle every request as reliably. Do you want to set it as the workspace default anyway?"
+msgstr "Uday is designed to give your users the best experience by default. A custom default agent may not handle every request as reliably. Do you want to set it as the workspace default anyway?"
 
 #: front/components/workspace/settings/WorkspaceDefaultAgentPicker.tsx
 msgid "Yes"
@@ -420,8 +420,8 @@ msgid "Language"
 msgstr "Language"
 
 #: front/components/workspace/settings/WorkspaceLocalePicker.tsx
-msgid "The default language of Dust for members who have not chosen their own"
-msgstr "The default language of Dust for members who have not chosen their own"
+msgid "The default language of Uday for members who have not chosen their own"
+msgstr "The default language of Uday for members who have not chosen their own"
 
 #: front/components/workspace/settings/WorkspaceNameEditor.tsx
 msgid "Workspace name must only contain letters, numbers, and the characters `._-`"

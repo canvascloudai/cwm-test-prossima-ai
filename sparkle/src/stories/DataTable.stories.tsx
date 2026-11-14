@@ -460,7 +460,8 @@ const data: TransformedData[] = [
     addedBy: "User1",
     lastUpdated: "July 8, 2023",
     size: "32kb",
-    avatarUrl: "https://dust.tt/static/droidavatar/Droid_Lime_3.jpg",
+    avatarUrl:
+      "https://uday.prossimatech.com/static/droidavatar/Droid_Lime_3.jpg",
     roundedAvatar: true,
     onClick: fn(),
   },
@@ -1800,18 +1801,20 @@ const wideColumns: ColumnDef<UsageRow>[] = [
       />
     ),
   },
-  ...MONTHS.map((month, monthIndex): ColumnDef<UsageRow> => ({
-    id: month.toLowerCase(),
-    header: month,
-    accessorFn: (row) => Math.round(row.runs * (0.6 + monthIndex * 0.05)),
-    meta: { type: "numeric" },
-    cell: (info) => (
-      <DataTable.NumericCellContent
-        value={info.getValue<number>()}
-        locale="en-US"
-      />
-    ),
-  })),
+  ...MONTHS.map(
+    (month, monthIndex): ColumnDef<UsageRow> => ({
+      id: month.toLowerCase(),
+      header: month,
+      accessorFn: (row) => Math.round(row.runs * (0.6 + monthIndex * 0.05)),
+      meta: { type: "numeric" },
+      cell: (info) => (
+        <DataTable.NumericCellContent
+          value={info.getValue<number>()}
+          locale="en-US"
+        />
+      ),
+    })
+  ),
 ];
 
 /**

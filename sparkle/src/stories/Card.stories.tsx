@@ -253,8 +253,8 @@ const cardData: CardData[] = [
   },
   {
     icon: Terminal,
-    title: "Dust App",
-    description: "Dust App Name",
+    title: "Uday App",
+    description: "Uday App Name",
   },
   {
     icon: BookOpen01,

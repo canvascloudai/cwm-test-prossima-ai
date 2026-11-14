@@ -7,6 +7,7 @@ import { useMCPServerViewsNotActivated } from "@app/lib/swr/mcp_servers";
 import logger from "@app/logger/logger";
 import type { SpaceType } from "@app/types/space";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   DropdownMenu,
@@ -23,8 +24,7 @@ import {
   SheetTrigger,
   Spinner,
   TextArea,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import capitalize from "lodash/capitalize";
 import { useState } from "react";
 
@@ -176,7 +176,7 @@ export function RequestActionsModal({ owner, space }: RequestActionsModal) {
                   <p className="mb-2 text-sm text-muted-foreground">
                     <Trans>
                       {adminName} is the administrator for the{" "}
-                      {selectedToolName} tool within Dust. Send an email to{" "}
+                      {selectedToolName} tool within Uday. Send an email to{" "}
                       {adminName}, explaining your request.
                     </Trans>
                   </p>

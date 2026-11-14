@@ -1,11 +1,11 @@
 import { finalizeUriForProvider } from "@app/lib/api/oauth/utils";
 import type { MCPOAuthUseCase } from "@app/types/oauth/lib";
+import { Trans } from "@lingui/react/macro";
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
-} from "@dust-tt/sparkle";
-import { Trans } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -54,7 +54,7 @@ export function SnowflakeSetupInstructions({
                   <Trans>1. Create the OAuth Security Integration:</Trans>
                 </p>
                 <pre className="overflow-x-auto whitespace-pre-wrap rounded-md bg-muted p-3 text-xs">
-                  {`CREATE SECURITY INTEGRATION dust_oauth
+                  {`CREATE SECURITY INTEGRATION uday_oauth
   TYPE = OAUTH
   ENABLED = TRUE
   OAUTH_CLIENT = CUSTOM
@@ -70,7 +70,7 @@ export function SnowflakeSetupInstructions({
                   <Trans>2. Get the Client ID and Client Secret:</Trans>
                 </p>
                 <pre className="overflow-x-auto whitespace-pre-wrap rounded-md bg-muted p-3 text-xs">
-                  {`SELECT SYSTEM$SHOW_OAUTH_CLIENT_SECRETS('DUST_OAUTH');`}
+                  {`SELECT SYSTEM$SHOW_OAUTH_CLIENT_SECRETS('UDAY_OAUTH');`}
                 </pre>
                 <p className="mt-2 text-muted-foreground">
                   <Trans>
@@ -94,7 +94,7 @@ export function SnowflakeSetupInstructions({
                   </Trans>
                 </p>
                 <pre className="overflow-x-auto whitespace-pre-wrap rounded-md bg-muted p-3 text-xs">
-                  {`GRANT USAGE ON INTEGRATION dust_oauth TO ROLE <role_name>;`}
+                  {`GRANT USAGE ON INTEGRATION uday_oauth TO ROLE <role_name>;`}
                 </pre>
               </div>
             </div>

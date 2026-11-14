@@ -12,7 +12,7 @@ import { renderEffortChangeMessageForAction } from "@app/lib/api/actions/servers
 import { getEnableSkillIdFromOutputBlock } from "@app/lib/api/actions/servers/skill_management/rendering";
 import type { EnabledSkill } from "@app/lib/api/assistant/skills_rendering";
 import { renderEnabledSkillUserMessageFromInstructions } from "@app/lib/api/assistant/skills_rendering";
-import { DustFileSystem } from "@app/lib/api/file_system";
+import { UdayFileSystem } from "@app/lib/api/file_system";
 import { getConversationFileMountSignedUrl } from "@app/lib/api/files/gcs_mount/files";
 import { isValidTimezone } from "@app/lib/api/timezone";
 import type { Authenticator } from "@app/lib/auth";
@@ -40,8 +40,8 @@ import type {
 } from "@app/types/assistant/conversation";
 import type {
   CompactionMessageTypeModel,
-  EffortChangeMessageTypeModel,
   Content,
+  EffortChangeMessageTypeModel,
   FunctionCallType,
   FunctionMessageTypeModel,
   ModelMessageTypeMultiActions,
@@ -124,11 +124,11 @@ export function renderToolResultForModelAsText(
   return JSON.stringify(outputItems.map(compactResourceItem));
 }
 
-async function getDustFileSystemDownloadUrl(
+async function getUdayFileSystemDownloadUrl(
   auth: Authenticator,
   filePath: string
 ) {
-  const fsResult = await DustFileSystem.fromScopedPath(auth, filePath);
+  const fsResult = await UdayFileSystem.fromScopedPath(auth, filePath);
   if (fsResult.isErr()) {
     return fsResult;
   }
@@ -265,7 +265,7 @@ async function renderActionForMultiActionsModel(
               { useCase: "conversation", conversationId },
               path
             )
-          : await getDustFileSystemDownloadUrl(auth, path);
+          : await getUdayFileSystemDownloadUrl(auth, path);
 
         if (urlRes.isOk()) {
           contentArray.push({
@@ -467,9 +467,9 @@ export async function getSteps(
   );
 }
 
-// User-provided values are rendered inside `<dust_system>`: drop tag delimiters and line breaks so
+// User-provided values are rendered inside `<uday_system>`: drop tag delimiters and line breaks so
 // they can neither close the block nor forge additional metadata lines.
-function sanitizeDustSystemValue(value: string): string {
+function sanitizeUdaySystemValue(value: string): string {
   return value.replace(/[<>]/g, "").replace(/\s+/g, " ").trim();
 }
 
@@ -515,7 +515,7 @@ export function renderUserMessage(
   }
 
   const sanitizedPronouns = m.user?.pronouns
-    ? sanitizeDustSystemValue(m.user.pronouns)
+    ? sanitizeUdaySystemValue(m.user.pronouns)
     : "";
   if (sanitizedPronouns) {
     metadataItems.push(`- Sender pronouns: ${sanitizedPronouns}`);
@@ -577,7 +577,7 @@ export function renderUserMessage(
   }
   const systemContextInstructions =
     systemContext.length > 0
-      ? `<dust_system>\n${systemContext.join("\n\n")}\n</dust_system>\n\n`
+      ? `<uday_system>\n${systemContext.join("\n\n")}\n</uday_system>\n\n`
       : "";
 
   return {
@@ -607,10 +607,10 @@ export function renderOtherAgentMessageAsUserMessage(
 
   const agentName = message.configuration.name;
 
-  const systemContext = `<dust_system>
+  const systemContext = `<uday_system>
 This is the output of another invoked agent: "@${agentName}".
 You are seeing the final response only, not the full reasoning or tool execution steps.
-</dust_system>
+</uday_system>
 
 `;
 
@@ -666,7 +666,7 @@ export function renderCompactionMessage(
   }
   return {
     role: "compaction",
-    content: `<dust_system>Context was compacted</dust_system>
+    content: `<uday_system>Context was compacted</uday_system>
 <compaction_summary>
 ${message.content}
 </compaction_summary>`,

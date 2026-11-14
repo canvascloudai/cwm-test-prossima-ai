@@ -16,14 +16,14 @@ import {
   Chip,
   CoinsStacked01,
   cn,
-  DustLogoSquare,
   Icon,
   LoadingBlock,
   MOTION_DURATIONS,
   MOTION_EASINGS,
   ProgressBar,
+  UdayLogoSquare,
   XClose,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import type { Variants } from "framer-motion";
 import {
   AnimatePresence,
@@ -105,7 +105,7 @@ function ModelRow({ directMessageCredits, isDark, model }: ModelRowProps) {
     >
       <div className="flex min-w-0 items-center gap-3">
         <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted-background">
-          <Icon visual={modelIcon ?? DustLogoSquare} size="xs" />
+          <Icon visual={modelIcon ?? UdayLogoSquare} size="xs" />
         </div>
         <div className="min-w-0">
           <p className="truncate text-sm font-medium text-foreground">

@@ -6,6 +6,7 @@ import { getSkillAvatarIcon } from "@app/lib/skill";
 import { getSpaceIcon } from "@app/lib/spaces";
 import { useAgentConfiguration } from "@app/lib/swr/assistants";
 import { assertNever } from "@app/types/shared/utils/assert_never";
+import { useLingui } from "@lingui/react/macro";
 import {
   ArrowLeft,
   ArrowRight,
@@ -18,8 +19,7 @@ import {
   Plus,
   Star01,
   StarFilled,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import type { ComponentType } from "react";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 

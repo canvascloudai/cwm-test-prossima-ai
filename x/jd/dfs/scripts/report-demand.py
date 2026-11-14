@@ -81,5 +81,5 @@ text[4:4] = [
 text += ['The selected build passed 24 Rust integration tests, Clippy with warnings denied, formatting, 11 mounted Unix scenario groups, policy reconciliation checks, and five failure scenarios. `source-check.json` verifies source/binary/vendor provenance; `results-check.json` recomputes all 171 measurements from the exported raw files.', '']
 cleanup_path = results / 'cleanup-verification.json'
 if cleanup_path.exists() and not any(json.loads(cleanup_path.read_text())['remaining'].values()):
-    text += ['`cleanup-verification.json` confirms that no owned cloud resources remain in dust-dev.', '']
+    text += ['`cleanup-verification.json` confirms that no owned cloud resources remain in uday-dev.', '']
 (results / 'REPORT.md').write_text('\n'.join(text))

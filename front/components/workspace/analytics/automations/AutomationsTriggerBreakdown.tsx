@@ -6,10 +6,10 @@ import type { AutomationTriggerRow } from "@app/lib/api/analytics/automations/tr
 import { formatCredits } from "@app/lib/client/credits";
 import { formatNumber } from "@app/lib/i18n/format";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
-import { LoadingBlock, Tooltip } from "@dust-tt/sparkle";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
+import { LoadingBlock, Tooltip } from "@uday-tt/sparkle";
 import type { ReactNode } from "react";
 
 const CAPTION_TOOLTIP_LABEL: Record<AutomationsScope, MessageDescriptor> = {

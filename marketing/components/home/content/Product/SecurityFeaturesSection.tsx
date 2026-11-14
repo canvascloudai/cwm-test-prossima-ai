@@ -1,4 +1,4 @@
-import { ChevronUp, Separator } from "@dust-tt/sparkle";
+import { ChevronUp, Separator } from "@uday-tt/sparkle";
 import { H2, P } from "@marketing/components/home/ContentComponents";
 import { HomeReveal } from "@marketing/components/home/content/Product/HomeReveal";
 import { useState } from "react";

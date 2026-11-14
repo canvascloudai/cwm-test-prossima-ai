@@ -273,12 +273,12 @@ msgid "Catch me up on the AI news from the last 7 days that matters most: model 
 msgstr "Résume-moi l’actualité de l’IA des 7 derniers jours qui compte le plus : sorties de modèles, lancements de produits, levées de fonds et réglementation. Garde les cinq sujets qui ont un réel impact, dis en une ligne pourquoi chacun compte pour une entreprise comme la nôtre, et donne les liens des sources."
 
 #: front/components/assistant/conversation/discover/homepageUseCaseMessages.ts
-msgid "Show me what's new in Dust"
-msgstr "Montre-moi les nouveautés de Dust"
+msgid "Show me what's new in Uday"
+msgstr "Montre-moi les nouveautés de Uday"
 
 #: front/components/assistant/conversation/discover/homepageUseCaseMessages.ts
-msgid "Read the Dust changelog at https://docs.dust.tt/docs/changelog and tell me what shipped over the last month. Keep the five changes most useful to me, say in one line what each one lets me do, and link each entry."
-msgstr "Lis le changelog de Dust sur https://docs.dust.tt/docs/changelog et dis-moi ce qui est sorti le mois dernier. Garde les cinq changements les plus utiles pour moi, dis en une ligne ce que chacun me permet de faire, et donne le lien de chaque entrée."
+msgid "Read the Uday changelog at https://uday.prossimatech.com/docs/changelog and tell me what shipped over the last month. Keep the five changes most useful to me, say in one line what each one lets me do, and link each entry."
+msgstr "Lis le changelog de Uday sur https://uday.prossimatech.com/docs/changelog et dis-moi ce qui est sorti le mois dernier. Garde les cinq changements les plus utiles pour moi, dis en une ligne ce que chacun me permet de faire, et donne le lien de chaque entrée."
 
 #: front/components/assistant/conversation/discover/homepageUseCaseMessages.ts
 msgid "Build an agent for a task I keep repeating"
@@ -297,12 +297,12 @@ msgid "Help me identify and prioritize my key priorities for this week. Look at 
 msgstr "Aide-moi à identifier et hiérarchiser mes priorités pour cette semaine. Regarde ce que j’ai à faire dans mon agenda, mes messages et nos documents quand tu y as accès, puis classe les cinq premières par impact et urgence, et signale ce que je peux abandonner ou déléguer."
 
 #: front/components/assistant/conversation/discover/homepageUseCaseMessages.ts
-msgid "Show me how my team is using Dust"
-msgstr "Montre-moi comment mon équipe utilise Dust"
+msgid "Show me how my team is using Uday"
+msgstr "Montre-moi comment mon équipe utilise Uday"
 
 #: front/components/assistant/conversation/discover/homepageUseCaseMessages.ts
-msgid "Show me how my team is using Dust this month: active members, the agents and skills they lean on, and how that compares with last month. Point out who has not started yet."
-msgstr "Montre-moi comment mon équipe utilise Dust ce mois-ci : membres actifs, agents et compétences les plus utilisés, et l’évolution par rapport au mois dernier. Indique qui n’a pas encore commencé."
+msgid "Show me how my team is using Uday this month: active members, the agents and skills they lean on, and how that compares with last month. Point out who has not started yet."
+msgstr "Montre-moi comment mon équipe utilise Uday ce mois-ci : membres actifs, agents et compétences les plus utilisés, et l’évolution par rapport au mois dernier. Indique qui n’a pas encore commencé."
 
 #: front/components/assistant/conversation/discover/homepageUseCaseMessages.ts
 msgid "Create a Pod for my team project"

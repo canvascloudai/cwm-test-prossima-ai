@@ -1,4 +1,3 @@
-import { Code01, CodeSquare01, Heading01 } from "@dust-tt/sparkle";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
@@ -9,6 +8,7 @@ import type {
   SuggestionOptions,
   SuggestionProps,
 } from "@tiptap/suggestion";
+import { Code01, CodeSquare01, Heading01 } from "@uday-tt/sparkle";
 import type { ComponentType, MutableRefObject } from "react";
 import { useCallback, useMemo, useRef, useState } from "react";
 

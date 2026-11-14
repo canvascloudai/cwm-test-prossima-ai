@@ -7,6 +7,9 @@ import type {
   SkillListItemType,
 } from "@app/types/assistant/skill_configuration";
 import type { LightWorkspaceType } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg, plural } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import {
   Button,
   Dialog,
@@ -19,10 +22,7 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg, plural } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 
 export type BatchAvailabilityAction = {
   label: MessageDescriptor;
@@ -69,9 +69,9 @@ const BATCH_AVAILABILITY_ACTIONS: BatchAvailabilityAction[] = [
     getDialogTitle: () => msg`This affects your entire workspace`,
     dialogDescription: (count) =>
       msg`${plural(count, {
-        one: "All members can find it via the composer and agent builder. Agents with Discover Skills, including Dust, can use it automatically.",
+        one: "All members can find it via the composer and agent builder. Agents with Discover Skills, including Uday, can use it automatically.",
         other:
-          "All members can find them via the composer and agent builder. Agents with Discover Skills, including Dust, can use them automatically.",
+          "All members can find them via the composer and agent builder. Agents with Discover Skills, including Uday, can use them automatically.",
       })}`,
   },
 ];

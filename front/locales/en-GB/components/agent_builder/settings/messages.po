@@ -187,7 +187,7 @@ msgid "Select channels in which this agent replies by default."
 msgstr ""
 
 #: front/components/agent_builder/settings/SlackSettingsSheet.tsx
-msgid "Set this agent as the default agent on one or several of your Slack channels. It will answer by default when the <0>@Dust</0> Slack bot is mentioned in these channels. Private channels you belong to appear here after you add the Slack tool, connect your personal Slack account, and invite <1>@Dust</1> to the channel."
+msgid "Set this agent as the default agent on one or several of your Slack channels. It will answer by default when the <0>@Uday</0> Slack bot is mentioned in these channels. Private channels you belong to appear here after you add the Slack tool, connect your personal Slack account, and invite <1>@Uday</1> to the channel."
 msgstr ""
 
 #: front/components/agent_builder/settings/SlackSettingsSheet.tsx
@@ -215,7 +215,7 @@ msgid "Private channels only reply to @mentions. Auto-respond applies to public 
 msgstr ""
 
 #: front/components/agent_builder/settings/SlackSettingsSheet.tsx
-msgid "Auto-respond isn't available in private Slack channels. The agent will only reply when @Dust is mentioned."
+msgid "Auto-respond isn't available in private Slack channels. The agent will only reply when @Uday is mentioned."
 msgstr ""
 
 #: front/components/agent_builder/settings/SlackSettingsSheet.tsx

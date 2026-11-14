@@ -5,7 +5,7 @@
 # - kills bench sandboxes older than SANDBOX_MAX_AGE_HOURS.
 # Selects only resources labeled dfs-bench=true (or sandbox metadata dfs-bench=true).
 source "$(dirname "$0")/lib.sh"
-require_dust_dev
+require_uday_dev
 
 now="$(date +%s)"
 to_epoch='sub("\\.[0-9]+"; "") | sub("(\\+00:00)?$"; "") | sub("Z$"; "") + "Z" | fromdateiso8601'

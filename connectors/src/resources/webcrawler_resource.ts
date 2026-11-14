@@ -21,9 +21,9 @@ import {
   WebCrawlerHeaderRedactedValue,
 } from "@connectors/types";
 import { withTransaction } from "@connectors/types/shared/utils/sql_utils";
-import type { Result } from "@dust-tt/client";
-import { Err, Ok } from "@dust-tt/client";
 import type { Action } from "@mendable/firecrawl-js";
+import type { Result } from "@uday-tt/client";
+import { Err, Ok } from "@uday-tt/client";
 import type {
   Attributes,
   CreationAttributes,
@@ -35,7 +35,8 @@ import { literal, Op } from "sequelize";
 // Attributes are marked as read-only to reflect the stateless nature of our Resource.
 // This design will be moved up to BaseResource once we transition away from Sequelize.
 
-export interface WebCrawlerConfigurationResource extends ReadonlyAttributesType<WebCrawlerConfigurationModel> {}
+export interface WebCrawlerConfigurationResource
+  extends ReadonlyAttributesType<WebCrawlerConfigurationModel> {}
 export class WebCrawlerConfigurationResource extends BaseResource<WebCrawlerConfigurationModel> {
   static model: ModelStatic<WebCrawlerConfigurationModel> =
     WebCrawlerConfigurationModel;

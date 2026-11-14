@@ -1,3 +1,4 @@
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   ContextItem,
@@ -7,8 +8,7 @@ import {
   TabsTrigger,
   XClose,
   ZendeskLogo,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useState } from "react";
 
 interface TagFilters {

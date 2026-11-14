@@ -7,7 +7,7 @@ import type { ZodRawShape } from "zod";
 
 /**
  * Registers client-side tools built with `buildTools` on the MCP server.
- * The tool metadata (stake, display labels, arguments requiring approval) is sent in `_meta.dust`.
+ * The tool metadata (stake, display labels, arguments requiring approval) is sent in `_meta.uday`.
  */
 export function registerClientTools(
   server: McpServer,
@@ -20,7 +20,7 @@ export function registerClientTools(
         description: tool.description,
         inputSchema: tool.schema,
         _meta: {
-          dust: {
+          uday: {
             stake: tool.stake,
             displayLabels: tool.displayLabels,
             ...(tool.argumentsRequiringApproval

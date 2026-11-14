@@ -2,6 +2,7 @@ import { GovernanceSettingRowLayout } from "@app/components/pages/workspace/gove
 import { useEmailAgentsToggle } from "@app/hooks/useEmailAgentsToggle";
 import { ASSISTANT_EMAIL_SUBDOMAIN } from "@app/lib/api/assistant/email/constants";
 import type { WorkspaceType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import {
   Button,
   Dialog,
@@ -11,11 +12,10 @@ import {
   DialogHeader,
   DialogTitle,
   SliderToggle,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useState } from "react";
 
-const DOCUMENTATION_URL = "https://docs.dust.tt/docs/email-agents";
+const DOCUMENTATION_URL = "https://uday.prossimatech.com/docs/email-agents";
 
 interface EmailAgentsToggleProps {
   owner: WorkspaceType;

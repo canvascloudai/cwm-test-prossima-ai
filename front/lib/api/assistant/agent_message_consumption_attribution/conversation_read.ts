@@ -122,10 +122,10 @@ export async function getConversationConsumption(
     return { billedCredits, details: null };
   }
 
-  const dustRunIds = [
-    ...new Set(billedMessages.flatMap((message) => message.dustRunIds)),
+  const udayRunIds = [
+    ...new Set(billedMessages.flatMap((message) => message.udayRunIds)),
   ];
-  const runs = await RunResource.listByDustRunIds(auth, { dustRunIds });
+  const runs = await RunResource.listByUdayRunIds(auth, { udayRunIds });
   // Unavailable usages carry the tool items of the calls they emitted (see `isUnavailableRunUsage`).
   const usages = await RunResource.listRunUsagesForRuns(auth, {
     includeUnavailable: true,
@@ -138,7 +138,7 @@ export async function getConversationConsumption(
       details: buildLatestAvailableMessageConsumptionDetails({
         actions: message.actions,
         billedCredits: message.billedCredits,
-        dustRunIds: message.dustRunIds,
+        udayRunIds: message.udayRunIds,
         items: message.items,
         runs,
         usages,

@@ -1,9 +1,9 @@
 import { ToolGeneratedFileDetails } from "@app/components/actions/mcp/details/MCPToolOutputDetails";
 import type { WorkspaceLimit } from "@app/components/app/ReachedLimitPopup";
 import { AgentMessageMarkdown } from "@app/components/assistant/AgentMessageMarkdown";
-import { InlineActivitySteps } from "@app/components/assistant/conversation/actions/inline/InlineActivitySteps";
 import { AgentHandle } from "@app/components/assistant/conversation/AgentHandle";
 import { AgentMessageInteractiveContentGeneratedFiles } from "@app/components/assistant/conversation/AgentMessageGeneratedFiles";
+import { InlineActivitySteps } from "@app/components/assistant/conversation/actions/inline/InlineActivitySteps";
 import { getAgentMessageHeaderTimestampMs } from "@app/components/assistant/conversation/agentMessageTiming";
 import { AttachmentCitation } from "@app/components/assistant/conversation/attachment/AttachmentCitation";
 import { markdownCitationToAttachmentCitation } from "@app/components/assistant/conversation/attachment/utils";
@@ -38,8 +38,8 @@ import {
 } from "@app/components/markdown/CiteBlock";
 import type { MCPReferenceCitation } from "@app/components/markdown/MCPReferenceCitation";
 import { getQuickReplyPlugin } from "@app/components/markdown/QuickReplyBlock";
-import { extractSuggestionPile } from "@app/components/markdown/suggestion/suggestion_directives";
 import { ConversationSuggestionPile } from "@app/components/markdown/suggestion/SuggestionPile";
+import { extractSuggestionPile } from "@app/components/markdown/suggestion/suggestion_directives";
 import { getToolSetupPlugin } from "@app/components/markdown/tool/tool";
 import {
   getVisualizationPlugin,
@@ -73,7 +73,7 @@ import { useAuth, useFeatureFlags } from "@app/lib/auth/AuthContext";
 import { formatCredits, roundCredits } from "@app/lib/client/credits";
 import { eventSourceManager } from "@app/lib/client/event_source_manager";
 import { clientFetch } from "@app/lib/egress/client";
-import type { DustError } from "@app/lib/error";
+import type { UdayError } from "@app/lib/error";
 import { FILE_ID_PATTERN } from "@app/lib/files";
 import { getSupportedModelConfig } from "@app/lib/llms/model_configurations";
 import { getFilePreviewDirectivePaths } from "@app/lib/markdown/file_preview";
@@ -119,7 +119,9 @@ import type {
   UserType,
   WorkspaceType,
 } from "@app/types/user";
-import type { DropdownMenuItemProps } from "@dust-tt/sparkle";
+import { plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
+import type { DropdownMenuItemProps } from "@uday-tt/sparkle";
 import {
   Button,
   ButtonGroupDropdown,
@@ -150,9 +152,7 @@ import {
   Trash01,
   TruncatedContent,
   useCopyToClipboard,
-} from "@dust-tt/sparkle";
-import { plural } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useVirtuosoMethods } from "@virtuoso.dev/message-list";
 import { Marked } from "marked";
 import type { ReactElement, ReactNode } from "react";
@@ -209,7 +209,7 @@ function PremiumDowngradeChip() {
       <p>
         <Trans>
           You have reached your Premium model limit for the current 7-day
-          window, so Dust ran this message on a Standard model instead.
+          window, so Uday ran this message on a Standard model instead.
         </Trans>
       </p>
       <p>
@@ -238,7 +238,7 @@ function PrunedContextChip() {
     >
       <p>
         <Trans>
-          Dust had to trim part of the tool output used to generate this message
+          Uday had to trim part of the tool output used to generate this message
           to fit the model&apos;s context window. This usually happens when a
           search or other tool returns more data than the model can process at
           once.
@@ -281,7 +281,7 @@ interface AgentMessageProps {
     input: string,
     mentions: RichMention[],
     contentFragments: ContentFragmentsType
-  ) => Promise<Result<undefined, DustError>>;
+  ) => Promise<Result<undefined, UdayError>>;
   additionalMarkdownComponents?: Components;
   additionalMarkdownPlugins?: PluggableList;
   isProjectArchived?: boolean;

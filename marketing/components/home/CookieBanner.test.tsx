@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 // Sparkle pulls in lottie-web, which needs a real canvas. The banner logic only
 // needs a clickable labelled button; variant and size are exposed to compare prominence.
-vi.mock("@dust-tt/sparkle", () => ({
+vi.mock("@uday-tt/sparkle", () => ({
   Button: ({
     label,
     onClick,

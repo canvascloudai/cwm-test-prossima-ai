@@ -1,6 +1,6 @@
 import { trackDiscoverScrollPullOpen } from "@app/components/assistant/conversation/discover/discoveryTracking";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
-import { MOTION_EASINGS } from "@dust-tt/sparkle";
+import { MOTION_EASINGS } from "@uday-tt/sparkle";
 import type { MotionValue } from "framer-motion";
 import { animate, useMotionValue } from "framer-motion";
 import { useCallback, useEffect, useRef, useState } from "react";

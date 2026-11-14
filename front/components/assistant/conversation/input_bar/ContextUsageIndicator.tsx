@@ -5,14 +5,14 @@ import {
 import { CONTEXT_USAGE_PERCENT_THRESHOLDS } from "@app/hooks/conversations/useConversationContextUsage";
 import { formatNumber } from "@app/lib/i18n/format";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   LinkWrapper,
   PopoverContent,
   PopoverRoot,
   PopoverTrigger,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 
 interface ContextUsageIndicatorProps {
   buttonSize: "xs" | "sm";
@@ -26,7 +26,8 @@ interface CircleProgressProps {
   variant?: "default" | "warning";
 }
 
-const COMPACTION_GUIDE_URL = "https://docs.dust.tt/docs/context-compaction";
+const COMPACTION_GUIDE_URL =
+  "https://uday.prossimatech.com/docs/context-compaction";
 
 function CircleProgress({
   percentage,

@@ -142,7 +142,7 @@ export async function createSandboxChildAction(
 
   // Need per-user actionRequired (and related read state) on the resource.
   const conversationRes =
-    // oxlint-disable-next-line dust/noExpensiveConversationFetch -- need actionRequired
+    // oxlint-disable-next-line uday/noExpensiveConversationFetch -- need actionRequired
     await ConversationResource.fetchConversationWithParticipantState(
       auth,
       conversationId

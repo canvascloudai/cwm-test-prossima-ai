@@ -36,13 +36,13 @@ export function buildSeatAutoUpgradedEmailCopy(
   const subject =
     count > 1
       ? i18n._(
-          msg`[Dust] ${plural(count, {
+          msg`[Uday] ${plural(count, {
             one: "# member was auto-upgraded to a higher seat",
             other: "# members were auto-upgraded to higher seats",
           })}`
         )
       : i18n._(
-          msg`[Dust] ${member} was auto-upgraded to a ${newSeatType} seat`
+          msg`[Uday] ${member} was auto-upgraded to a ${newSeatType} seat`
         );
 
   const intro =

@@ -589,7 +589,7 @@ function rankCandidates(pools: CachedGroupPool[]): DiscoveryForYouCandidate[] {
       if (
         candidate.users <= 0 ||
         (candidate.resourceType === "agent" &&
-          candidate.resourceId === GLOBAL_AGENTS_SID.DUST)
+          candidate.resourceId === GLOBAL_AGENTS_SID.UDAY)
       ) {
         continue;
       }
@@ -629,7 +629,7 @@ function rankCandidates(pools: CachedGroupPool[]): DiscoveryForYouCandidate[] {
  * Eligible groups MUST come from current workspace membership and be capped at 50 in stable ID
  * order. A candidate's score MUST be the maximum over the viewer's groups of its adoption rate in
  * the group (users over active users) divided by active users raised to a fixed exponent, so
- * smaller groups weigh more at equal adoption and overlapping groups do not stack. Dust-provided skills MUST NOT be candidates. A candidate
+ * smaller groups weigh more at equal adoption and overlapping groups do not stack. Uday-provided skills MUST NOT be candidates. A candidate
  * with no active group users or no resource users MUST be omitted. A timed-out, shard-failed, or
  * malformed response MUST return an error. Callers MUST recheck permissions and availability before display.
  * A concurrent cache miss MAY return `Ok(null)`.

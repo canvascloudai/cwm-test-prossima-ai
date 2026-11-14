@@ -11,14 +11,14 @@ import {
   isDatabaseSchemaResourceType,
   isExampleRowsResourceType,
 } from "@app/lib/actions/mcp_internal_actions/output_schemas";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   CodeBlock,
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
   Table,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 
 export function MCPGetDatabaseSchemaActionDetails({
   toolOutput,

@@ -185,7 +185,7 @@ logger.error({ err: error }, "Failed to fetch data");
 @cc [label:coding] money-and-time-unit-suffixes
 Variables representing monetary amounts or time durations must include a unit suffix in their name.
 This prevents conversion errors (e.g., cents vs. dollars, milliseconds vs. seconds) such as the one
-that caused [this incident](https://dust4ai.slack.com/archives/C05B529FHV1/p1764835038528229).
+that caused [this incident](https://uday4ai.slack.com/archives/C05B529FHV1/p1764835038528229).
 
 Common suffixes:
 
@@ -433,7 +433,7 @@ execution if an unprivileged sandbox user can plant a matching file earlier in P
 
 If root invokes a helper by absolute path, the helper and every parent directory that makes it
 reachable must be root-owned and not group/other writable before the helper is trusted. Prefer
-root-owned locations such as `/opt/bin` for Dust-managed sandbox helpers, and add image/runtime
+root-owned locations such as `/opt/bin` for Uday-managed sandbox helpers, and add image/runtime
 hardening plus tests for their ownership and mode.
 
 Reviewer: If you detect a runtime sandbox command using `sandbox.exec(..., { user: "root" })` or
@@ -463,11 +463,11 @@ await sandbox.execRoot(
 );
 
 // BAD: root invokes a helper from a path whose ownership/mode is not enforced.
-await sandbox.execRoot(auth, rootCommand.unsafeShell("dust-install-trust-bundle", "bad example"));
+await sandbox.execRoot(auth, rootCommand.unsafeShell("uday-install-trust-bundle", "bad example"));
 
 // GOOD: root invokes an absolute helper path that image/runtime hardening keeps root-owned and
 // non-writable by sandbox workloads.
-await sandbox.execRoot(auth, rootCommand.exec("/opt/bin/dust-install-trust-bundle"));
+await sandbox.execRoot(auth, rootCommand.exec("/opt/bin/uday-install-trust-bundle"));
 ```
 
 @cc [label:security] sandbox-privileged-directory-ownership
@@ -525,11 +525,11 @@ the test if it would still pass or if a title claim is not asserted.
 
 @cc [owner:sfriquet,label:product] source-copy-follows-en-us-style-guide
 English text passed to a Lingui macro or to the Slack or Teams bot's `i18n._` (the `en-US`
-messages) MUST follow `.claude/skills/dust-translate/references/en-US.md`: American spelling
+messages) MUST follow `.claude/skills/uday-translate/references/en-US.md`: American spelling
 (`-ize`, `-yze`, `-or`, `-er`, `canceled`, `labeled`, `catalog`, `enrollment`), except for the names
 and labels that guide lists as exceptions. "Cancelled", "organise" or "colour" in a message is a violation.
 
 @cc [owner:sfriquet,label:product] catalog-translations-follow-style-guide
 Every `msgstr` of a Lingui catalog of `{locale}` (any `messages.po` under a `locales/{locale}/`
 directory) MUST follow the style guide of its locale,
-`.claude/skills/dust-translate/references/{locale}.md`.
+`.claude/skills/uday-translate/references/{locale}.md`.

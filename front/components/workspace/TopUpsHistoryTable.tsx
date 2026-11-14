@@ -3,16 +3,16 @@ import { formatTimestampToFriendlyDate } from "@app/lib/client/friendly_date";
 import { useAwuTopUpsHistory } from "@app/lib/swr/credits";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
 import type { LightWorkspaceType } from "@app/types/user";
-import type { DataTableSkeletonCellProps } from "@dust-tt/sparkle";
+import { Trans, useLingui } from "@lingui/react/macro";
+import type { ColumnDef } from "@tanstack/react-table";
+import type { DataTableSkeletonCellProps } from "@uday-tt/sparkle";
 import {
   AlertCircle,
   ContentMessage,
   DataTable,
   DataTableSkeleton,
   TextCellSkeleton,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
-import type { ColumnDef } from "@tanstack/react-table";
+} from "@uday-tt/sparkle";
 import { useMemo } from "react";
 
 interface TopUpsHistoryTableProps {

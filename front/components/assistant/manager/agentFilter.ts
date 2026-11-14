@@ -42,7 +42,7 @@ export const AGENT_FILTER_CATEGORY_FACET: Partial<
 
 const AGENT_ACCESS_SCOPES: AgentConfigurationScope[] = ["visible", "hidden"];
 
-// Access narrows the tab's scope and is ignored where it cannot apply (the Dust tab); the other
+// Access narrows the tab's scope and is ignored where it cannot apply (the Uday tab); the other
 // categories add their own filter.
 export function toAgentSearchFilters(
   filter: AgentFilter,
@@ -61,7 +61,7 @@ export function toAgentSearchFilters(
   const mcpServerViewIds = getSearchFilterMcpServerViewIds(filter);
   const tagIds = getSearchFilterIds(filter, "tag");
   const spaceIds = getSearchFilterIds(filter, "space");
-  // Default agents have no usage, so Usage is ignored on the Dust tab too.
+  // Default agents have no usage, so Usage is ignored on the Uday tab too.
   const activeUsersCount = tabFilters.scope?.every(
     (tabScope) => tabScope === "global"
   )
@@ -89,7 +89,7 @@ export const AGENT_SEARCH_TABS = [
   },
   {
     id: "default",
-    label: "Dust",
+    label: "Uday",
     filters: { status: ["active"], scope: ["global"] },
   },
   {

@@ -7,8 +7,8 @@ import { GroupPermissionResource } from "@app/lib/resources/group_permission_res
 import { GroupResource } from "@app/lib/resources/group_resource";
 import { UserResource } from "@app/lib/resources/user_resource";
 import { FeatureFlagFactory } from "@app/tests/utils/FeatureFlagFactory";
-import { createPrivateApiMockRequest } from "@app/tests/utils/generic_private_api_tests";
 import { GroupFactory } from "@app/tests/utils/GroupFactory";
+import { createPrivateApiMockRequest } from "@app/tests/utils/generic_private_api_tests";
 import { MembershipFactory } from "@app/tests/utils/MembershipFactory";
 import { makeMemberUsage } from "@app/tests/utils/MemberUsageFactory";
 import {
@@ -218,30 +218,30 @@ describe("GET /api/w/[wId]/credits/members-usage sharedUsageLimitGroup", () => {
     );
   }
 
-  it.each<MembershipRoleType>(["admin", "manager"])(
-    "returns each member's budget group to a workspace %s",
-    async (role) => {
-      const { workspace, sales, support, salesMember, supportMember } =
-        await setUpBudgets();
-      const { user: caller } = await createPrivateApiMockRequest({
-        method: "GET",
-        role,
-        workspace,
-      });
+  it.each<MembershipRoleType>([
+    "admin",
+    "manager",
+  ])("returns each member's budget group to a workspace %s", async (role) => {
+    const { workspace, sales, support, salesMember, supportMember } =
+      await setUpBudgets();
+    const { user: caller } = await createPrivateApiMockRequest({
+      method: "GET",
+      role,
+      workspace,
+    });
 
-      expect(
-        await fetchSharedUsageLimitGroups(workspace, [
-          salesMember,
-          supportMember,
-          caller,
-        ])
-      ).toEqual([
-        { kind: "visible", groupId: sales.sId, name: "Sales" },
-        { kind: "visible", groupId: support.sId, name: "Support" },
-        null,
-      ]);
-    }
-  );
+    expect(
+      await fetchSharedUsageLimitGroups(workspace, [
+        salesMember,
+        supportMember,
+        caller,
+      ])
+    ).toEqual([
+      { kind: "visible", groupId: sales.sId, name: "Sales" },
+      { kind: "visible", groupId: support.sId, name: "Support" },
+      null,
+    ]);
+  });
 
   it("hides the budget groups a group manager cannot read usage of", async () => {
     const { workspace, adminAuth, support, salesMember, supportMember } =

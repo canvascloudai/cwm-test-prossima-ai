@@ -15,7 +15,7 @@ import {
   Separator,
   XClose,
   type ButtonProps,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import { cn } from "@sparkle/lib/utils";
 import {
   useCallback,
@@ -30,12 +30,12 @@ import {
 } from "react";
 
 export const FREE_BUTTON_SWITCH_TAB_DRAG_MIME =
-  "application/x-dust-free-button-switch-tab";
+  "application/x-uday-free-button-switch-tab";
 
-export const DATA_SOURCE_FILE_DRAG_MIME = "application/x-dust-data-source-kind";
+export const DATA_SOURCE_FILE_DRAG_MIME = "application/x-uday-data-source-kind";
 
 export const DATA_SOURCE_FILE_NAME_DRAG_MIME =
-  "application/x-dust-data-source-name";
+  "application/x-uday-data-source-name";
 
 export interface FreeButtonSwitchContextMenuItem {
   label: string;

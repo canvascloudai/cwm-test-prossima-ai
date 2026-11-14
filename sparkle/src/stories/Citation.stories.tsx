@@ -86,9 +86,9 @@ export const AttachmentsGrid: StoryObj = {
       </Citation>
       <Citation className="w-48">
         <CitationImage
-          imgSrc="https://dust.tt/static/droidavatar/Droid_Lime_3.jpg"
+          imgSrc="https://uday.prossimatech.com/static/droidavatar/Droid_Lime_3.jpg"
           title="screenshot.png"
-          downloadUrl="https://dust.tt/static/droidavatar/Droid_Lime_3.jpg"
+          downloadUrl="https://uday.prossimatech.com/static/droidavatar/Droid_Lime_3.jpg"
         />
       </Citation>
     </CitationGrid>
@@ -129,7 +129,7 @@ export const DismissableAttachments: StoryObj = {
       </Citation>
       <Citation className="w-48">
         <CitationImage
-          imgSrc="https://dust.tt/static/droidavatar/Droid_Lime_3.jpg"
+          imgSrc="https://uday.prossimatech.com/static/droidavatar/Droid_Lime_3.jpg"
           title="screenshot.png"
           onClose={fn()}
         />
@@ -241,7 +241,7 @@ export const ImageLoadingState: StoryObj = {
   render: () => (
     <Citation className="w-48">
       <CitationImage
-        imgSrc="https://dust.tt/static/droidavatar/Droid_Lime_3.jpg"
+        imgSrc="https://uday.prossimatech.com/static/droidavatar/Droid_Lime_3.jpg"
         title="screenshot.png"
         isLoading={true}
       />

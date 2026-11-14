@@ -153,7 +153,7 @@ app.post(
       });
     }
 
-    // Reorder all keys as Dust API expects them ordered.
+    // Reorder all keys as Uday API expects them ordered.
     const data = body.dataset.data.map((d: any) => {
       return Object.keys(d)
         .sort()
@@ -164,7 +164,7 @@ app.post(
     });
     const coreAPI = new CoreAPI(config.getCoreAPIConfig(), logger);
     const dataset = await coreAPI.createDataset({
-      projectId: appResource.dustAPIProjectId,
+      projectId: appResource.udayAPIProjectId,
       datasetId: body.dataset.name,
       data,
     });

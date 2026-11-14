@@ -59,10 +59,10 @@ makeScript(
     { workspaceId, conversationId, agentId, allowedTokenCount },
     logger
   ) => {
-    const auth = await Authenticator.fromDustSuperUser({ wId: workspaceId });
+    const auth = await Authenticator.fromUdaySuperUser({ wId: workspaceId });
 
     const [conversationRes, agent] = await Promise.all([
-      // oxlint-disable-next-line dust/noExpensiveConversationFetch -- intentional full conversation load
+      // oxlint-disable-next-line uday/noExpensiveConversationFetch -- intentional full conversation load
       getConversation(auth, conversationId, true),
       AgentResource.fetchById(auth, agentId),
     ]);

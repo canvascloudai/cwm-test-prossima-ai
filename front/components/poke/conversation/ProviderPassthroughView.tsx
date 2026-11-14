@@ -7,7 +7,7 @@ import {
   Chip,
   CodeBlock,
   cn,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 
 interface ProviderPassthroughEntry {
   block: unknown;

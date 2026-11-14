@@ -5,8 +5,12 @@ import {
 import slackifyMarkdown from "slackify-markdown";
 import { describe, expect, it } from "vitest";
 
-const FOOTER = { agentName: "Reporter", agentUrl: "https://dust.tt/agent" };
-const FOOTER_TEXT = "_Sent via <https://dust.tt/agent|Reporter Agent> on Dust_";
+const FOOTER = {
+  agentName: "Reporter",
+  agentUrl: "https://uday.prossimatech.com/agent",
+};
+const FOOTER_TEXT =
+  "_Sent via <https://uday.prossimatech.com/agent|Reporter Agent> on Uday_";
 
 describe("makeMessagePayload", () => {
   it("sends a message without a table as plain mrkdwn with the footer inline", () => {
@@ -25,21 +29,18 @@ describe("makeMessagePayload", () => {
     "| Team | Score |\n| --- | --- |\n| A | 1 |",
     "Intro\n\nTeam | Score\n:--- | ---:\nA | 1",
     "> | Team | Score |\n> | --- | --- |\n> | A | 1 |",
-  ])(
-    "sends a message with a table as a markdown block with a footer block",
-    (message) => {
-      expect(makeMessagePayload(message, FOOTER)).toEqual({
-        text: message,
-        blocks: [
-          { type: "markdown", text: message },
-          {
-            type: "context",
-            elements: [{ type: "mrkdwn", text: FOOTER_TEXT }],
-          },
-        ],
-      });
-    }
-  );
+  ])("sends a message with a table as a markdown block with a footer block", (message) => {
+    expect(makeMessagePayload(message, FOOTER)).toEqual({
+      text: message,
+      blocks: [
+        { type: "markdown", text: message },
+        {
+          type: "context",
+          elements: [{ type: "mrkdwn", text: FOOTER_TEXT }],
+        },
+      ],
+    });
+  });
 });
 
 describe("makeMessagePayload length", () => {

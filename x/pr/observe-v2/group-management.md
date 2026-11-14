@@ -1,6 +1,6 @@
 # Group managers
 
-Part of the [Observe & Understand Credits v2](https://app.notion.com/p/dust-tt/Observe-Understand-Credits-v2-3dc28599d94180f3b417ca4579ad3992) initiative.
+Part of the [Observe & Understand Credits v2](https://app.notion.com/p/uday-tt/Observe-Understand-Credits-v2-3dc28599d94180f3b417ca4579ad3992) initiative.
 
 Implementation: [work streams and PRs](group-management-plan.md). Validation: [QA plan](group-management-qa.md).
 

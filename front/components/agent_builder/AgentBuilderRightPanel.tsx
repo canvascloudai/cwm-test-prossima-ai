@@ -7,6 +7,7 @@ import { usePreviewPanelContext } from "@app/components/agent_builder/PreviewPan
 import { AgentInsightsTab } from "@app/components/assistant/details/tabs/AgentInsightsTab";
 import { TRACKING_AREAS, withTracking } from "@app/lib/tracking";
 import type { AgentConfigurationType } from "@app/types/assistant/agent";
+import { useLingui } from "@lingui/react/macro";
 import {
   BarChart01,
   Beaker02,
@@ -17,8 +18,7 @@ import {
   Tabs,
   TabsList,
   TabsTrigger,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useState } from "react";
 
 type AgentBuilderRightPanelTabType = "sidekick" | "preview" | "insights";

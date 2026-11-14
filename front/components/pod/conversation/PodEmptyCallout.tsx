@@ -1,7 +1,7 @@
 import { useSeedInitialPodTasks } from "@app/lib/swr/pods";
 import type { LightWorkspaceType } from "@app/types/user";
-import { Button, MagicWand02 } from "@dust-tt/sparkle";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { Button, MagicWand02 } from "@uday-tt/sparkle";
 
 interface PodEmptyCalloutProps {
   owner: LightWorkspaceType;

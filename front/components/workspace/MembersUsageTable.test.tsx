@@ -110,17 +110,17 @@ describe("MembersUsageTable group budget column", () => {
   it.each([
     { usageTarget: "elevated" as const, colorClass: "text-warning-500" },
     { usageTarget: "critical" as const, colorClass: "text-red-500" },
-  ])(
-    "shows the pace icon when the budget is $usageTarget",
-    ({ usageTarget, colorClass }) => {
-      renderTable({
-        members: [SALES_MEMBER],
-        salesUsage: { ...SALES_USAGE, usageTarget },
-      });
+  ])("shows the pace icon when the budget is $usageTarget", ({
+    usageTarget,
+    colorClass,
+  }) => {
+    renderTable({
+      members: [SALES_MEMBER],
+      salesUsage: { ...SALES_USAGE, usageTarget },
+    });
 
-      expect(
-        screen.getByText("Sales").parentElement?.querySelector("svg")
-      ).toHaveClass(colorClass);
-    }
-  );
+    expect(
+      screen.getByText("Sales").parentElement?.querySelector("svg")
+    ).toHaveClass(colorClass);
+  });
 });

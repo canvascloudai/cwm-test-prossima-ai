@@ -12,7 +12,7 @@ import {
   PuzzlePiece01,
   ShapesPlus,
   SpaceClosed,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import { cn } from "@sparkle/lib/utils";
 import type { ReactNode } from "react";
 

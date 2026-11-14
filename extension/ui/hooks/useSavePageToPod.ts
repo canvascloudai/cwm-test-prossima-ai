@@ -1,9 +1,9 @@
 import { useFileUploaderService as useFrontFileUploaderService } from "@app/hooks/useFileUploaderService";
 import type { LightWorkspaceType } from "@app/types/user";
-// oxlint-disable-next-line dust/noDirectSparkleNotification -- extension notification provider setup follows this pattern.
-import { useSendNotification } from "@dust-tt/sparkle";
 import { usePlatform } from "@extension/shared/context/PlatformContext";
 import { useLingui } from "@lingui/react/macro";
+// oxlint-disable-next-line uday/noDirectSparkleNotification -- extension notification provider setup follows this pattern.
+import { useSendNotification } from "@uday-tt/sparkle";
 import { useCallback, useMemo, useState } from "react";
 
 function sanitizeFileName(fileName: string) {

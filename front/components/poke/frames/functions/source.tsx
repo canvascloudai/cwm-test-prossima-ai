@@ -8,7 +8,7 @@ import {
   ContentMessageInline,
   Label,
   Spinner,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import { useState } from "react";
 
 interface FrameFunctionSourceProps {

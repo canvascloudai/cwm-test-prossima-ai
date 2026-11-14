@@ -16,7 +16,7 @@ import {
   postProcessMarkdown,
   preprocessMarkdownForEditor,
 } from "@app/lib/editor/skill_instructions_preprocessing";
-import { DustError } from "@app/lib/error";
+import { UdayError } from "@app/lib/error";
 import { generateShortBlockId } from "@app/lib/generate_short_block_id";
 import { parseSkillReferenceTag } from "@app/lib/skills/format";
 import { parseToolTag } from "@app/lib/tools/format";
@@ -254,7 +254,7 @@ export function applyInstructionEditsToHtml(
   instructionsHtml: string,
   edits: { targetBlockId: string; content: string }[],
   pipeline: MarkdownPipeline
-): Result<AppliedSkillInstructions, DustError<"invalid_request_error">> {
+): Result<AppliedSkillInstructions, UdayError<"invalid_request_error">> {
   const {
     createTransform,
     document,
@@ -278,7 +278,7 @@ export function applyInstructionEditsToHtml(
     });
     if (newBlocks.length === 0) {
       return new Err(
-        new DustError(
+        new UdayError(
           "invalid_request_error",
           `The edit targeting "${targetBlockId}" has no content.`
         )
@@ -288,7 +288,7 @@ export function applyInstructionEditsToHtml(
     const target = findBlockByBlockId(doc, targetBlockId);
     if (!target) {
       return new Err(
-        new DustError(
+        new UdayError(
           "invalid_request_error",
           `The instructions no longer contain the block "${targetBlockId}" this edit targets.`
         )

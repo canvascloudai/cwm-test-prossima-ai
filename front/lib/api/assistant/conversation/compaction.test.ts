@@ -17,7 +17,7 @@ describe("compactConversation", () => {
   it("rejects a custom model for a workspace without the custom model flag", async () => {
     const { authenticator } = await createResourceTest({ role: "admin" });
     const conversation = await ConversationFactory.create(authenticator, {
-      agentConfigurationId: GLOBAL_AGENTS_SID.DUST,
+      agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
       messagesCreatedAt: [],
     });
 

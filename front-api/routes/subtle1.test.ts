@@ -42,7 +42,7 @@ describe("/subtle1 PostHog proxy", () => {
       body: '{"batch":[]}',
       headers: {
         "content-type": "application/json",
-        host: "us-api.dust.tt",
+        host: "us-api.uday.prossimatech.com",
       },
     });
 
@@ -63,7 +63,7 @@ describe("/subtle1 PostHog proxy", () => {
       body: '{"batch":[]}',
       headers: {
         authorization: "Bearer y",
-        cookie: "workos_session=x; dust-has-session=1",
+        cookie: "workos_session=x; uday-has-session=1",
         "x-csrf-token": "z",
       },
     });

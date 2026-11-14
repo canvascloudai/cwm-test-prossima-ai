@@ -2231,19 +2231,19 @@ export const tailoredEnrichments: Record<
     ],
     faq: [
       {
-        question: "What can Dust agents do with Spendesk?",
+        question: "What can Uday agents do with Spendesk?",
         answer:
-          "Dust agents can check wallet balances and funding history, track payables, settlements, and purchase orders, analyze spend by supplier, cost centre, or expense category, and look up suppliers, users, cards, and invoices. They can also perform write actions such as creating or updating suppliers, expense categories, and analytical fields, marking payables as exported or ready, and managing purchase orders and accounting exports.",
+          "Uday agents can check wallet balances and funding history, track payables, settlements, and purchase orders, analyze spend by supplier, cost centre, or expense category, and look up suppliers, users, cards, and invoices. They can also perform write actions such as creating or updating suppliers, expense categories, and analytical fields, marking payables as exported or ready, and managing purchase orders and accounting exports.",
       },
       {
-        question: "Who can connect Spendesk to Dust?",
+        question: "Who can connect Spendesk to Uday?",
         answer:
           "Access is restricted to Spendesk Account Owners and Controllers, matching Spendesk's own MCP access policy — regular employees cannot query company-wide financial data through the connector.",
       },
       {
         question: "How does authentication work?",
         answer:
-          "Spendesk uses OAuth with dynamic client registration. You'll be prompted to sign in with your Spendesk account and approve access directly from the Dust chat.",
+          "Spendesk uses OAuth with dynamic client registration. You'll be prompted to sign in with your Spendesk account and approve access directly from the Uday chat.",
       },
     ],
     relatedIntegrations: ["netsuite", "stripe", "slack"],
@@ -2324,9 +2324,9 @@ export const tailoredEnrichments: Record<
     ],
     faq: [
       {
-        question: "What can Dust agents do with StackOne?",
+        question: "What can Uday agents do with StackOne?",
         answer:
-          "Dust agents can discover and run actions across whatever HR, ATS, CRM, finance, or IT systems your organization has connected to StackOne — for example creating a candidate in an ATS, posting a job to your HRIS, or chasing overdue invoices in NetSuite — without a dedicated integration for each app.",
+          "Uday agents can discover and run actions across whatever HR, ATS, CRM, finance, or IT systems your organization has connected to StackOne — for example creating a candidate in an ATS, posting a job to your HRIS, or chasing overdue invoices in NetSuite — without a dedicated integration for each app.",
       },
       {
         question: "Which systems does StackOne connect to?",
@@ -4851,7 +4851,7 @@ export const tailoredEnrichments: Record<
   },
   // Youtrust — 5 real tools. De-slopped reference listing.
   youtrust: {
-    seoTitle: "Run Youtrust e-signature from Dust",
+    seoTitle: "Run Youtrust e-signature from Uday",
     seoSubtitle:
       "Draft signature requests from your templates, send them, and track which ones are still open.",
     tagline:
@@ -4909,7 +4909,7 @@ export const tailoredEnrichments: Record<
         color: "blue",
         title: "See what's still unsigned",
         description:
-          "Ask which requests are pending, who has them, and how long they have been open. Dust reads the request list and each activity feed.",
+          "Ask which requests are pending, who has them, and how long they have been open. Uday reads the request list and each activity feed.",
         toolMatches: [
           "search-signature-requests",
           "get-signature-request-activity-feed",
@@ -4920,7 +4920,7 @@ export const tailoredEnrichments: Record<
         color: "green",
         title: "Send from a template in one prompt",
         description:
-          "Name a Youtrust template, like an NDA or an offer letter. Dust drafts the request and sends it to the signers you name.",
+          "Name a Youtrust template, like an NDA or an offer letter. Uday drafts the request and sends it to the signers you name.",
         toolMatches: [
           "search-templates",
           "create-signature-request-from-template",
@@ -4932,7 +4932,7 @@ export const tailoredEnrichments: Record<
         color: "golden",
         title: "Weekly signature recap",
         description:
-          "Ask what got signed, what stalled, and what needs a nudge. Dust pulls it from your active requests and their activity feeds.",
+          "Ask what got signed, what stalled, and what needs a nudge. Uday pulls it from your active requests and their activity feeds.",
         toolMatches: [
           "search-signature-requests",
           "get-signature-request-activity-feed",
@@ -4941,14 +4941,14 @@ export const tailoredEnrichments: Record<
     ],
     faq: [
       {
-        question: "What can Dust agents do in Youtrust?",
+        question: "What can Uday agents do in Youtrust?",
         answer:
           "Search your signature requests and templates, read a request's activity feed, and create and send new requests from an existing template.",
       },
       {
         question: "How does authentication work?",
         answer:
-          "Youtrust uses OAuth 2.1 with dynamic client registration. You sign in with your Youtrust account and approve access from the Dust chat.",
+          "Youtrust uses OAuth 2.1 with dynamic client registration. You sign in with your Youtrust account and approve access from the Uday chat.",
       },
     ],
     relatedIntegrations: ["gmail", "google_drive", "notion"],
@@ -5035,7 +5035,7 @@ export const tailoredEnrichments: Record<
   },
   // Siit: 96 real tools.
   siit: {
-    seoTitle: "Run your Siit service desk from Dust",
+    seoTitle: "Run your Siit service desk from Uday",
     seoSubtitle:
       "Triage IT and HR requests, answer from your knowledge base, and handle app access approvals without leaving the chat.",
     tagline:
@@ -5093,7 +5093,7 @@ export const tailoredEnrichments: Record<
         color: "blue",
         title: "Triage the queue in one prompt",
         description:
-          "Ask what's open, what's stuck, and who owns it. Dust reads requests and their message history, then updates status, assignee or notes when you ask.",
+          "Ask what's open, what's stuck, and who owns it. Uday reads requests and their message history, then updates status, assignee or notes when you ask.",
         toolMatches: [
           "list_requests",
           "get_request_messages",
@@ -5105,7 +5105,7 @@ export const tailoredEnrichments: Record<
         color: "green",
         title: "Answer from your knowledge base",
         description:
-          "Dust searches your Siit articles for the right procedure and drafts the reply to the employee. You can also ask it to write or update an article.",
+          "Uday searches your Siit articles for the right procedure and drafts the reply to the employee. You can also ask it to write or update an article.",
         toolMatches: ["list_articles", "get_article", "send_request_message"],
       },
       {
@@ -5123,21 +5123,21 @@ export const tailoredEnrichments: Record<
     ],
     faq: [
       {
-        question: "What can Dust agents do in Siit?",
+        question: "What can Uday agents do in Siit?",
         answer:
           "Read and update requests, people, applications, equipment, services and knowledge base articles. Agents can also reply to requests, add notes, group requests, review workflows and approve or reject app access requests.",
       },
       {
         question: "How does authentication work?",
         answer:
-          'Siit uses OAuth with dynamic client registration. You sign in with your Siit account. Dust can only read and change what your Siit role already allows, and the "Public API" permission must be enabled for that role.',
+          'Siit uses OAuth with dynamic client registration. You sign in with your Siit account. Uday can only read and change what your Siit role already allows, and the "Public API" permission must be enabled for that role.',
       },
     ],
     relatedIntegrations: ["slack", "microsoft_teams", "notion"],
   },
   // ServiceNow: 4 real tools.
   servicenow: {
-    seoTitle: "Work ServiceNow records from Dust",
+    seoTitle: "Work ServiceNow records from Uday",
     seoSubtitle:
       "Look up incidents, requests and changes, then open, update or resolve records from the chat.",
     tagline:
@@ -5176,7 +5176,7 @@ export const tailoredEnrichments: Record<
         color: "blue",
         title: "Find the right records fast",
         description:
-          "Ask for incidents, problems, change requests or knowledge articles in plain language. Dust builds the filter and reads any table your account can access, custom tables included.",
+          "Ask for incidents, problems, change requests or knowledge articles in plain language. Uday builds the filter and reads any table your account can access, custom tables included.",
         toolMatches: ["list_records", "get_record"],
       },
       {
@@ -5184,7 +5184,7 @@ export const tailoredEnrichments: Record<
         color: "green",
         title: "Open and update tickets from the chat",
         description:
-          "Describe the issue and Dust creates the record. Add work notes, change priority or assignment group, or resolve with a close code.",
+          "Describe the issue and Uday creates the record. Add work notes, change priority or assignment group, or resolve with a close code.",
         toolMatches: ["create_record", "update_record"],
       },
       {
@@ -5192,27 +5192,27 @@ export const tailoredEnrichments: Record<
         color: "golden",
         title: "Weekly queue review",
         description:
-          "Ask what was opened, what is still unassigned, and what has not moved in days. Dust pulls it from your tables with date filters.",
+          "Ask what was opened, what is still unassigned, and what has not moved in days. Uday pulls it from your tables with date filters.",
         toolMatches: ["list_records", "get_record"],
       },
     ],
     faq: [
       {
-        question: "What can Dust agents do in ServiceNow?",
+        question: "What can Uday agents do in ServiceNow?",
         answer:
           "List and read records from any table the connected account can access, including custom tables. Agents can also create records and update them, which covers adding work notes, reassigning, resolving and closing.",
       },
       {
         question: "How does authentication work?",
         answer:
-          "ServiceNow uses OAuth. An admin registers an OAuth application in your ServiceNow instance and enters the instance URL, client ID and client secret in Dust. Connections can be shared at the workspace level or made per user.",
+          "ServiceNow uses OAuth. An admin registers an OAuth application in your ServiceNow instance and enters the instance URL, client ID and client secret in Uday. Connections can be shared at the workspace level or made per user.",
       },
     ],
     relatedIntegrations: ["slack", "jira", "confluence"],
   },
   // Qobra: 45 real tools. Read-only; the tools you see depend on your Qobra role.
   qobra: {
-    seoTitle: "Read Qobra commissions and quotas from Dust",
+    seoTitle: "Read Qobra commissions and quotas from Uday",
     seoSubtitle:
       "Ask about statements, quota attainment, commission plans, and reports without opening Qobra.",
     tagline:
@@ -5270,7 +5270,7 @@ export const tailoredEnrichments: Record<
         color: "blue",
         title: "Check quota attainment",
         description:
-          "Ask where you or your team stand against quota. Dust reads your quotas and their values for the period.",
+          "Ask where you or your team stand against quota. Uday reads your quotas and their values for the period.",
         toolMatches: ["list_quotas", "list_quota_values"],
       },
       {
@@ -5278,7 +5278,7 @@ export const tailoredEnrichments: Record<
         color: "green",
         title: "Explain a statement line by line",
         description:
-          "Ask why a payout changed. Dust opens the statement, its compensation breakdown, and the records behind it.",
+          "Ask why a payout changed. Uday opens the statement, its compensation breakdown, and the records behind it.",
         toolMatches: [
           "get_statement",
           "get_statement_compensation",
@@ -5290,32 +5290,32 @@ export const tailoredEnrichments: Record<
         color: "golden",
         title: "Pull numbers from your reports",
         description:
-          "Name a Qobra report or dashboard. Dust fetches its data so you can ask follow-up questions in the chat.",
+          "Name a Qobra report or dashboard. Uday fetches its data so you can ask follow-up questions in the chat.",
         toolMatches: ["list_reports", "get_report_data", "get_dashboard"],
       },
     ],
     faq: [
       {
-        question: "What can Dust agents do in Qobra?",
+        question: "What can Uday agents do in Qobra?",
         answer:
           "Read your commission plans, quotas, statements, reports, dashboards, and users. Access is read-only: agents cannot change plans, statements, or payouts. The tools available depend on your Qobra role, so a sales rep sees less than an admin.",
       },
       {
         question: "How does authentication work?",
         answer:
-          "Qobra uses OAuth with dynamic client registration. You sign in with your Qobra account from the Dust chat. A Qobra admin at your company must first turn on MCP access in Qobra, under Settings > AI > MCP.",
+          "Qobra uses OAuth with dynamic client registration. You sign in with your Qobra account from the Uday chat. A Qobra admin at your company must first turn on MCP access in Qobra, under Settings > AI > MCP.",
       },
       {
-        question: "Does Dust support Qobra's US region?",
+        question: "Does Uday support Qobra's US region?",
         answer:
-          "Yes. Dust offers separate Qobra servers for the EU and US regions. Pick the one that matches your Qobra account.",
+          "Yes. Uday offers separate Qobra servers for the EU and US regions. Pick the one that matches your Qobra account.",
       },
     ],
     relatedIntegrations: ["salesforce", "hubspot", "slack"],
   },
   // Attio: 21 real tools. Reads records, notes, calls, and emails; writes records, notes, and tasks.
   attio: {
-    seoTitle: "Work with your Attio CRM from Dust",
+    seoTitle: "Work with your Attio CRM from Uday",
     seoSubtitle:
       "Search records, notes, calls, and emails, then log notes, create tasks, and update records.",
     tagline: "Prepare for calls and keep your Attio records up to date.",
@@ -5368,7 +5368,7 @@ export const tailoredEnrichments: Record<
         color: "blue",
         title: "Brief yourself before a call",
         description:
-          "Name an account. Dust pulls its record, recent notes, call recordings, and emails, and sums them up.",
+          "Name an account. Uday pulls its record, recent notes, call recordings, and emails, and sums them up.",
         toolMatches: [
           "search-records",
           "semantic-search-notes",
@@ -5380,7 +5380,7 @@ export const tailoredEnrichments: Record<
         color: "green",
         title: "Log notes and tasks from the chat",
         description:
-          "Paste your raw call notes. Dust writes them to the right record and creates the follow-up tasks. You confirm before a record changes.",
+          "Paste your raw call notes. Uday writes them to the right record and creates the follow-up tasks. You confirm before a record changes.",
         toolMatches: ["create-note", "create-task", "upsert-record"],
       },
       {
@@ -5388,27 +5388,27 @@ export const tailoredEnrichments: Record<
         color: "golden",
         title: "Weekly pipeline recap",
         description:
-          "Ask what moved, what stalled, and which deals had no activity. Dust reads your records and recent meetings.",
+          "Ask what moved, what stalled, and which deals had no activity. Uday reads your records and recent meetings.",
         toolMatches: ["search-records", "search-meetings"],
       },
     ],
     faq: [
       {
-        question: "What can Dust agents do in Attio?",
+        question: "What can Uday agents do in Attio?",
         answer:
           "Search and read records, notes, meetings, call recordings, and emails. Create and update records, add notes, and create or update tasks. Creating or updating a record asks for your confirmation first.",
       },
       {
         question: "How does authentication work?",
         answer:
-          "Attio uses OAuth with dynamic client registration. You sign in with your Attio account and approve access from the Dust chat.",
+          "Attio uses OAuth with dynamic client registration. You sign in with your Attio account and approve access from the Uday chat.",
       },
     ],
     relatedIntegrations: ["gmail", "slack", "gong"],
   },
   // Modjo: 12 real tools. Read-only.
   modjo: {
-    seoTitle: "Search and analyze Modjo sales calls from Dust",
+    seoTitle: "Search and analyze Modjo sales calls from Uday",
     seoSubtitle:
       "Find calls, read transcripts, and ask questions about a call, a deal, or an account.",
     tagline:
@@ -5462,7 +5462,7 @@ export const tailoredEnrichments: Record<
         color: "blue",
         title: "Find the right call",
         description:
-          "Search calls by account, rep, or date, or describe a moment. Dust searches your calls and activities.",
+          "Search calls by account, rep, or date, or describe a moment. Uday searches your calls and activities.",
         toolMatches: ["get_calls", "semantic_search_activities"],
       },
       {
@@ -5470,7 +5470,7 @@ export const tailoredEnrichments: Record<
         color: "violet",
         title: "Ask questions about one call",
         description:
-          "Ask what the customer said about pricing or next steps. Dust reads the transcript and quotes the answer.",
+          "Ask what the customer said about pricing or next steps. Uday reads the transcript and quotes the answer.",
         toolMatches: ["get_transcript", "ask_anything_on_call"],
       },
       {
@@ -5478,7 +5478,7 @@ export const tailoredEnrichments: Record<
         color: "golden",
         title: "Review a deal or an account",
         description:
-          "Ask where a deal stands or what an account cares about. Dust reads across its calls and emails.",
+          "Ask where a deal stands or what an account cares about. Uday reads across its calls and emails.",
         toolMatches: [
           "ask_anything_on_deal",
           "ask_anything_on_account",
@@ -5488,21 +5488,21 @@ export const tailoredEnrichments: Record<
     ],
     faq: [
       {
-        question: "What can Dust agents do in Modjo?",
+        question: "What can Uday agents do in Modjo?",
         answer:
           "Search accounts, deals, calls, contacts, users, and emails, read call transcripts, and ask questions about a call, a deal, or an account. Access is read-only.",
       },
       {
         question: "How does authentication work?",
         answer:
-          "Modjo uses OAuth with dynamic client registration. You sign in with your Modjo account from the Dust chat. Access follows the call, deal, and account permissions set in Modjo.",
+          "Modjo uses OAuth with dynamic client registration. You sign in with your Modjo account from the Uday chat. Access follows the call, deal, and account permissions set in Modjo.",
       },
     ],
     relatedIntegrations: ["salesforce", "hubspot", "slack"],
   },
   // Lokalise: 31 real tools.
   lokalise: {
-    seoTitle: "Manage Lokalise localization projects from Dust",
+    seoTitle: "Manage Lokalise localization projects from Uday",
     seoSubtitle:
       "Check translation progress, assign tasks to translators, and keep your glossary up to date without leaving the chat.",
     tagline:
@@ -5556,7 +5556,7 @@ export const tailoredEnrichments: Record<
         color: "blue",
         title: "Know where each language stands",
         description:
-          "Ask how far along a project is. Dust reads its statistics, languages, and open tasks, and tells you what's blocking the release.",
+          "Ask how far along a project is. Uday reads its statistics, languages, and open tasks, and tells you what's blocking the release.",
         toolMatches: [
           "get_project_statistics",
           "list_project_languages",
@@ -5568,7 +5568,7 @@ export const tailoredEnrichments: Record<
         color: "green",
         title: "Hand out translation work",
         description:
-          "Create translation or review tasks, change their assignees or due dates, and add contributors to a project. Dust asks before anything structural.",
+          "Create translation or review tasks, change their assignees or due dates, and add contributors to a project. Uday asks before anything structural.",
         toolMatches: [
           "create_lokalise_task",
           "update_lokalise_task",
@@ -5590,7 +5590,7 @@ export const tailoredEnrichments: Record<
     ],
     faq: [
       {
-        question: "What can Dust agents do in Lokalise?",
+        question: "What can Uday agents do in Lokalise?",
         answer:
           "Read projects, languages, statistics, contributors, teams, tasks, keys, glossary terms, and translation orders. They can also create and update tasks, keys, and glossary terms, add languages and contributors, upload files, and place translation orders. Actions that cost money or change a project's structure ask for your approval first.",
       },
@@ -5609,7 +5609,7 @@ export const tailoredEnrichments: Record<
   },
   // Lokalise Software Development: 18 real tools.
   lokalise_software_development: {
-    seoTitle: "Manage Lokalise keys and files from Dust",
+    seoTitle: "Manage Lokalise keys and files from Uday",
     seoSubtitle:
       "Add translation keys, attach screenshots for context, and pull the latest translation files for your app.",
     tagline: "Push new strings to Lokalise and get the translated files back.",
@@ -5674,7 +5674,7 @@ export const tailoredEnrichments: Record<
         color: "blue",
         title: "Pull translation files",
         description:
-          "Ask for the files you need by language and format. Large projects run as a background export, and Dust tracks it until it's done.",
+          "Ask for the files you need by language and format. Large projects run as a background export, and Uday tracks it until it's done.",
         toolMatches: [
           "download_files",
           "download_files_async",
@@ -5696,7 +5696,7 @@ export const tailoredEnrichments: Record<
     ],
     faq: [
       {
-        question: "What can Dust agents do with Lokalise Software Development?",
+        question: "What can Uday agents do with Lokalise Software Development?",
         answer:
           "Read projects, keys, screenshots, and tasks. Create and update keys and screenshots, create tasks, and download translation files. Bulk key updates, screenshot deletion, and new tasks ask for your approval first.",
       },
@@ -5715,10 +5715,10 @@ export const tailoredEnrichments: Record<
   },
   // Databricks SQL: 3 real tools.
   databricks_sql: {
-    seoTitle: "Query Databricks SQL from Dust",
+    seoTitle: "Query Databricks SQL from Uday",
     seoSubtitle:
       "Run SQL against your Databricks tables from a chat, and get the results back as a plain answer.",
-    tagline: "Ask a data question. Dust writes the SQL and runs it.",
+    tagline: "Ask a data question. Uday writes the SQL and runs it.",
     chatStoryline: {
       userPrompt:
         "How many orders did we ship per region last week in main.sales.orders? Compare with the week before.",
@@ -5763,7 +5763,7 @@ export const tailoredEnrichments: Record<
         color: "blue",
         title: "Answers straight from your tables",
         description:
-          "Ask in plain words. Dust writes the SQL, runs it on your Databricks workspace, and sums up the rows it gets back.",
+          "Ask in plain words. Uday writes the SQL, runs it on your Databricks workspace, and sums up the rows it gets back.",
         toolMatches: ["execute_sql_read_only", "poll_sql_result"],
       },
       {
@@ -5779,13 +5779,13 @@ export const tailoredEnrichments: Record<
         color: "golden",
         title: "Long queries still come back",
         description:
-          "Some queries take a while on a large table. Dust checks on the statement until it finishes, then reads the result.",
+          "Some queries take a while on a large table. Uday checks on the statement until it finishes, then reads the result.",
         toolMatches: ["poll_sql_result"],
       },
     ],
     faq: [
       {
-        question: "What can Dust agents do with Databricks SQL?",
+        question: "What can Uday agents do with Databricks SQL?",
         answer:
           "Run SQL on your Databricks workspace and read the results. Agents can run read-only queries, check on long-running statements, and run other SQL statements after you approve them.",
       },
@@ -5797,18 +5797,18 @@ export const tailoredEnrichments: Record<
       {
         question: "How does authentication work?",
         answer:
-          "An admin enters your Databricks workspace URL and the client ID and secret of a Databricks OAuth app. Dust then connects to the Databricks-managed SQL MCP server with OAuth. The connection can be shared by the workspace or set up per user.",
+          "An admin enters your Databricks workspace URL and the client ID and secret of a Databricks OAuth app. Uday then connects to the Databricks-managed SQL MCP server with OAuth. The connection can be shared by the workspace or set up per user.",
       },
     ],
     relatedIntegrations: ["databricks_genie", "snowflake", "hex"],
   },
   // Databricks Genie: 3 real tools.
   databricks_genie: {
-    seoTitle: "Ask Databricks Genie from Dust",
+    seoTitle: "Ask Databricks Genie from Uday",
     seoSubtitle:
       "Put questions to your Genie spaces in plain language, without writing SQL, and get answers in the chat.",
     tagline:
-      "Ask your Genie spaces questions from Dust and get the answers in the chat.",
+      "Ask your Genie spaces questions from Uday and get the answers in the chat.",
     chatStoryline: {
       userPrompt:
         "Ask the Finance Genie space what our top 5 customers by revenue were in Q3, and how that compares with Q2.",
@@ -5857,7 +5857,7 @@ export const tailoredEnrichments: Record<
         color: "violet",
         title: "Ask in plain language",
         description:
-          "Send a question to a Genie space from Dust. Genie picks the tables and writes the SQL, using the setup your data team already made.",
+          "Send a question to a Genie space from Uday. Genie picks the tables and writes the SQL, using the setup your data team already made.",
         toolMatches: ["genie_ask"],
       },
       {
@@ -5865,7 +5865,7 @@ export const tailoredEnrichments: Record<
         color: "blue",
         title: "Check the rows behind the answer",
         description:
-          "Dust reads Genie's reply and the rows behind it, so you can check the figures or use them in the next step.",
+          "Uday reads Genie's reply and the rows behind it, so you can check the figures or use them in the next step.",
         toolMatches: ["genie_poll_response", "genie_get_query_result"],
       },
       {
@@ -5873,13 +5873,13 @@ export const tailoredEnrichments: Record<
         color: "golden",
         title: "Follow-up questions in the same chat",
         description:
-          "Ask a second question when the first answer raises one. Dust sends it to Genie and puts both answers side by side.",
+          "Ask a second question when the first answer raises one. Uday sends it to Genie and puts both answers side by side.",
         toolMatches: ["genie_ask", "genie_poll_response"],
       },
     ],
     faq: [
       {
-        question: "What can Dust agents do with Databricks Genie?",
+        question: "What can Uday agents do with Databricks Genie?",
         answer:
           "Ask questions to your Genie spaces, wait for Genie's answer, and read the query results it returns. The tools are read-only: agents do not change your data or your Genie spaces.",
       },
@@ -5891,23 +5891,23 @@ export const tailoredEnrichments: Record<
       {
         question: "How does authentication work?",
         answer:
-          "An admin enters your Databricks workspace URL and the client ID and secret of a Databricks OAuth app. Dust then connects to the Databricks-managed Genie MCP server with OAuth. The connection can be shared by the workspace or set up per user.",
+          "An admin enters your Databricks workspace URL and the client ID and secret of a Databricks OAuth app. Uday then connects to the Databricks-managed Genie MCP server with OAuth. The connection can be shared by the workspace or set up per user.",
       },
     ],
     relatedIntegrations: ["databricks_sql", "snowflake", "power_bi"],
   },
-  // Supabase: tool list not declared in Dust (toolStakes is empty), so no
+  // Supabase: tool list not declared in Uday (toolStakes is empty), so no
   // chatStoryline or benefits.
   supabase: {
-    seoTitle: "Connect Supabase to Dust",
+    seoTitle: "Connect Supabase to Uday",
     seoSubtitle:
-      "Use the official Supabase MCP server to work with your Supabase projects and databases from a Dust chat.",
+      "Use the official Supabase MCP server to work with your Supabase projects and databases from a Uday chat.",
     tagline: "Let your agents work with your Supabase projects and databases.",
     faq: [
       {
-        question: "What can Dust agents do with Supabase?",
+        question: "What can Uday agents do with Supabase?",
         answer:
-          "Dust connects to the official Supabase MCP server. Agents get the tools that server exposes to your account, for things like querying your database and managing your projects.",
+          "Uday connects to the official Supabase MCP server. Agents get the tools that server exposes to your account, for things like querying your database and managing your projects.",
       },
       {
         question: "How does authentication work?",
@@ -5919,7 +5919,7 @@ export const tailoredEnrichments: Record<
   },
   // Cursor Cloud Agents: 16 real tools.
   cursor_cloud_agents: {
-    seoTitle: "Launch Cursor Cloud Agents from Dust",
+    seoTitle: "Launch Cursor Cloud Agents from Uday",
     seoSubtitle:
       "Start Cursor coding agents on your GitHub repositories, follow their runs, and get the pull requests they open.",
     tagline: "Hand a coding task to Cursor and track it from chat.",
@@ -5968,7 +5968,7 @@ export const tailoredEnrichments: Record<
         color: "blue",
         title: "Start coding tasks from chat",
         description:
-          "Describe the task and name the repo or pull request. Dust launches a Cursor agent and can ask it to open a PR when done.",
+          "Describe the task and name the repo or pull request. Uday launches a Cursor agent and can ask it to open a PR when done.",
         toolMatches: ["list_repositories", "launch_agent", "create_run"],
       },
       {
@@ -5976,7 +5976,7 @@ export const tailoredEnrichments: Record<
         color: "green",
         title: "Follow runs and their results",
         description:
-          "Ask which agents are running, finished, or stuck. Dust reads each run's status, final response, branches, and pull requests.",
+          "Ask which agents are running, finished, or stuck. Uday reads each run's status, final response, branches, and pull requests.",
         toolMatches: ["list_agents", "list_runs", "get_run"],
       },
       {
@@ -5990,14 +5990,14 @@ export const tailoredEnrichments: Record<
     ],
     faq: [
       {
-        question: "What can Dust agents do with Cursor Cloud Agents?",
+        question: "What can Uday agents do with Cursor Cloud Agents?",
         answer:
           "Launch agents on GitHub repositories, send follow-up runs, read run status and results, list artifacts like logs and screenshots, check token usage, and cancel, archive, or delete agents.",
       },
       {
         question: "How does authentication work?",
         answer:
-          "You paste a Cursor API key when you add the tool in Dust. Agents act with that key and see the repositories it has access to.",
+          "You paste a Cursor API key when you add the tool in Uday. Agents act with that key and see the repositories it has access to.",
       },
       {
         question: "Do risky actions need approval?",
@@ -6009,7 +6009,7 @@ export const tailoredEnrichments: Record<
   },
   // Qonto: 81 real tools.
   qonto: {
-    seoTitle: "Work with your Qonto business account from Dust",
+    seoTitle: "Work with your Qonto business account from Uday",
     seoSubtitle:
       "Read transactions and statements, track client and supplier invoices, and prepare invoices and transfer requests for approval.",
     tagline:
@@ -6066,7 +6066,7 @@ export const tailoredEnrichments: Record<
         color: "blue",
         title: "Find missing receipts",
         description:
-          "Ask which transactions have no receipt. Dust reads transactions and their attachments, so you know who to chase before month-end.",
+          "Ask which transactions have no receipt. Uday reads transactions and their attachments, so you know who to chase before month-end.",
         toolMatches: ["list_transactions", "list_transaction_attachments"],
       },
       {
@@ -6074,7 +6074,7 @@ export const tailoredEnrichments: Record<
         color: "green",
         title: "Keep client invoices moving",
         description:
-          "See which invoices are unpaid or overdue. Dust can draft and send an invoice, add a reminder, or mark one as paid, with your approval.",
+          "See which invoices are unpaid or overdue. Uday can draft and send an invoice, add a reminder, or mark one as paid, with your approval.",
         toolMatches: [
           "list_client_invoices",
           "create_client_invoice",
@@ -6086,35 +6086,35 @@ export const tailoredEnrichments: Record<
         color: "golden",
         title: "Prepare transfers for approval",
         description:
-          "Dust can create a transfer request and list pending ones. The transfer runs only once the request is approved, and every step asks for your confirmation.",
+          "Uday can create a transfer request and list pending ones. The transfer runs only once the request is approved, and every step asks for your confirmation.",
         toolMatches: ["create_multi_transfer_request", "list_requests"],
       },
     ],
     faq: [
       {
-        question: "What can Dust agents do in Qonto?",
+        question: "What can Uday agents do in Qonto?",
         answer:
           "Read transactions, statements, cards, and attachments. Manage clients, invoices, quotes, credit notes, and reminders. Create cards, transfer requests, and payment links. Approve or decline pending requests. Every write action asks for your approval first.",
       },
       {
-        question: "Can Dust send money from my account?",
+        question: "Can Uday send money from my account?",
         answer:
-          "Dust can create a transfer request. The money is sent once that request is approved, and Dust asks you to confirm before it approves one.",
+          "Uday can create a transfer request. The money is sent once that request is approved, and Uday asks you to confirm before it approves one.",
       },
       {
         question: "How does authentication work?",
         answer:
-          "Qonto uses OAuth with dynamic client registration. You sign in with your Qonto account and approve access from Dust.",
+          "Qonto uses OAuth with dynamic client registration. You sign in with your Qonto account and approve access from Uday.",
       },
     ],
     relatedIntegrations: ["spendesk", "netsuite", "stripe"],
   },
   clay: {
-    seoTitle: "Enrich companies and contacts with Clay from Dust",
+    seoTitle: "Enrich companies and contacts with Clay from Uday",
     seoSubtitle:
       "Search companies and contacts, enrich them with Clay data points, and run your Clay subroutines from a conversation.",
     tagline:
-      "Find and enrich prospects with Clay, right from your Dust conversation.",
+      "Find and enrich prospects with Clay, right from your Uday conversation.",
     chatStoryline: {
       userPrompt:
         "Find fintech companies in France with 50 to 200 employees, then enrich them with their latest funding round.",
@@ -6154,7 +6154,7 @@ export const tailoredEnrichments: Record<
         color: "blue",
         title: "Search companies and contacts",
         description:
-          "Describe your target in plain language. Dust searches Clay for matching companies and contacts and loads more results when you need them.",
+          "Describe your target in plain language. Uday searches Clay for matching companies and contacts and loads more results when you need them.",
         toolMatches: [
           "search_companies",
           "search_contacts",
@@ -6166,7 +6166,7 @@ export const tailoredEnrichments: Record<
         color: "green",
         title: "Enrich with data points",
         description:
-          "Add Clay data points to companies and contacts, such as funding, headcount, or work email. Dust asks for your approval before using credits.",
+          "Add Clay data points to companies and contacts, such as funding, headcount, or work email. Uday asks for your approval before using credits.",
         toolMatches: ["add_company_data_points", "add_contact_data_points"],
       },
       {
@@ -6184,19 +6184,19 @@ export const tailoredEnrichments: Record<
     ],
     faq: [
       {
-        question: "What can Dust agents do in Clay?",
+        question: "What can Uday agents do in Clay?",
         answer:
           "Search companies and contacts, query accounts, contacts, and deals, enrich them with data points, run subroutines, and check your available credits. Actions that use credits ask for your approval first.",
       },
       {
-        question: "Does using Clay from Dust consume credits?",
+        question: "Does using Clay from Uday consume credits?",
         answer:
-          "Yes. Tools consume your Clay workspace credits at the same rate as in Clay. Dust asks for your confirmation before enrichments and subroutine runs.",
+          "Yes. Tools consume your Clay workspace credits at the same rate as in Clay. Uday asks for your confirmation before enrichments and subroutine runs.",
       },
       {
         question: "How does authentication work?",
         answer:
-          "Clay uses OAuth with dynamic client registration. You sign in to your Clay workspace and approve access from Dust.",
+          "Clay uses OAuth with dynamic client registration. You sign in to your Clay workspace and approve access from Uday.",
       },
     ],
     relatedIntegrations: ["hubspot", "salesforce", "lemlist"],

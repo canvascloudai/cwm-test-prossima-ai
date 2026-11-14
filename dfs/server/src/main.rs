@@ -10,7 +10,7 @@ use tokio::{
 #[derive(Parser)]
 #[command(
     version,
-    about = "dfs-server: Dust distributed file system (dfs://) server"
+    about = "dfs-server: Uday distributed file system (dfs://) server"
 )]
 struct Config {
     #[arg(long, env = "DFS_LISTEN", default_value = "127.0.0.1:50051")]

@@ -1,6 +1,7 @@
 import { RawMarkdownEditor } from "@app/components/editor/RawMarkdownEditor";
 import type { ResolveMarkdownImageUrl } from "@app/components/markdown/MarkdownImage";
 import { getMarkdownImagePlugin } from "@app/components/markdown/MarkdownImage";
+import { useLingui } from "@lingui/react/macro";
 import {
   ButtonsSwitch,
   ButtonsSwitchList,
@@ -9,8 +10,7 @@ import {
   Eye,
   LinkBlock,
   Markdown,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import type React from "react";
 import { useLayoutEffect, useMemo, useRef } from "react";
 import type { Components } from "react-markdown";

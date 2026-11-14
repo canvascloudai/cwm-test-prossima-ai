@@ -1,5 +1,5 @@
-import { cn } from "@dust-tt/sparkle";
 import type { Editor } from "@tiptap/react";
+import { cn } from "@uday-tt/sparkle";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";

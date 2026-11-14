@@ -19,6 +19,8 @@ import type {
 } from "@app/types/plan";
 import type { UserType, WorkspaceType } from "@app/types/user";
 import { isAdmin } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
+import type { PaginationState } from "@tanstack/react-table";
 import {
   Button,
   ButtonsSwitch,
@@ -28,9 +30,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
   SearchInput,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
-import type { PaginationState } from "@tanstack/react-table";
+} from "@uday-tt/sparkle";
 import { useCallback, useState } from "react";
 
 const DEFAULT_PAGE_SIZE = 25;

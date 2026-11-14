@@ -3,8 +3,8 @@ import { useAuditLogsToggle } from "@app/hooks/useAuditLogsToggle";
 import { ADMIN_SECTION_IDS } from "@app/lib/admin/adminSectionIds";
 import { useAuth, useFeatureFlags } from "@app/lib/auth/AuthContext";
 import type { WorkspaceType } from "@app/types/user";
-import { SettingsList, SliderToggle } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { SettingsList, SliderToggle } from "@uday-tt/sparkle";
 
 interface AuditLogsToggleProps {
   owner: WorkspaceType;

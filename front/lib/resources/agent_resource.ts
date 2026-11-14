@@ -21,7 +21,7 @@ import {
 } from "@app/lib/api/audit/workos_audit";
 import { Authenticator } from "@app/lib/auth";
 import { CREDIT_SPEND_CHECKPOINT_THRESHOLD_AWU_CREDITS } from "@app/lib/constants/credits";
-import { DustError } from "@app/lib/error";
+import { UdayError } from "@app/lib/error";
 import {
   getEffectiveReasoningEffort,
   getSupportedModelConfig,
@@ -169,7 +169,7 @@ export type EditorDeltaErrorCode =
 const PENDING_AGENT_PLACEHOLDER_NAME = "__PENDING__";
 const PENDING_AGENT_PLACEHOLDER_DESCRIPTION = "";
 const PENDING_AGENT_PLACEHOLDER_PICTURE_URL =
-  "https://dust.tt/static/systemavatar/dust_avatar_full.png";
+  "https://uday.prossimatech.com/static/systemavatar/uday_avatar_full.png";
 
 // Human workspace admins manage editors but must grant themselves editor access to change the agent.
 // The admin role alone does not read a hidden agent (see the `hidden-agent-content` contract).
@@ -393,10 +393,11 @@ export type AgentResourceSnapshot = {
  */
 const AGENT_RESOURCE_CACHE_MODE: CachedResourceMode = "live";
 
-export interface AgentResource extends Omit<
-  ReadonlyAttributesType<AgentModel>,
-  "name" | "status" | "scope" | "reinforcement"
-> {
+export interface AgentResource
+  extends Omit<
+    ReadonlyAttributesType<AgentModel>,
+    "name" | "status" | "scope" | "reinforcement"
+  > {
   readonly agentConfigurationModelId: ModelId;
   readonly scope: AgentConfigurationScope;
   readonly name: string;
@@ -776,13 +777,13 @@ export class AgentResource
    */
   /**
    * @cc [owner:tdraier,label:security] poke-agent-content-access
-   * A Dust superuser authenticator (`auth.isDustSuperUser()`, only built by the Poke entrypoints)
+   * A Uday superuser authenticator (`auth.isUdaySuperUser()`, only built by the Poke entrypoints)
    * MUST be able to view every agent's content, instructions and tools included, whatever its
    * verbs; it MUST NOT grant or change any verb.
    */
   private resolveCanViewContent(auth: Authenticator): boolean {
     return (
-      auth.isDustSuperUser() ||
+      auth.isUdaySuperUser() ||
       auth.can("read", this) ||
       (this._adminCanSeePrivateEntities && auth.isAdmin())
     );
@@ -2086,13 +2087,13 @@ export class AgentResource
       usersToAdd,
       usersToRemove,
     }: { usersToAdd: UserResource[]; usersToRemove: UserResource[] }
-  ): Promise<Result<AgentResource, DustError<EditorDeltaErrorCode>>> {
+  ): Promise<Result<AgentResource, UdayError<EditorDeltaErrorCode>>> {
     const currentEditors = (await this.listEditors(auth)) ?? [];
     const currentEditorModelIds = new Set(currentEditors.map((u) => u.id));
 
     if (usersToAdd.some((u) => currentEditorModelIds.has(u.id))) {
       return new Err(
-        new DustError(
+        new UdayError(
           "user_already_member",
           "The user is already a member of the agent editors group."
         )
@@ -2101,7 +2102,7 @@ export class AgentResource
 
     if (usersToRemove.some((u) => !currentEditorModelIds.has(u.id))) {
       return new Err(
-        new DustError(
+        new UdayError(
           "user_not_member",
           "The user is not a member of the agent editors group."
         )
@@ -2119,15 +2120,15 @@ export class AgentResource
     });
     if (updateRes.isErr()) {
       const { error } = updateRes;
-      if (error instanceof DustError && error.code === "user_not_found") {
+      if (error instanceof UdayError && error.code === "user_not_found") {
         return new Err(
-          new DustError(
+          new UdayError(
             "user_not_found",
             "The user was not found in the workspace."
           )
         );
       }
-      return new Err(new DustError("internal_error", error.message));
+      return new Err(new UdayError("internal_error", error.message));
     }
 
     return new Ok(updateRes.value.resource);
@@ -2662,7 +2663,7 @@ export class AgentResource
     this.assertCurrentVersion();
     if (!auth.can("admin", this)) {
       return new Err(
-        new DustError(
+        new UdayError(
           "unauthorized",
           "Archiving an agent requires the agent `admin` verb."
         )
@@ -2782,7 +2783,7 @@ export class AgentResource
   ): Promise<
     Result<
       { restored: boolean },
-      DustError<"name_conflict" | "internal_error" | "unauthorized">
+      UdayError<"name_conflict" | "internal_error" | "unauthorized">
     >
   > {
     assert(this.scope !== "global", "Global agents cannot be restored.");
@@ -2793,7 +2794,7 @@ export class AgentResource
     // `agent-archive-restore-requires-admin` contract).
     if (!auth.can("admin", this)) {
       return new Err(
-        new DustError(
+        new UdayError(
           "unauthorized",
           "Restoring an agent requires the agent `admin` verb."
         )
@@ -2802,7 +2803,7 @@ export class AgentResource
 
     if (this.status !== "archived") {
       return new Err(
-        new DustError("internal_error", "Agent configuration is not archived")
+        new UdayError("internal_error", "Agent configuration is not archived")
       );
     }
 
@@ -2811,7 +2812,7 @@ export class AgentResource
       const canPublish = auth.hasWorkspacePermission("publish", "agent");
       if (!canPublish) {
         return new Err(
-          new DustError("unauthorized", "Publishing agents is restricted.")
+          new UdayError("unauthorized", "Publishing agents is restricted.")
         );
       }
     }
@@ -2827,7 +2828,7 @@ export class AgentResource
     });
     if (existingActive) {
       return new Err(
-        new DustError(
+        new UdayError(
           "name_conflict",
           `Cannot restore: an active agent named "${this.name}" already exists.`
         )
@@ -3114,7 +3115,7 @@ export class AgentResource
       );
       if (!auth.can("admin", agent)) {
         return new Err(
-          new DustError(
+          new UdayError(
             "unauthorized",
             "Deleting an agent requires the agent `admin` verb."
           )
@@ -4434,7 +4435,7 @@ export class AgentResource
       if (error instanceof SyntaxError) {
         return new Err(new Error(error.message));
       }
-      if (error instanceof DustError) {
+      if (error instanceof UdayError) {
         return new Err(error);
       }
       if (error instanceof Error) {

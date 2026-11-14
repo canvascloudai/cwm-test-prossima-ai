@@ -45,10 +45,10 @@ import {
   removeNulls,
 } from "@app/types/shared/utils/general";
 import type { LightWorkspaceType, UserType } from "@app/types/user";
-import { Markdown } from "@dust-tt/sparkle";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import { Markdown } from "@uday-tt/sparkle";
 
 function humanizeFieldName(name: string): string {
   return name

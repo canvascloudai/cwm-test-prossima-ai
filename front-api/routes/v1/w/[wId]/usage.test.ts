@@ -61,7 +61,7 @@ describe("GET /api/v1/w/:wId/usage", () => {
       workspace.sId
     );
     const conversation = await ConversationFactory.create(userAuth, {
-      agentConfigurationId: GLOBAL_AGENTS_SID.DUST,
+      agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
       messagesCreatedAt: [new Date("2026-01-15T12:00:00Z")],
     });
     await ConversationFactory.setUserMessagesFullNameForTest(

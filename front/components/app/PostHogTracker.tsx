@@ -1,17 +1,17 @@
 import config from "@app/lib/api/config";
 import {
-  DUST_COOKIES_ACCEPTED,
-  DUST_HAS_SESSION,
   hasCookiesAccepted,
   hasSessionIndicator,
+  UDAY_COOKIES_ACCEPTED,
+  UDAY_HAS_SESSION,
 } from "@app/lib/cookies";
 import { useAppRouter } from "@app/lib/platform";
 import { useUser } from "@app/lib/swr/user";
 import { useWorkspaceActiveSubscription } from "@app/lib/swr/workspaces";
 import {
-  DUST_ANONYMOUS_ID_COOKIE,
   getOrCreateAnonymousId,
   getPostHogCookieDomain,
+  UDAY_ANONYMOUS_ID_COOKIE,
 } from "@app/lib/utils/anonymous_id";
 import {
   getStoredLandingContext,
@@ -87,8 +87,8 @@ interface PostHogTrackerInnerProps {
 
 function PostHogTrackerInner({ authenticated }: PostHogTrackerInnerProps) {
   const router = useAppRouter();
-  const [cookies] = useCookies([DUST_COOKIES_ACCEPTED, DUST_HAS_SESSION]);
-  const hasSession = hasSessionIndicator(cookies[DUST_HAS_SESSION]);
+  const [cookies] = useCookies([UDAY_COOKIES_ACCEPTED, UDAY_HAS_SESSION]);
+  const hasSession = hasSessionIndicator(cookies[UDAY_HAS_SESSION]);
 
   const { wId } = router.query;
   const workspaceId = isString(wId) ? wId : undefined;
@@ -104,7 +104,7 @@ function PostHogTrackerInner({ authenticated }: PostHogTrackerInnerProps) {
   // user's sId for posthog.identify() in all contexts, including authenticated
   // SPAs where hasCookiesAccepted is auto-true.
   // This tracker is mounted globally (every page, public + app). On public
-  // pages a stale `dust-has-session` cookie can yield a 401 here; we must
+  // pages a stale `uday-has-session` cookie can yield a 401 here; we must
   // not redirect to login in that case. Real session expiry on app pages is
   // still handled by other authenticated SWR calls.
   const disabled = !posthogId && !hasSession;
@@ -113,7 +113,7 @@ function PostHogTrackerInner({ authenticated }: PostHogTrackerInnerProps) {
     redirectOnUnauthenticated: false,
   });
 
-  const cookieValue = cookies[DUST_COOKIES_ACCEPTED];
+  const cookieValue = cookies[UDAY_COOKIES_ACCEPTED];
   const hasAcceptedCookies = authenticated
     ? true
     : hasCookiesAccepted(cookieValue, user);
@@ -194,14 +194,14 @@ function PostHogTrackerInner({ authenticated }: PostHogTrackerInnerProps) {
       // Direct PostHog app URL (EU region). Required because api_host points
       // at our own /subtle1 reverse proxy: the toolbar (heatmaps, inspect mode)
       // authenticates against ui_host, and without it tries to reach the
-      // PostHog app at dust.tt and fails.
+      // PostHog app at uday.prossimatech.com and fails.
       ui_host: "https://eu.posthog.com",
       person_profiles: "identified_only",
       defaults: "2025-05-24",
       persistence,
-      // Pre-consent, use the persistent _dust_aid cookie as distinct_id so
+      // Pre-consent, use the persistent _uday_aid cookie as distinct_id so
       // anonymous events share an identity across page loads and across
-      // dust.tt / app.dust.tt (sessionStorage is per-origin). Post-consent we
+      // uday.prossimatech.com / uday.prossimatech.com (sessionStorage is per-origin). Post-consent we
       // must not bootstrap: posthog-js applies bootstrap.distinctID
       // unconditionally at init, which would clobber an identified user's sId
       // back to the anonymous id on every load. PostHog's own cross-subdomain
@@ -209,9 +209,9 @@ function PostHogTrackerInner({ authenticated }: PostHogTrackerInnerProps) {
       ...(anonymousId && !hasAcceptedCookies
         ? { bootstrap: { distinctID: anonymousId } }
         : {}),
-      // Share PostHog cookies (including distinct_id) across all *.dust.tt
-      // subdomains so the same identity persists through dust.tt → signin →
-      // app.dust.tt. Takes effect when persistence upgrades to cookie in Phase 2.
+      // Share PostHog cookies (including distinct_id) across all *.uday.prossimatech.com
+      // subdomains so the same identity persists through uday.prossimatech.com → signin →
+      // uday.prossimatech.com. Takes effect when persistence upgrades to cookie in Phase 2.
       ...(cookieDomain ? { cookie_domain: cookieDomain } : {}),
       // Capture client-side navigations, inclusive of initial load, but exclusive of superficial updates (ex: ?q=):
       capture_pageview: "history_change",
@@ -273,7 +273,7 @@ function PostHogTrackerInner({ authenticated }: PostHogTrackerInnerProps) {
         }
 
         // Inject first-touch landing context so the real values survive
-        // the dust.tt -> signin -> app.dust.tt auth redirect flow.
+        // the uday.prossimatech.com -> signin -> uday.prossimatech.com auth redirect flow.
         const landing = getStoredLandingContext();
         if (landing) {
           if (landing.referrer) {
@@ -298,13 +298,13 @@ function PostHogTrackerInner({ authenticated }: PostHogTrackerInnerProps) {
           };
         }
 
-        // Inject the persistent anonymous device ID from the _dust_aid cookie
+        // Inject the persistent anonymous device ID from the _uday_aid cookie
         // so pre-signup events can be stitched to identified users later.
         const aidCookie = document.cookie
           .split("; ")
-          .find((c) => c.startsWith(`${DUST_ANONYMOUS_ID_COOKIE}=`));
+          .find((c) => c.startsWith(`${UDAY_ANONYMOUS_ID_COOKIE}=`));
         if (aidCookie) {
-          event.properties["dust_anonymous_id"] = aidCookie.split("=")[1];
+          event.properties["uday_anonymous_id"] = aidCookie.split("=")[1];
         }
 
         // Inject referrer and user-agent as non-PII event properties.
@@ -316,9 +316,9 @@ function PostHogTrackerInner({ authenticated }: PostHogTrackerInnerProps) {
         // Inject blog article classification flags from page-level meta tags.
         if (event.event === "$pageview") {
           const articleFlags = [
-            ["dust:is_seo_article", "is_seo_article"],
-            ["dust:is_geo_article", "is_geo_article"],
-            ["dust:is_thought_leadership", "is_thought_leadership"],
+            ["uday:is_seo_article", "is_seo_article"],
+            ["uday:is_geo_article", "is_geo_article"],
+            ["uday:is_thought_leadership", "is_thought_leadership"],
           ] as const;
           for (const [metaName, propertyName] of articleFlags) {
             const meta = document.querySelector(`meta[name="${metaName}"]`);
@@ -347,7 +347,7 @@ function PostHogTrackerInner({ authenticated }: PostHogTrackerInnerProps) {
   // front end as soon as possible after auth completes."
   //
   // This must run BEFORE the persistence upgrade (Phase 2) so that the current
-  // distinct_id (the _dust_aid bootstrap value) is correctly merged with the
+  // distinct_id (the _uday_aid bootstrap value) is correctly merged with the
   // user's sId in the $identify event sent to PostHog's server.
   useEffect(() => {
     if (!posthog.__loaded || !hasInitialized.current || !user) {
@@ -424,7 +424,7 @@ function PostHogTrackerInner({ authenticated }: PostHogTrackerInnerProps) {
     // across events after persistence upgrade.
     const anonymousId = getOrCreateAnonymousId();
     if (anonymousId) {
-      posthog.register({ dust_anonymous_id: anonymousId });
+      posthog.register({ uday_anonymous_id: anonymousId });
     }
 
     hasUpgradedPersistence.current = true;

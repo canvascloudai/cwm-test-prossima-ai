@@ -1,4 +1,4 @@
-import { DustPodConfigurationSchema } from "@app/lib/actions/mcp_internal_actions/input_schemas";
+import { UdayPodConfigurationSchema } from "@app/lib/actions/mcp_internal_actions/input_schemas";
 import { z } from "zod";
 
 const PodMemberRoleSchema = z.enum(["member", "editor"]);
@@ -12,7 +12,7 @@ export const PodMembersToRemoveSchema = z.array(z.string());
 export const PodManagerUpdateMembersInputSchema = z.object({
   membersToAdd: PodMembersToAddSchema.optional(),
   membersToRemove: PodMembersToRemoveSchema.optional(),
-  dustPod: DustPodConfigurationSchema.optional(),
+  udayPod: UdayPodConfigurationSchema.optional(),
 });
 
 export const PodManagerEditInformationInputSchema = z.object({
@@ -20,12 +20,12 @@ export const PodManagerEditInformationInputSchema = z.object({
   description: z.string().optional(),
   access: PodAccessSchema.optional(),
   pinnedFramePath: z.string().nullable().optional(),
-  dustPod: DustPodConfigurationSchema.optional(),
+  udayPod: UdayPodConfigurationSchema.optional(),
 });
 
 const PodManagerDefaultAgentInputSchema = z.object({
   agentName: z.string().nullable(),
-  dustPod: DustPodConfigurationSchema.optional(),
+  udayPod: UdayPodConfigurationSchema.optional(),
 });
 
 type PodMembersToAdd = z.infer<typeof PodMembersToAddSchema>;

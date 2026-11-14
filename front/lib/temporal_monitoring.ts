@@ -25,10 +25,12 @@ export type WorkflowErrorType =
 export type WorkflowError = {
   type: WorkflowErrorType;
   message: string;
-  __is_dust_error: boolean;
+  __is_uday_error: boolean;
 };
 
-export class ActivityInboundLogInterceptor implements ActivityInboundCallsInterceptor {
+export class ActivityInboundLogInterceptor
+  implements ActivityInboundCallsInterceptor
+{
   public readonly logger: Logger;
   private readonly context: Context;
 
@@ -97,15 +99,15 @@ export class ActivityInboundLogInterceptor implements ActivityInboundCallsInterc
       const durationMs = new Date().getTime() - startTime.getTime();
       if (error) {
         let errorType = "unhandled_internal_activity_error";
-        const isDustError = error.__is_dust_error !== undefined;
-        if (isDustError) {
+        const isUdayError = error.__is_uday_error !== undefined;
+        if (isUdayError) {
           errorType = error.type;
         }
 
         this.logger.error(
           {
             error,
-            dustError: isDustError ? error : undefined,
+            udayError: isUdayError ? error : undefined,
             error_stack: error?.stack,
             errorType,
             durationMs,

@@ -14,7 +14,7 @@ import { SkillNameSchema } from "@app/lib/api/skills/schemas";
 import { hasSharedMembership } from "@app/lib/api/user";
 import type { Authenticator } from "@app/lib/auth";
 import { hasFeatureFlag } from "@app/lib/auth";
-import { DustError } from "@app/lib/error";
+import { UdayError } from "@app/lib/error";
 import { formatDateTime } from "@app/lib/i18n/format";
 import { hasAll } from "@app/lib/matcher/operators/array";
 import { AgentConfigurationModel } from "@app/lib/models/agent/agent";
@@ -268,7 +268,8 @@ export type UpdateSkillParams = {
 
 // Attributes are marked as read-only to reflect the stateless nature of our Resource.
 // This design will be moved up to BaseResource once we transition away from Sequelize.
-export interface SkillResource extends ReadonlyAttributesType<SkillConfigurationModel> {}
+export interface SkillResource
+  extends ReadonlyAttributesType<SkillConfigurationModel> {}
 
 /**
  * SkillResource handles both custom (database-backed) and global (code-defined)
@@ -3075,14 +3076,14 @@ export class SkillResource extends BaseResource<SkillConfigurationModel> {
     auth: Authenticator,
     users: UserResource[],
     { auditMetadata }: SkillAuditOptions = {}
-  ): Promise<Result<undefined, DustError<"unauthorized" | "user_not_found">>> {
+  ): Promise<Result<undefined, UdayError<"unauthorized" | "user_not_found">>> {
     if (users.length === 0) {
       return new Ok(undefined);
     }
 
     if (!auth.can("admin", this)) {
       return new Err(
-        new DustError(
+        new UdayError(
           "unauthorized",
           "User is not authorized to update skill editors."
         )
@@ -3110,14 +3111,14 @@ export class SkillResource extends BaseResource<SkillConfigurationModel> {
     auth: Authenticator,
     users: UserResource[],
     { auditMetadata }: SkillAuditOptions = {}
-  ): Promise<Result<undefined, DustError<"unauthorized" | "user_not_found">>> {
+  ): Promise<Result<undefined, UdayError<"unauthorized" | "user_not_found">>> {
     if (users.length === 0) {
       return new Ok(undefined);
     }
 
     if (!auth.can("admin", this)) {
       return new Err(
-        new DustError(
+        new UdayError(
           "unauthorized",
           "User is not authorized to update skill editors."
         )
@@ -3143,7 +3144,7 @@ export class SkillResource extends BaseResource<SkillConfigurationModel> {
     auth: Authenticator,
     users: UserResource[],
     operation: "grant" | "revoke"
-  ): Promise<Result<undefined, DustError<"unauthorized" | "user_not_found">>> {
+  ): Promise<Result<undefined, UdayError<"unauthorized" | "user_not_found">>> {
     for (const user of users) {
       const spec = {
         user: user.toJSON(),
@@ -3158,7 +3159,7 @@ export class SkillResource extends BaseResource<SkillConfigurationModel> {
           : await GroupPermissionResource.revokeFromUser(auth, spec);
 
       if (result.isErr()) {
-        return new Err(new DustError("user_not_found", result.error.message));
+        return new Err(new UdayError("user_not_found", result.error.message));
       }
     }
 

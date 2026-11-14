@@ -97,7 +97,7 @@ describe("toKnowledgeBrowserSlashCommands data source rows", () => {
           icon: () => null,
           dataSourceView: makeDataSourceViewFixture("pod-files", {
             name: "Project (vlt_abc): Launch",
-            connectorProvider: "dust_project",
+            connectorProvider: "uday_project",
             connectorId: "c2",
           }),
         },

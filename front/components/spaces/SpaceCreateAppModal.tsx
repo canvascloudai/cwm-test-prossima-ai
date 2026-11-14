@@ -10,6 +10,7 @@ import type { PostAppResponseBody } from "@app/types/api/apps";
 import { APP_NAME_REGEXP } from "@app/types/app";
 import type { SpaceType } from "@app/types/space";
 import type { WorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   AlertCircle,
   Input,
@@ -21,8 +22,7 @@ import {
   SheetHeader,
   SheetTitle,
   TextArea,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useState } from "react";
 
 interface SpaceCreateAppModalProps {

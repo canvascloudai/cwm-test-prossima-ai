@@ -4,6 +4,7 @@ import { formatTimestampToFriendlyDate } from "@app/lib/client/friendly_date";
 import { clientFetch } from "@app/lib/egress/client";
 import type { PokeAgentConfigurationType } from "@app/types/api/poke/agent_configurations";
 import type { LightWorkspaceType } from "@app/types/user";
+import type { ColumnDef } from "@tanstack/react-table";
 import {
   Button,
   Download01,
@@ -11,8 +12,7 @@ import {
   LinkWrapper,
   Trash01,
   XClose,
-} from "@dust-tt/sparkle";
-import type { ColumnDef } from "@tanstack/react-table";
+} from "@uday-tt/sparkle";
 import { useState } from "react";
 
 export function makeColumnsForAssistants(

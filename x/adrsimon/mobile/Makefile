@@ -1,4 +1,4 @@
-# Dust iOS app — common dev tasks.
+# Uday iOS app — common dev tasks.
 #
 # Quick start:
 #   make run               # build the Dev config and launch it on the simulator
@@ -11,12 +11,12 @@
 #
 # Environments (ENV):
 #   dev      debug build   -> dev API  (http://localhost:3000)   [default]
-#   prod     debug build   -> prod API (https://dust.tt)
-#   release  release build -> prod API (https://dust.tt)
+#   prod     debug build   -> prod API (https://uday.prossimatech.com)
+#   release  release build -> prod API (https://uday.prossimatech.com)
 
-PROJECT   := Dust.xcodeproj
-SCHEME    := Dust
-BUNDLE_ID := com.dust.mobile
+PROJECT   := Uday.xcodeproj
+SCHEME    := Uday
+BUNDLE_ID := com.uday.mobile
 BUILD_DIR := build
 SIMULATOR ?= iPhone 18 Pro
 ENV       ?= dev
@@ -33,7 +33,7 @@ else
 endif
 
 DESTINATION := platform=iOS Simulator,name=$(SIMULATOR)
-APP_PATH    := $(BUILD_DIR)/Build/Products/$(CONFIG)-iphonesimulator/Dust.app
+APP_PATH    := $(BUILD_DIR)/Build/Products/$(CONFIG)-iphonesimulator/Uday.app
 
 # Quiet by default (warnings and errors only). `make build V=1` shows everything.
 ifeq ($(V),1)
@@ -60,7 +60,7 @@ XCODEBUILD := set -o pipefail && xcodebuild $(QUIET) \
 ## help: list available targets
 .PHONY: help
 help:
-	@echo "Dust iOS — make targets (ENV=dev|prod|release, default: $(ENV))"
+	@echo "Uday iOS — make targets (ENV=dev|prod|release, default: $(ENV))"
 	@echo
 	@grep -E '^## ' $(MAKEFILE_LIST) | sed 's/## /  /'
 	@echo
@@ -72,7 +72,7 @@ help:
 	@echo "  make run SIMULATOR='iPhone 16 Pro'"
 	@echo "  make build V=1          # full xcodebuild output"
 
-## generate: (re)generate Dust.xcodeproj from project.yml via XcodeGen
+## generate: (re)generate Uday.xcodeproj from project.yml via XcodeGen
 .PHONY: generate
 generate:
 	@xcodegen generate $(XCODEGEN_QUIET)
@@ -93,7 +93,7 @@ run: build
 	@echo "📲 Installing and launching on $(SIMULATOR)"
 	@xcrun simctl install "$(SIMULATOR)" "$(APP_PATH)"
 	@xcrun simctl launch "$(SIMULATOR)" $(BUNDLE_ID) >/dev/null
-	@echo "🚀 Dust ($(CONFIG)) running on $(SIMULATOR)"
+	@echo "🚀 Uday ($(CONFIG)) running on $(SIMULATOR)"
 
 ## test: run the test suite on the simulator
 .PHONY: test
@@ -121,12 +121,12 @@ lint-fix:
 ## format: format sources with SwiftFormat
 .PHONY: format
 format:
-	swiftformat Dust SparkleTokens/Sources
+	swiftformat Uday SparkleTokens/Sources
 
 ## format-check: check formatting without writing changes
 .PHONY: format-check
 format-check:
-	swiftformat Dust SparkleTokens/Sources --lint
+	swiftformat Uday SparkleTokens/Sources --lint
 
 ## tokens: regenerate SparkleTokens from ../../../sparkle
 .PHONY: tokens

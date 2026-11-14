@@ -1,11 +1,11 @@
-import { WithDustZAiGlm53FlashConfig } from "@app/lib/llms/providers/fireworks/models/glm_five_dot_three_flash";
-import { defineDustStreamEndpoint } from "@app/lib/llms/stream/dust_stream_endpoint";
+import { WithUdayZAiGlm53FlashConfig } from "@app/lib/llms/providers/fireworks/models/glm_five_dot_three_flash";
+import { defineUdayStreamEndpoint } from "@app/lib/llms/stream/uday_stream_endpoint";
 import { ZAiGlmFiveDotThreeFlashGlobalFireworksStream } from "@app/lib/model_constructors/stream/endpoints/z_ai_glm_five_dot_three_flash_global_fireworks";
 
-export class DustZAiGlmFiveDotThreeFlashGlobalFireworksStream extends WithDustZAiGlm53FlashConfig(
+export class UdayZAiGlmFiveDotThreeFlashGlobalFireworksStream extends WithUdayZAiGlm53FlashConfig(
   ZAiGlmFiveDotThreeFlashGlobalFireworksStream
 ) {
   static readonly endpointFilter = {};
 }
 
-defineDustStreamEndpoint(DustZAiGlmFiveDotThreeFlashGlobalFireworksStream);
+defineUdayStreamEndpoint(UdayZAiGlmFiveDotThreeFlashGlobalFireworksStream);

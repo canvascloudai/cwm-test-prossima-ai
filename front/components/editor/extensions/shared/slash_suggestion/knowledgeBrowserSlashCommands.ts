@@ -10,9 +10,9 @@ import type { SlashCommand } from "@app/components/editor/extensions/shared/slas
 import { getDataSourceViewRootNode } from "@app/lib/content_nodes";
 import type { DataSourceViewContentNode } from "@app/types/data_source_view";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
-import { ChevronRight, DotsHorizontal } from "@dust-tt/sparkle";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
+import { ChevronRight, DotsHorizontal } from "@uday-tt/sparkle";
 
 export const NAVIGATE_KNOWLEDGE_BROWSER_ACTION = "navigate-knowledge-browser";
 export const LOAD_MORE_KNOWLEDGE_BROWSER_ACTION = "load-more-knowledge-browser";

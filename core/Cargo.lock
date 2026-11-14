@@ -1422,7 +1422,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "77c90badedccf4105eca100756a0b1289e191f6fcbdadd3cee1d2f614f97da8f"
 
 [[package]]
-name = "dust"
+name = "uday"
 version = "0.1.0"
 dependencies = [
  "anyhow",
@@ -1612,7 +1612,7 @@ dependencies = [
 [[package]]
 name = "eventsource-client"
 version = "0.12.2"
-source = "git+https://github.com/dust-tt/rust-eventsource-client?rev=148050f8fb9f8abb25ca171aa68ea817277ca4f6#148050f8fb9f8abb25ca171aa68ea817277ca4f6"
+source = "git+https://github.com/uday-tt/rust-eventsource-client?rev=148050f8fb9f8abb25ca171aa68ea817277ca4f6#148050f8fb9f8abb25ca171aa68ea817277ca4f6"
 dependencies = [
  "futures",
  "hyper 0.14.32",

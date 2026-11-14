@@ -1,4 +1,4 @@
-import { DustFileSystem } from "@app/lib/api/file_system";
+import { UdayFileSystem } from "@app/lib/api/file_system";
 import { publishFrameFromSource } from "@app/lib/api/frames/publish_from_source";
 import { checkFrameShareScopePermission } from "@app/lib/api/share/frame_sharing";
 import { ConversationResource } from "@app/lib/resources/conversation_resource";
@@ -34,14 +34,14 @@ async function seedFrame(ctx: SeedContext, frame: FrameAsset): Promise<void> {
     throw new Error(`Conversation ${frame.conversationId} not found`);
   }
 
-  const fsResult = await DustFileSystem.forConversation(
+  const fsResult = await UdayFileSystem.forConversation(
     auth,
     conversation.toJSON()
   );
   if (fsResult.isErr()) {
     throw fsResult.error;
   }
-  const dustFs = fsResult.value;
+  const udayFs = fsResult.value;
 
   const manifestPath = getFrameManifestPath(frame);
   const frameRoot = path.posix.dirname(manifestPath);
@@ -51,7 +51,7 @@ async function seedFrame(ctx: SeedContext, frame: FrameAsset): Promise<void> {
       path.join(frame.sourceDir, sourcePath),
       "utf-8"
     );
-    const written = await dustFs.write(
+    const written = await udayFs.write(
       `${frameRoot}/${sourcePath.replace(/\.txt$/, "")}`,
       content,
       sourcePath === FRAME_MANIFEST_FILE
@@ -65,7 +65,7 @@ async function seedFrame(ctx: SeedContext, frame: FrameAsset): Promise<void> {
 
   const published = await publishFrameFromSource(auth, {
     conversation: conversation.toJSON(),
-    publishedByAgentConfigurationId: GLOBAL_AGENTS_SID.DUST,
+    publishedByAgentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
     sourcePath: manifestPath,
   });
   if (published.isErr()) {

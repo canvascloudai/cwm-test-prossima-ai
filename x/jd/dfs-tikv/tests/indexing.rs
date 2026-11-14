@@ -72,7 +72,7 @@ async fn document(endpoint: &str, index: &str, node: &str) -> anyhow::Result<Val
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "requires real TiKV and Elasticsearch in dust-dev"]
+#[ignore = "requires real TiKV and Elasticsearch in uday-dev"]
 async fn distributed_incremental_workers_reject_stale_replay_and_recover_shared_progress()
 -> anyhow::Result<()> {
     let pd = std::env::var("DFS_TIKV_TEST_PD")?;
@@ -343,7 +343,7 @@ fn node_request(node: &Node) -> anyhow::Result<Request> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "requires real TiKV and Elasticsearch in dust-dev"]
+#[ignore = "requires real TiKV and Elasticsearch in uday-dev"]
 async fn directory_move_during_index_publication_preserves_authority_and_newer_content()
 -> anyhow::Result<()> {
     let f = Fixture::new("index-move").await?;
@@ -468,7 +468,7 @@ async fn index_operations(endpoint: &str, index: &str) -> anyhow::Result<u64> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "requires real TiKV and Elasticsearch in dust-dev; creates 10000 files"]
+#[ignore = "requires real TiKV and Elasticsearch in uday-dev; creates 10000 files"]
 async fn large_tenant_edits_index_one_document_and_become_search_visible() -> anyhow::Result<()> {
     const FILES: usize = 10_000;
     let f = Fixture::new("index-large").await?;

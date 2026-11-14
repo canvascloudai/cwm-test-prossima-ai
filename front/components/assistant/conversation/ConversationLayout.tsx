@@ -92,8 +92,8 @@ const ConversationLayoutContent = ({
     ? getConversationDisplayTitle(conversation)
     : "";
   const pageTitle = conversation
-    ? t`Dust - ${conversationTitle}`
-    : t`Dust - New conversation`;
+    ? t`Uday - ${conversationTitle}`
+    : t`Uday - New conversation`;
 
   useSetHasTitle(!!activeConversationId);
   useSetPageTitle(pageTitle);
@@ -143,7 +143,7 @@ function UncaughtConversationErrorFallback() {
       title={t`Something unexpected happened`}
       message={[
         t`Try refreshing the page to continue your conversation.`,
-        t`Still having trouble? Reach out at support@dust.tt`,
+        t`Still having trouble? Reach out at ashish@prossimatech.com`,
       ]}
     />
   );

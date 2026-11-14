@@ -12,7 +12,6 @@ export type {
   AttachmentInput,
   ConversationInfo,
   CreateConversationParams,
-  DustAPIOptions,
   FileInfo,
   MessageStream,
   RawContent,
@@ -22,6 +21,7 @@ export type {
   StreamEventHandler,
   StreamMessageParams,
   ToolApproval,
+  UdayAPIOptions,
   UploadProgress,
   UsageInfo,
 } from "./types";

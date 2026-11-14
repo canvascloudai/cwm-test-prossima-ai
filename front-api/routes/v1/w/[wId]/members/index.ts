@@ -1,9 +1,9 @@
 import { getMembers } from "@app/lib/api/workspace";
 import { toBaseSeatType } from "@app/types/memberships";
-import type { GetWorkspaceMembersResponseBody } from "@dust-tt/client";
 import { publicApiApp } from "@front-api/middlewares/ctx";
 import { ensureIsAdmin } from "@front-api/middlewares/ensure_role";
 import type { HandlerResult } from "@front-api/middlewares/utils";
+import type { GetWorkspaceMembersResponseBody } from "@uday-tt/client";
 
 import emails from "./emails";
 import locale from "./locale";

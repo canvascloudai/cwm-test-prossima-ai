@@ -194,7 +194,7 @@ These are hypotheses, not measured DFS improvements:
 6. Choose and prototype one remote-writer protocol, then introduce kernel writeback with per-inode ordering and retained failure states.
 7. Exercise failure and steady-state pressure before expanding supported write modes or workload assumptions.
 
-Run implementation checks and benchmarks on GCP in `dust-dev`, following [DEPLOYMENT.md](../DEPLOYMENT.md). Compare at equal application-plus-daemon cgroup memory limits. Report kernel pages, daemon residency, temporary buffers, RPC counts and sizes, prefetch usefulness, FUSE callbacks, write latency, fsync latency, and server publication/persistence separately.
+Run implementation checks and benchmarks on GCP in `uday-dev`, following [DEPLOYMENT.md](../DEPLOYMENT.md). Compare at equal application-plus-daemon cgroup memory limits. Report kernel pages, daemon residency, temporary buffers, RPC counts and sizes, prefetch usefulness, FUSE callbacks, write latency, fsync latency, and server publication/persistence separately.
 
 Correctness coverage should include in-flight prefetch racing with revoke, overwrite, truncate, restart, or inode eviction; dirty local files receiving remote edits; concurrent handles; append; close/fsync failures; and memory-pressure writeback before explicit fsync. Keep conflict failures and partial publication visible in results. Existing coherence and authority obligations in [CONTRACTS](../CONTRACTS) must be reconciled with intentional behavior changes during implementation.
 

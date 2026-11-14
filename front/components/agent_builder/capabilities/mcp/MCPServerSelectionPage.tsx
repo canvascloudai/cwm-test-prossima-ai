@@ -4,14 +4,14 @@ import {
 } from "@app/components/resources/resources_icons";
 import type { MCPServerViewTypeWithLabel } from "@app/components/shared/tools_picker/MCPServerViewsContext";
 import { getMCPServerRequirements } from "@app/lib/actions/mcp_internal_actions/input_configuration";
-import { getMcpServerViewDisplayDescription } from "@app/lib/dust_provided_descriptions";
+import { getMcpServerViewDisplayDescription } from "@app/lib/uday_provided_descriptions";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   ActionCard,
   ActionIcons,
   BookOpen01,
   Hoverable,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import React from "react";
 
 interface MCPServerCardProps {

@@ -11,6 +11,9 @@ import {
   MANAGEABLE_GROUP_KINDS,
 } from "@app/types/groups";
 import type { WorkspaceType } from "@app/types/user";
+import { plural } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
+import type { ColumnDef, PaginationState } from "@tanstack/react-table";
 import {
   Button,
   Chip,
@@ -28,10 +31,7 @@ import {
   Spinner,
   Trash01,
   Users01,
-} from "@dust-tt/sparkle";
-import { plural } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
-import type { ColumnDef, PaginationState } from "@tanstack/react-table";
+} from "@uday-tt/sparkle";
 import { useCallback, useContext, useMemo, useState } from "react";
 
 const DEFAULT_PAGE_SIZE = 25;

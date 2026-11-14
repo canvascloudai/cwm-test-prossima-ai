@@ -3,6 +3,8 @@ import { JOB_TYPE_LABELS } from "@app/components/onboarding/ProfileOnboardingSte
 import { UserSettingsPopover } from "@app/components/UserSettingsPopover";
 import { useMemberDetails } from "@app/lib/swr/assistants";
 import type { UserType, WorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
+import { VisuallyHidden } from "@radix-ui/react-visually-hidden";
 import {
   Avatar,
   Button,
@@ -20,9 +22,7 @@ import {
   SheetHeader,
   SheetTitle,
   Users01,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
-import { VisuallyHidden } from "@radix-ui/react-visually-hidden";
+} from "@uday-tt/sparkle";
 import type { ComponentType } from "react";
 import { useState } from "react";
 
@@ -185,7 +185,7 @@ export function MemberDetails({
                   />
                   <MemberDetailsRow
                     icon={MagicWand02}
-                    label={t`Dust role`}
+                    label={t`Uday role`}
                     value={
                       userDetails.revoked
                         ? t`Former member`

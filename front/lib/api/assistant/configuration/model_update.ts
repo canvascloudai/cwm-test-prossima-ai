@@ -1,5 +1,5 @@
 import type { Authenticator } from "@app/lib/auth";
-import { DustError } from "@app/lib/error";
+import { UdayError } from "@app/lib/error";
 import { getSelectableModelsForAuth } from "@app/lib/model_tiers/enabled_models";
 import type { BulkAgentUpdateResult } from "@app/lib/resources/agent_resource";
 import { AgentResource } from "@app/lib/resources/agent_resource";
@@ -14,7 +14,7 @@ import { validateResponseFormat } from "@app/types/assistant/models/utils";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 
-type AgentModelChangeError = DustError<
+type AgentModelChangeError = UdayError<
   "model_not_available" | "reasoning_effort_not_supported"
 >;
 
@@ -45,7 +45,7 @@ export async function resolveAgentModelChange(
   const model = models.find((m) => m.modelId === modelId);
   if (!model) {
     return new Err(
-      new DustError(
+      new UdayError(
         "model_not_available",
         `Model "${modelId}" is not available in this workspace.`
       )
@@ -55,7 +55,7 @@ export async function resolveAgentModelChange(
   const effort = reasoningEffort ?? model.defaultReasoningEffort;
   if (!model.supportedReasoningEfforts[effort]) {
     return new Err(
-      new DustError(
+      new UdayError(
         "reasoning_effort_not_supported",
         `Model "${modelId}" does not support the "${effort}" reasoning effort. ` +
           `Supported reasoning efforts: ${getAvailableReasoningEfforts(model.supportedReasoningEfforts).join(", ")}.`
@@ -82,7 +82,7 @@ export function validateStructuredOutputChange({
   responseFormat: string | null;
 }): Result<
   void,
-  DustError<"structured_output_not_supported" | "invalid_response_format">
+  UdayError<"structured_output_not_supported" | "invalid_response_format">
 > {
   if (responseFormat === null) {
     return new Ok(undefined);
@@ -90,7 +90,7 @@ export function validateStructuredOutputChange({
 
   if (!isSupportingResponseFormat(modelId)) {
     return new Err(
-      new DustError(
+      new UdayError(
         "structured_output_not_supported",
         `Model "${modelId}" does not support structured output: pick a model that supports it.`
       )
@@ -100,7 +100,7 @@ export function validateStructuredOutputChange({
   const formatValidation = validateResponseFormat(responseFormat);
   if (!formatValidation.isValid) {
     return new Err(
-      new DustError(
+      new UdayError(
         "invalid_response_format",
         `Invalid response format: ${formatValidation.errorMessage}`
       )
@@ -139,7 +139,7 @@ export async function updateAgentConfigurationsModel(
 ): Promise<
   Result<
     BulkAgentUpdateResult,
-    AgentModelChangeError | DustError<"invalid_response_format">
+    AgentModelChangeError | UdayError<"invalid_response_format">
   >
 > {
   if (agentIds.length === 0) {
@@ -158,7 +158,7 @@ export async function updateAgentConfigurationsModel(
     const formatValidation = validateResponseFormat(responseFormat);
     if (!formatValidation.isValid) {
       return new Err(
-        new DustError(
+        new UdayError(
           "invalid_response_format",
           `Invalid response format: ${formatValidation.errorMessage}`
         )

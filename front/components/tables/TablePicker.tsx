@@ -12,6 +12,8 @@ import { MIN_SEARCH_QUERY_SIZE } from "@app/types/core/utils";
 import type { DataSourceViewContentNode } from "@app/types/data_source_view";
 import type { SpaceType } from "@app/types/space";
 import type { LightWorkspaceType } from "@app/types/user";
+import { ChevronDownIcon } from "@heroicons/react/20/solid";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   PopoverContent,
@@ -21,9 +23,7 @@ import {
   ScrollBar,
   SearchInput,
   Spinner,
-} from "@dust-tt/sparkle";
-import { ChevronDownIcon } from "@heroicons/react/20/solid";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useEffect, useState } from "react";
 
 interface TablePickerProps {

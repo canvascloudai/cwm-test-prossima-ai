@@ -8,6 +8,7 @@ import {
   useSendNotification,
 } from "@app/hooks/useNotification";
 import { AGENT_NAME_MAX_LENGTH } from "@app/types/assistant/agent";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   DropdownMenu,
@@ -17,8 +18,7 @@ import {
   Input,
   Spinner,
   Stars02,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useFormContext, useWatch } from "react-hook-form";
 

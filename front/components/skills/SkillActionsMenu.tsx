@@ -1,5 +1,5 @@
-import type { MenuItem } from "@dust-tt/sparkle";
-import { DataTable } from "@dust-tt/sparkle";
+import type { MenuItem } from "@uday-tt/sparkle";
+import { DataTable } from "@uday-tt/sparkle";
 import { useState } from "react";
 
 interface SkillActionsMenuProps {

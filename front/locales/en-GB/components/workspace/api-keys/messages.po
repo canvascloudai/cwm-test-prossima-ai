@@ -18,7 +18,7 @@ msgid "API key created"
 msgstr ""
 
 #: front/components/workspace/api-keys/APIKeyCreationSheet.tsx
-msgid "Your API key will remain visible for 10 minutes only. You can use it to authenticate with the Dust API."
+msgid "Your API key will remain visible for 10 minutes only. You can use it to authenticate with the Uday API."
 msgstr ""
 
 #: front/components/workspace/api-keys/APIKeyCreationSheet.tsx
@@ -192,7 +192,7 @@ msgid "Failed to load API keys."
 msgstr ""
 
 #: front/components/workspace/api-keys/APIKeysTable.tsx
-msgid "Create an API key to start using Dust programmatically."
+msgid "Create an API key to start using Uday programmatically."
 msgstr ""
 
 #: front/components/workspace/api-keys/APIKeysTable.tsx

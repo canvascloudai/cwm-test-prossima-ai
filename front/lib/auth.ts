@@ -91,13 +91,13 @@ import { Op } from "sequelize";
 
 const { ACTIVATE_ALL_FEATURES_DEV = false } = process.env;
 
-const DUST_INTERNAL_EMAIL_REGEXP = /^[^@]+@dust\.tt$/;
+const UDAY_INTERNAL_EMAIL_REGEXP = /^[^@]+@Uday\.tt$/;
 
-export function isDustInternalEmail(email: string): boolean {
-  return isDevelopment() || DUST_INTERNAL_EMAIL_REGEXP.test(email);
+export function isUdayInternalEmail(email: string): boolean {
+  return isDevelopment() || UDAY_INTERNAL_EMAIL_REGEXP.test(email);
 }
 
-const DustApiKeyNameHeader = "x-dust-api-key-name";
+const UdayApiKeyNameHeader = "x-uday-api-key-name";
 
 export type AuthMethodType =
   | "system_api_key"
@@ -107,7 +107,7 @@ export type AuthMethodType =
   | "sandbox_token"
   | "internal";
 
-/** Principal used by poke when there is no provisioned Dust user (e.g. Cloudflare Access). */
+/** Principal used by poke when there is no provisioned Uday user (e.g. Cloudflare Access). */
 export type PokePrincipal = {
   email: string;
   name: string | null;
@@ -145,7 +145,7 @@ export interface AuthenticatorType {
 
 /**
  * This is a class that will be used to check if a user can perform an action on a resource.
- * It acts as a central place to enforce permissioning across all of Dust.
+ * It acts as a central place to enforce permissioning across all of Uday.
  *
  * It explicitly does not store a reference to the current user to make sure our permissions are
  * workspace oriented. Use `getUserFromSession` if needed.
@@ -170,10 +170,10 @@ export class Authenticator {
   _permissions: GroupPermissions;
   // The workspace global group's model id. `undefined` = not resolved yet (resolved lazily on first use)
   _globalGroupModelId: ModelId | null | undefined;
-  // Set only by poke factory methods (`fromDustSuperUser` / `fromSuperUserSession`).
+  // Set only by poke factory methods (`fromUdaySuperUser` / `fromSuperUserSession`).
   // Regular session/API auths keep this false even if the user has the DB flag.
-  _isDustSuperUser: boolean;
-  // Poke operator principal when no provisioned Dust user is attached (CF Access).
+  _isUdaySuperUser: boolean;
+  // Poke operator principal when no provisioned Uday user is attached (CF Access).
   _pokePrincipal: PokePrincipal | null;
 
   // Should only be called from the static methods below.
@@ -190,7 +190,7 @@ export class Authenticator {
     clientIp,
     permissions,
     globalGroupModelId,
-    isDustSuperUser = false,
+    isUdaySuperUser = false,
     pokePrincipal = null,
   }: {
     workspace?: WorkspaceResource | null;
@@ -205,7 +205,7 @@ export class Authenticator {
     clientIp?: string;
     permissions: GroupPermissions;
     globalGroupModelId?: ModelId | null;
-    isDustSuperUser?: boolean;
+    isUdaySuperUser?: boolean;
     pokePrincipal?: PokePrincipal | null;
   }) {
     this._workspace = workspace || null;
@@ -220,7 +220,7 @@ export class Authenticator {
     this._clientIp = clientIp;
     this._permissions = permissions;
     this._globalGroupModelId = globalGroupModelId;
-    this._isDustSuperUser = isDustSuperUser;
+    this._isUdaySuperUser = isUdaySuperUser;
     this._pokePrincipal = pokePrincipal;
 
     if (user) {
@@ -393,7 +393,9 @@ export class Authenticator {
   // `globalGroupModelId` is only resolved from a user's membership.
   private async resolveGroupModelIds({
     transaction,
-  }: { transaction?: Transaction } = {}): Promise<{
+  }: {
+    transaction?: Transaction;
+  } = {}): Promise<{
     groupModelIds: ModelId[];
     globalGroupModelId?: ModelId | null;
   }> {
@@ -537,8 +539,8 @@ export class Authenticator {
    * workos session.
    * Super User will have `role` set to `admin` regardless of their actual role in the workspace.
    *
-   * Only elevates (and sets the poke `_isDustSuperUser` flag) when the session
-   * user has the DB super-user flag and a Dust-internal email. Otherwise
+   * Only elevates (and sets the poke `_isUdaySuperUser` flag) when the session
+   * user has the DB super-user flag and a Uday-internal email. Otherwise
    * returns a non-privileged authenticator (legacy behavior for callers like
    * app runs `wIdTarget`).
    *
@@ -551,8 +553,8 @@ export class Authenticator {
     wId: string | null
   ): Promise<Authenticator> {
     const user = await this.userFromSession(session);
-    if (user && user.isDustSuperUser && isDustInternalEmail(user.email)) {
-      return this.fromDustSuperUser({ user, wId });
+    if (user && user.isUdaySuperUser && isUdayInternalEmail(user.email)) {
+      return this.fromUdaySuperUser({ user, wId });
     }
 
     const workspace = wId ? await WorkspaceResource.fetchById(wId) : null;
@@ -575,19 +577,19 @@ export class Authenticator {
         workspace,
         groupModelIds: [],
       }),
-      isDustSuperUser: false,
+      isUdaySuperUser: false,
     });
   }
 
   /**
    * Build a poke super-user Authenticator. Only poke entrypoints should call
    * this (or `fromSuperUserSession`). The resulting auth has
-   * `_isDustSuperUser` set; regular session/API factories leave it false.
+   * `_isUdaySuperUser` set; regular session/API factories leave it false.
    *
    * Super users get `role` admin and all workspace groups when `wId` is set.
    * `pokePrincipal` is required when `user` is null (Cloudflare Access path).
    */
-  static async fromDustSuperUser({
+  static async fromUdaySuperUser({
     user = null,
     wId = null,
     pokePrincipal = null,
@@ -639,7 +641,7 @@ export class Authenticator {
         workspace,
         groupModelIds,
       }),
-      isDustSuperUser: true,
+      isUdaySuperUser: true,
       pokePrincipal: resolvedPokePrincipal,
     });
   }
@@ -1182,7 +1184,7 @@ export class Authenticator {
 
   /**
    * Creates an Authenticator for a given workspace (with role `user`). Used for internal calls
-   * to the Dust API or other functions, when the system is calling something for the workspace.
+   * to the Uday API or other functions, when the system is calling something for the workspace.
    * Only the workspace global group is granted; use `internalAdminForWorkspace` when broader
    * access is required.
    * @param workspaceId string
@@ -1301,7 +1303,7 @@ export class Authenticator {
    * The exchanged authenticator is scoped down to a plain `user` role by default. An internal
    * system-key caller that needs the impersonated user to keep their own role (e.g. the
    * `run_agent` tool, so a sub-agent gated on `managers`/`admins` stays reachable) asks for it
-   * with the `X-Dust-Role` header; we then cap the requested role by the user's verified active
+   * with the `X-Uday-Role` header; we then cap the requested role by the user's verified active
    * membership, so the exchange can never grant more than the user actually has.
    *
    * @param auth
@@ -1401,7 +1403,7 @@ export class Authenticator {
       providersHealth: this._providersHealth,
       // Role and groups are unchanged, so capabilities carry over unchanged.
       permissions: this._permissions,
-      isDustSuperUser: this._isDustSuperUser,
+      isUdaySuperUser: this._isUdaySuperUser,
       pokePrincipal: this._pokePrincipal,
     });
   }
@@ -1653,12 +1655,12 @@ export class Authenticator {
     return user;
   }
 
-  isDustSuperUser(): boolean {
-    return this._isDustSuperUser;
+  isUdaySuperUser(): boolean {
+    return this._isUdaySuperUser;
   }
 
   /**
-   * Poke operator principal (email/name). Prefers the attached Dust user when
+   * Poke operator principal (email/name). Prefers the attached Uday user when
    * present; otherwise the Cloudflare Access principal stashed at auth time.
    */
   getPokePrincipal(): PokePrincipal {
@@ -1836,7 +1838,7 @@ export class Authenticator {
 
   // The key that usage is charged to: the attribution key when an internal
   // system-key flow forwarded one (run_agent sub-agents, agent_router,
-  // run_dust_app), the request's own key otherwise. Distinct from
+  // run_uday_app), the request's own key otherwise. Distinct from
   // `attributionKey()`, which exposes only the forwarded reference and is null
   // on a direct call.
   /**
@@ -1874,7 +1876,7 @@ export class Authenticator {
       providersHealth: this._providersHealth,
       // Attribution-only copy: role and groups are unchanged, so capabilities carry over unchanged.
       permissions: this._permissions,
-      isDustSuperUser: this._isDustSuperUser,
+      isUdaySuperUser: this._isUdaySuperUser,
       pokePrincipal: this._pokePrincipal,
     });
   }
@@ -2185,12 +2187,12 @@ export async function getOrCreateSystemApiKey(
  * Retrieves a system API key for the given owner, creating one if needed.
  *
  * In development mode, we retrieve the system API key from the environment variable
- * `DUST_DEVELOPMENT_SYSTEM_API_KEY`, so that we always use our own `dust` workspace in production
+ * `UDAY_DEVELOPMENT_SYSTEM_API_KEY`, so that we always use our own `uday` workspace in production
  * to iterate on the design of the packaged apps. When that's the case, the `owner` paramater (which
  * is local) is ignored.
  *
  * @param owner WorkspaceType
- * @returns DustAPICredentials
+ * @returns UdayAPICredentials
  */
 export async function prodAPICredentialsForOwner(
   owner: LightWorkspaceType,
@@ -2205,12 +2207,12 @@ export async function prodAPICredentialsForOwner(
 }> {
   if (
     isDevelopment() &&
-    !config.getDustAPIConfig().url.startsWith("http://localhost") &&
+    !config.getUdayAPIConfig().url.startsWith("http://localhost") &&
     !useLocalInDev
   ) {
     return {
-      apiKey: config.getDustDevelopmentSystemAPIKey(),
-      workspaceId: config.getDustDevelopmentWorkspaceId(),
+      apiKey: config.getUdayDevelopmentSystemAPIKey(),
+      workspaceId: config.getUdayDevelopmentWorkspaceId(),
     };
   }
 
@@ -2297,7 +2299,7 @@ export async function hasFeatureFlag(
 export function getApiKeyNameFromHeaders(headers: {
   [key: string]: string | string[] | undefined;
 }) {
-  const apiKeyName = headers[DustApiKeyNameHeader];
+  const apiKeyName = headers[UdayApiKeyNameHeader];
   if (isString(apiKeyName)) {
     return decodeUtf8HeaderValue(apiKeyName);
   }
@@ -2306,7 +2308,7 @@ export function getApiKeyNameFromHeaders(headers: {
 
 /**
  * @cc [owner:fabiencelier,label:product] forwarded-key-name-prefers-attribution
- * When `auth` carries an attribution key, the forwarded `x-dust-api-key-name` MUST be that key's
+ * When `auth` carries an attribution key, the forwarded `x-uday-api-key-name` MUST be that key's
  * name rather than `auth.key()`'s, so the originating key's name survives nested internal
  * system-key calls. With neither an attribution key nor a request key, no header is returned.
  */
@@ -2314,15 +2316,15 @@ export function getApiKeyNameHeader(auth: Authenticator) {
   // Prefer the attribution key name over the request's own key so the original
   // caller's key name propagates transitively through nested internal system-key
   // calls (e.g. a sub-agent that itself spawns sub-agents). Without this, a nested
-  // call would forward the system key name ("DustSystemKey") and lose attribution.
+  // call would forward the system key name ("UdaySystemKey") and lose attribution.
   const name = auth.attributionKey()?.name ?? auth.key()?.name;
   if (!name) {
     return undefined;
   }
 
-  // The name may exceed Latin-1 (emoji, non-Latin scripts); DustAPI encodes
-  // extra header values on the wire (see @dust-tt/client baseHeaders).
+  // The name may exceed Latin-1 (emoji, non-Latin scripts); UdayAPI encodes
+  // extra header values on the wire (see @uday-tt/client baseHeaders).
   return {
-    [DustApiKeyNameHeader]: name,
+    [UdayApiKeyNameHeader]: name,
   };
 }

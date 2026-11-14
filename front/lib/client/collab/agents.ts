@@ -1,12 +1,12 @@
 import { onStatelessMessage } from "@app/lib/client/collab/messages";
 import type {
-  CollabAgent,
   AgentActivity,
   AgentEditMessage,
+  CollabAgent,
 } from "@app/types/collab";
 import {
-  agentEditMessageSchema,
   agentActivityMessageSchema,
+  agentEditMessageSchema,
 } from "@app/types/collab";
 import type { HocuspocusProvider } from "@hocuspocus/provider";
 

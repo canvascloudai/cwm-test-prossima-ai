@@ -3,10 +3,11 @@ import {
   CapabilitiesPickerLoading,
 } from "@app/components/assistant/CapabilitiesPicker";
 import { InfiniteScroll } from "@app/components/InfiniteScroll";
-import { getSkillDisplayDescription } from "@app/lib/dust_provided_descriptions";
 import { getSkillAvatarIcon } from "@app/lib/skill";
 import { useSearchSkillsInfinite } from "@app/lib/swr/skill_configurations";
+import { getSkillDisplayDescription } from "@app/lib/uday_provided_descriptions";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   ChevronDown,
   DropdownMenu,
@@ -15,8 +16,7 @@ import {
   DropdownMenuTrigger,
   Icon,
   PuzzlePiece01,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useState } from "react";
 
 const SKILL_SEARCH_PAGE_SIZE = 100;

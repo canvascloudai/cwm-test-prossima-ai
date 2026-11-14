@@ -1,5 +1,5 @@
-import { Page, ProgressBar } from "@dust-tt/sparkle";
 import { Trans } from "@lingui/react/macro";
+import { Page, ProgressBar } from "@uday-tt/sparkle";
 
 interface ConsumptionProgressBarProps {
   consumed: number;

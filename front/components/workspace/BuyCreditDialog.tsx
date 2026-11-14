@@ -6,6 +6,7 @@ import { usePurchaseCredits } from "@app/lib/swr/credits";
 import { isSupportedCurrency } from "@app/types/currency";
 import { assertNever } from "@app/types/shared/utils/assert_never";
 import type { StripePricingData } from "@app/types/stripe/pricing";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Checkbox,
@@ -25,13 +26,12 @@ import {
   LinkExternal01,
   Spinner,
   XCircle,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useCallback, useMemo, useState } from "react";
 
 type PurchaseState = "idle" | "processing" | "success" | "redirect" | "error";
 
-const SUPPORT_EMAIL = "support@dust.tt";
+const SUPPORT_EMAIL = "ashish@prossimatech.com";
 
 // Minimum purchase amount in microUsd ($1).
 const LIMIT_EXHAUSTED_THRESHOLD_MICRO_USD = 1_000_000;
@@ -382,7 +382,7 @@ export function BuyCreditDialog({
                   <Trans>
                     I agree to the{" "}
                     <Hoverable
-                      href="https://dust.tt/terms"
+                      href="https://uday.prossimatech.com/terms"
                       variant="highlight"
                       target="_blank"
                     >
@@ -390,7 +390,7 @@ export function BuyCreditDialog({
                     </Hoverable>{" "}
                     and{" "}
                     <Hoverable
-                      href="https://dust.tt/privacy"
+                      href="https://uday.prossimatech.com/privacy"
                       variant="highlight"
                       target="_blank"
                     >
@@ -628,7 +628,7 @@ export function BuyCreditDialog({
                   purchase or contact support to cancel your pending payments.
                 </Trans>{" "}
                 <a
-                  href="https://dust-tt.notion.site/Programmatic-usage-at-Dust-2b728599d94181ceb124d8585f794e2e#2ce28599d94180f69e02e90280c309b4"
+                  href="https://uday-tt.notion.site/Programmatic-usage-at-Uday-2b728599d94181ceb124d8585f794e2e#2ce28599d94180f69e02e90280c309b4"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="text-action-500 hover:underline"

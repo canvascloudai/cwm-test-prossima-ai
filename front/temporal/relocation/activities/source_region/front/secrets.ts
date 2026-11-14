@@ -1,4 +1,4 @@
-/* oxlint-disable dust/noRawSql -- relocation SQL file requires raw SQL */
+/* oxlint-disable uday/noRawSql -- relocation SQL file requires raw SQL */
 
 import { getWorkspaceInfos } from "@app/lib/api/workspace";
 import { SpaceResource } from "@app/lib/resources/space_resource";
@@ -68,11 +68,11 @@ export async function readSecretsFromSourceRegion({
     { replacements, type: QueryTypes.SELECT }
   );
 
-  const dustAppSecrets = await frontSequelize.query<{
+  const udayAppSecrets = await frontSequelize.query<{
     id: ModelId;
     value: string;
   }>(
-    `SELECT id, hash AS value FROM dust_app_secrets
+    `SELECT id, hash AS value FROM uday_app_secrets
      WHERE "workspaceId" = :workspaceId`,
     { replacements, type: QueryTypes.SELECT }
   );
@@ -96,8 +96,8 @@ export async function readSecretsFromSourceRegion({
       key: workspace.sId,
       value,
     })),
-    ...dustAppSecrets.map(({ id, value }) => ({
-      tableName: "dust_app_secrets" as const,
+    ...udayAppSecrets.map(({ id, value }) => ({
+      tableName: "uday_app_secrets" as const,
       id,
       key: workspace.sId,
       value,

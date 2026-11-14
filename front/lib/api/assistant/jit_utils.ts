@@ -15,8 +15,8 @@ import type {
   ConversationAttachmentType,
 } from "@app/types/api/assistant/conversation/attachments";
 import type { ConversationWithoutContentType } from "@app/types/assistant/conversation";
-// oxlint-disable-next-line dust/enforceClientTypesInPublicApi -- existing usage
-import { CONTENT_NODE_MIME_TYPES } from "@dust-tt/client";
+// oxlint-disable-next-line uday/enforceClientTypesInPublicApi -- existing usage
+import { CONTENT_NODE_MIME_TYPES } from "@uday-tt/client";
 
 export async function listAttachments(
   auth: Authenticator,

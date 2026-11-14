@@ -9,7 +9,8 @@ import type { Result } from "@app/types/shared/result";
 import { Ok } from "@app/types/shared/result";
 import type { Attributes, Transaction } from "sequelize";
 
-export interface DfsUserFolderResource extends ReadonlyAttributesType<DfsUserFolderModel> {}
+export interface DfsUserFolderResource
+  extends ReadonlyAttributesType<DfsUserFolderModel> {}
 
 /** The dfs folder of a user (`users/<email>`) in the authenticated workspace's tenant. */
 export class DfsUserFolderResource extends BaseResource<DfsUserFolderModel> {

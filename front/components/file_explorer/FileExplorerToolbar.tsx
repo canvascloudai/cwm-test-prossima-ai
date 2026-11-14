@@ -1,6 +1,9 @@
 import type { ViewMode } from "@app/components/file_explorer/FileExplorerItem";
 import type { FileExplorerSortMode } from "@app/components/file_explorer/types";
 import { useIsMobile } from "@app/lib/swr/useIsMobile";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import {
   ArrowDown,
   ArrowUp,
@@ -13,10 +16,7 @@ import {
   DropdownMenuTrigger,
   List,
   SearchInput,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import type { ReactNode } from "react";
 
 const SORT_ITEMS: Record<

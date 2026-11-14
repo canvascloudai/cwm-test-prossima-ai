@@ -24,6 +24,9 @@ import { getActiveLocale } from "@app/lib/i18n/active_locale";
 import { formatTimeDistance } from "@app/lib/i18n/format";
 import type { FileSystemFileEntry } from "@app/types/api/file_system/types";
 import { isFilePreviewableContentType } from "@app/types/file_preview";
+import type { MessageDescriptor } from "@lingui/core";
+import { plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   CloudArrowLeftRight,
@@ -38,10 +41,7 @@ import {
   Icon,
   Spinner,
   Tooltip,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { plural } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import type React from "react";
 import { useState } from "react";
 

@@ -1,6 +1,6 @@
 {
   "prefix": "dfs-v1/tests/search-c0d84ba327484e7580f673392d83e713",
-  "bucket": "dust-dev-dfs-poc-spolu-20260930",
+  "bucket": "uday-dev-dfs-poc-spolu-20260930",
   "manifest_sha256": "67fdf87da1a1b94bc1f6482f00b912c1010d512a907846e5747ba9c893d8a3c1",
   "profile": "release",
   "warm_runs": 10,
@@ -4010,7 +4010,7 @@
     "shutdown_drain_seconds": 3.388304457999766,
     "file_versions_processed": 14153
   },
-  "retained_gcs_bytes": "474354938    gs://dust-dev-dfs-poc-spolu-20260930/dfs-v1/tests/search-c0d84ba327484e7580f673392d83e713/",
+  "retained_gcs_bytes": "474354938    gs://uday-dev-dfs-poc-spolu-20260930/dfs-v1/tests/search-c0d84ba327484e7580f673392d83e713/",
   "remote_cleaned": true,
   "date": "2026-10-02",
   "host": "macOS-27.0-arm64-arm-64bit",

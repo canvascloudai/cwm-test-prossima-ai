@@ -22,8 +22,8 @@ import {
   SheetTitle,
   ShapesPlus,
   XClose,
-} from "@dust-tt/sparkle";
-import { OpenaiLogo } from "@dust-tt/sparkle/logo/platforms";
+} from "@uday-tt/sparkle";
+import { OpenaiLogo } from "@uday-tt/sparkle/logo/platforms";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import {

@@ -8,10 +8,10 @@ import { getNextWakeUpFireAtFromScheduleConfig } from "@app/lib/utils/wakeup_des
 import type { UserWakeUpType } from "@app/types/assistant/wakeups";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
 import type { LightWorkspaceType } from "@app/types/user";
-import { DataTable, Spinner, Tooltip } from "@dust-tt/sparkle";
 import type { MessageDescriptor } from "@lingui/core";
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { ColumnDef, PaginationState } from "@tanstack/react-table";
+import { DataTable, Spinner, Tooltip } from "@uday-tt/sparkle";
 import { useMemo, useState } from "react";
 
 const WAKE_UPS_PAGE_SIZE = 10;

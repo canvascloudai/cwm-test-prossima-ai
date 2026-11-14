@@ -4,10 +4,10 @@ import {
 } from "@app/components/resources/resources_icons";
 import { getMcpServerViewDisplayName } from "@app/lib/actions/mcp_helper";
 import type { MCPServerViewType } from "@app/lib/api/mcp";
-import { getMCPServerDisplayDescription } from "@app/lib/dust_provided_descriptions";
-import { ActionIcons } from "@dust-tt/sparkle";
+import { getMCPServerDisplayDescription } from "@app/lib/uday_provided_descriptions";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
+import { ActionIcons } from "@uday-tt/sparkle";
 
 export function getInfoPageTitle(
   infoMCPServerView: MCPServerViewType | null,

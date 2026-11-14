@@ -7,7 +7,7 @@ import {
   getPageElementsDiff,
   typeText,
 } from "@extension/shared/interactWithPage";
-import { DUST_US_URL } from "@extension/shared/lib/config";
+import { UDAY_US_URL } from "@extension/shared/lib/config";
 import { extractPage } from "@extension/shared/lib/extraction";
 import { htmlToMarkdown } from "@extension/shared/lib/html_to_markdown";
 import { generatePKCE, normalizeError } from "@extension/shared/lib/utils";
@@ -308,7 +308,7 @@ const authenticate = async (
 
   const queryString = new URLSearchParams(options).toString();
 
-  const authUrl = `${DUST_US_URL}/api/workos/login?${queryString}`;
+  const authUrl = `${UDAY_US_URL}/api/workos/login?${queryString}`;
 
   // Open auth flow in a regular tab instead of chrome.identity.launchWebAuthFlow
   // to avoid "Authorization page could not be loaded" errors when Google's OAuth
@@ -440,7 +440,7 @@ const exchangeCodeForTokens = async (
   code: string,
   codeVerifier: string
 ): Promise<OAuthAuthorizeResponse | AuthBackgroundResponseError> => {
-  const tokensRes = await postWorkOSAuthenticate(DUST_US_URL, {
+  const tokensRes = await postWorkOSAuthenticate(UDAY_US_URL, {
     code,
     code_verifier: codeVerifier,
   });
@@ -471,7 +471,7 @@ const logout = async (
     return;
   }
 
-  const revokeRes = await revokeWorkOSSession(DUST_US_URL, accessToken);
+  const revokeRes = await revokeWorkOSSession(UDAY_US_URL, accessToken);
   if (revokeRes.isErr()) {
     log("Revoke session failed:", revokeRes.error.message);
     sendResponse({ success: false, error: revokeRes.error.message });

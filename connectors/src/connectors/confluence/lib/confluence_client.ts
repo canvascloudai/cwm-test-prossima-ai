@@ -7,8 +7,7 @@ import { ConfluenceClientError, EnvironmentConfig } from "@connectors/types";
 import { isLeft } from "fp-ts/Either";
 import * as t from "io-ts";
 import * as reporter from "io-ts-reporters";
-import type { Headers } from "undici";
-import type { ProxyAgent } from "undici";
+import type { Headers, ProxyAgent } from "undici";
 import { fetch as undiciFetch } from "undici";
 
 const CatchAllCodec = t.record(t.string, t.unknown); // Catch-all for unknown properties.
@@ -281,7 +280,7 @@ const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
 // large pages.
 const PAGE_WITH_BODY_REQUEST_TIMEOUT_MS = 90_000;
 
-// Space types that we support indexing in Dust.
+// Space types that we support indexing in Uday.
 export const CONFLUENCE_SUPPORTED_SPACE_TYPES = [
   "global",
   "collaboration",

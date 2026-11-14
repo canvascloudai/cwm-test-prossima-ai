@@ -9,8 +9,8 @@ import {
   MODELS_TIER_NAMES,
 } from "@app/types/assistant/models/model_tiers";
 import type { LightWorkspaceType } from "@app/types/user";
-import { LinkWrapper } from "@dust-tt/sparkle";
 import type { ColumnDef } from "@tanstack/react-table";
+import { LinkWrapper } from "@uday-tt/sparkle";
 
 const SOURCE_LABELS: Record<ModelTierResolutionSource, string> = {
   user: "User override",

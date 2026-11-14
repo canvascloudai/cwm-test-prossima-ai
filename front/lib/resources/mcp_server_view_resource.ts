@@ -30,7 +30,7 @@ import {
   getModelFacingToolNames,
   tryGetPrefixedToolName,
 } from "@app/lib/actions/tool_name_utils";
-import { isDeepDiveDisabledByAdmin } from "@app/lib/api/assistant/global_agents/configurations/dust/utils";
+import { isDeepDiveDisabledByAdmin } from "@app/lib/api/assistant/global_agents/configurations/uday/utils";
 import type {
   MCPServerLightType,
   MCPServerType,
@@ -41,7 +41,7 @@ import type {
 } from "@app/lib/api/mcp";
 import type { Authenticator } from "@app/lib/auth";
 import { getFeatureFlags } from "@app/lib/auth";
-import { DustError } from "@app/lib/error";
+import { UdayError } from "@app/lib/error";
 import { AgentMCPServerConfigurationModel } from "@app/lib/models/agent/actions/mcp";
 import { MCPServerViewModel } from "@app/lib/models/agent/actions/mcp_server_view";
 import { RemoteMCPServerToolMetadataModel } from "@app/lib/models/agent/actions/remote_mcp_server_tool_metadata";
@@ -170,7 +170,7 @@ export class MCPServerViewResource<
   private remoteToolsMetadata?: Attributes<RemoteMCPServerToolMetadataModel>[];
   private remoteMCPServer?: RemoteMCPServerResource;
   private internalMCPServer?: InternalMCPServerInMemoryResource;
-  declare private readonly fetchModeType: TMode;
+  private declare readonly fetchModeType: TMode;
   private fetchMode?: MCPServerViewFetchMode;
 
   constructor(
@@ -232,7 +232,7 @@ export class MCPServerViewResource<
         { includeHeavyAttributes: CONFIGURATION_REMOTE_HEAVY_ATTRIBUTES }
       );
       if (!remoteServer) {
-        throw new DustError(
+        throw new UdayError(
           "remote_server_not_found",
           "Remote server not found after creation."
         );
@@ -247,7 +247,7 @@ export class MCPServerViewResource<
         { includeCredentials: true, includeRestricted: true }
       );
       if (!internalServer) {
-        throw new DustError(
+        throw new UdayError(
           "internal_server_not_found",
           "Internal server not found, it might have been deleted from the list of internal servers."
         );
@@ -1420,10 +1420,10 @@ export class MCPServerViewResource<
     // Set on activation with the scope the admin just authorized. Personal connections read their
     // scope from the view, so this is what bounds members to the admin's consent.
     oauthScope?: string
-  ): Promise<Result<number, DustError<"unauthorized">>> {
+  ): Promise<Result<number, UdayError<"unauthorized">>> {
     if (!auth.can("admin", this)) {
       return new Err(
-        new DustError("unauthorized", "Not allowed to update OAuth use case.")
+        new UdayError("unauthorized", "Not allowed to update OAuth use case.")
       );
     }
 
@@ -1438,10 +1438,10 @@ export class MCPServerViewResource<
 
   public async clearOAuthScope(
     auth: Authenticator
-  ): Promise<Result<number, DustError<"unauthorized">>> {
+  ): Promise<Result<number, UdayError<"unauthorized">>> {
     if (!auth.can("admin", this)) {
       return new Err(
-        new DustError("unauthorized", "Not allowed to clear OAuth scope.")
+        new UdayError("unauthorized", "Not allowed to clear OAuth scope.")
       );
     }
 
@@ -1453,10 +1453,10 @@ export class MCPServerViewResource<
     auth: Authenticator,
     name?: string,
     description?: string
-  ): Promise<Result<number, DustError<"unauthorized">>> {
+  ): Promise<Result<number, UdayError<"unauthorized">>> {
     if (!auth.can("admin", this)) {
       return new Err(
-        new DustError(
+        new UdayError(
           "unauthorized",
           "Not allowed to update name and description."
         )
@@ -1475,7 +1475,7 @@ export class MCPServerViewResource<
   public async updateIsRestrictedToSkills(
     auth: Authenticator,
     isRestrictedToSkills: boolean
-  ): Promise<Result<number, DustError<"unauthorized">>> {
+  ): Promise<Result<number, UdayError<"unauthorized">>> {
     const views = await MCPServerViewResource.listByMCPServer(
       auth,
       this.mcpServerId
@@ -1483,7 +1483,7 @@ export class MCPServerViewResource<
 
     if (views.some((view) => !auth.can("admin", view))) {
       return new Err(
-        new DustError(
+        new UdayError(
           "unauthorized",
           "Not allowed to update skill-only availability."
         )
@@ -1986,7 +1986,7 @@ export class MCPServerViewResource<
       // member, and just-in-time hydration from a member read is not an admin action: both
       // leave it null, the views are platform-created.
       const editedByUserId =
-        auth.isAdmin() && !auth.isDustSuperUser()
+        auth.isAdmin() && !auth.isUdaySuperUser()
           ? (auth.user()?.id ?? null)
           : null;
 

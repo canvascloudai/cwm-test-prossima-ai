@@ -7,6 +7,7 @@ import { getSafeSourceUrl } from "@app/lib/utils/source_urls";
 import type { DataSourceType } from "@app/types/data_source";
 import { assertNever } from "@app/types/shared/utils/assert_never";
 import { isAdmin } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Checkbox,
@@ -26,8 +27,7 @@ import {
   SlackLogo,
   SliderToggle,
   Spinner,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useReducer, useState } from "react";
 import { useController } from "react-hook-form";
@@ -390,10 +390,10 @@ export function SlackSettingsSheet({
               <Trans>
                 Set this agent as the default agent on one or several of your
                 Slack channels. It will answer by default when the{" "}
-                <span className="font-bold">@Dust</span> Slack bot is mentioned
+                <span className="font-bold">@Uday</span> Slack bot is mentioned
                 in these channels. Private channels you belong to appear here
                 after you add the Slack tool, connect your personal Slack
-                account, and invite <span className="font-bold">@Dust</span> to
+                account, and invite <span className="font-bold">@Uday</span> to
                 the channel.
               </Trans>
             </div>
@@ -448,7 +448,7 @@ export function SlackSettingsSheet({
                     {hasPrivateSelected
                       ? canAutoRespond
                         ? t`Private channels only reply to @mentions. Auto-respond applies to public channels.`
-                        : t`Auto-respond isn't available in private Slack channels. The agent will only reply when @Dust is mentioned.`
+                        : t`Auto-respond isn't available in private Slack channels. The agent will only reply when @Uday is mentioned.`
                       : t`Agent will automatically respond to messages in selected channels (not just @mentions)`}
                   </span>
                 </div>

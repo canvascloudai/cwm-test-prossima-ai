@@ -9,6 +9,9 @@ import {
   trackEvent,
 } from "@app/lib/tracking";
 import type { AgentMessageConsumptionToolDetails } from "@app/types/assistant/agent_message_consumption";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg, plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Chip,
@@ -20,10 +23,7 @@ import {
   PopoverRoot,
   PopoverTrigger,
   Tooltip,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg, plural } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import type { ComponentType, ReactElement } from "react";
 import { useEffect, useId, useRef, useState } from "react";
 

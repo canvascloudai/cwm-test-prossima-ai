@@ -15,7 +15,7 @@ import {
   cn,
   Markdown,
   XClose,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import { useState } from "react";
 
 const USER_VISIBILITY: Record<string, { label: string; color: ChipColor }> = {
@@ -42,8 +42,8 @@ export const UserMessageView = ({
   message,
   useMarkdown,
 }: UserMessageViewProps) => {
-  const hasDustSystemTag = message.content.includes("<dust_system>");
-  const [isExpanded, setIsExpanded] = useState(!hasDustSystemTag);
+  const hasUdaySystemTag = message.content.includes("<uday_system>");
+  const [isExpanded, setIsExpanded] = useState(!hasUdaySystemTag);
 
   return (
     <div className="flex grow flex-col">
@@ -53,7 +53,7 @@ export const UserMessageView = ({
           name={message.user?.fullName ?? message.user?.username}
           type="user"
         >
-          {hasDustSystemTag && !isExpanded ? (
+          {hasUdaySystemTag && !isExpanded ? (
             <button
               type="button"
               onClick={() => setIsExpanded(true)}
@@ -67,7 +67,7 @@ export const UserMessageView = ({
             </button>
           ) : (
             <>
-              {hasDustSystemTag && (
+              {hasUdaySystemTag && (
                 <button
                   type="button"
                   onClick={() => setIsExpanded(false)}

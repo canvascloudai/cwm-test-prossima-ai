@@ -1,6 +1,6 @@
-import { AttachmentChip, DoubleQuotes } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
 import { NodeViewWrapper } from "@tiptap/react";
+import { AttachmentChip, DoubleQuotes } from "@uday-tt/sparkle";
 
 interface PastedAttachmentComponentProps {
   node: { attrs: { title?: string; fileId?: string; textContent?: string } };

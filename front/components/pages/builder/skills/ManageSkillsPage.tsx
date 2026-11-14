@@ -4,12 +4,12 @@ import {
   useManageTracking,
   useTrackManageResults,
 } from "@app/components/pages/builder/manageTracking";
+import { FilterSummaryChips } from "@app/components/shared/filter_panel/FilterSummaryChips";
 import {
   clearFilterCategory,
   getFilterSummaries,
   selectAllFilterOptions,
 } from "@app/components/shared/filter_panel/filterState";
-import { FilterSummaryChips } from "@app/components/shared/filter_panel/FilterSummaryChips";
 import {
   getSearchFilterCategorySingularLabels,
   getSearchFilterPresets,
@@ -18,6 +18,13 @@ import { useSearchPageHashState } from "@app/components/shared/filter_panel/sear
 import { CreateSkillButton } from "@app/components/skills/CreateSkillButton";
 import { ImportSkillsDialog } from "@app/components/skills/import/ImportSkillsDialog";
 import { SkillDetailsSheet } from "@app/components/skills/SkillDetailsSheet";
+import { SkillFilterPanel } from "@app/components/skills/SkillFilterPanel";
+import { SkillSearchTable } from "@app/components/skills/SkillSearchTable";
+import type { BatchAvailabilityAction } from "@app/components/skills/SkillsBatchEdit";
+import {
+  BatchAvailabilityDialog,
+  SkillsBatchEditBar,
+} from "@app/components/skills/SkillsBatchEdit";
 import {
   SKILL_FILTER_CATEGORIES,
   SKILL_FILTER_CATEGORY_FACET,
@@ -26,13 +33,6 @@ import {
   toSkillSearchFilterFacets,
   toSkillSearchFilters,
 } from "@app/components/skills/skillFilter";
-import { SkillFilterPanel } from "@app/components/skills/SkillFilterPanel";
-import type { BatchAvailabilityAction } from "@app/components/skills/SkillsBatchEdit";
-import {
-  BatchAvailabilityDialog,
-  SkillsBatchEditBar,
-} from "@app/components/skills/SkillsBatchEdit";
-import { SkillSearchTable } from "@app/components/skills/SkillSearchTable";
 import {
   useSetContentWidth,
   useSetPageTitle,
@@ -54,6 +54,8 @@ import type {
   SkillAvailability,
   SkillListItemType,
 } from "@app/types/assistant/skill_configuration";
+import { Trans, useLingui } from "@lingui/react/macro";
+import type { PaginationState } from "@tanstack/react-table";
 import {
   Button,
   ButtonsSwitch,
@@ -61,16 +63,14 @@ import {
   EmptyCTA,
   Page,
   SearchInput,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
-import type { PaginationState } from "@tanstack/react-table";
+} from "@uday-tt/sparkle";
 import type { ReactNode } from "react";
 import { useCallback, useMemo, useState } from "react";
 
 const SKILL_SEARCH_PAGE_SIZE = 50;
 
 // Batch edits are reserved to the skill's editors and to workspace admins, as for agents;
-// Dust-provided skills are never administrable.
+// Uday-provided skills are never administrable.
 function canBatchEditSkill(skill: SkillListItemType) {
   return skill.canAdministrate && skill.status !== "archived";
 }
@@ -384,7 +384,7 @@ export function ManageSkillsPage({
   const filter = resolveFilter(toSkillSearchFilterFacets(selectionFacets));
   const searchFilters = toSkillSearchFilters(filter);
   useSetContentWidth("wide");
-  useSetPageTitle(t`Dust - Manage skills`);
+  useSetPageTitle(t`Uday - Manage skills`);
 
   const searchInput = (
     <div className="w-full md:w-1/2">

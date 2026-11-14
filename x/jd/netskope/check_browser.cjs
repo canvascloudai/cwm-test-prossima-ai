@@ -7,7 +7,7 @@ const os = require("node:os");
 const root = path.resolve(__dirname, "../../..");
 const state = path.join(
   os.homedir(),
-  ".dust-hive",
+  ".uday-hive",
   "envs",
   path.basename(root),
 );

@@ -19,8 +19,8 @@ import type {
   PluginResourceTarget,
 } from "@app/types/poke/plugins";
 import { createZodSchemaFromArgs } from "@app/types/poke/plugins";
-import { Button, Checkbox, SliderToggle } from "@dust-tt/sparkle";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { Button, Checkbox, SliderToggle } from "@uday-tt/sparkle";
 import { useMemo, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import type { z } from "zod";

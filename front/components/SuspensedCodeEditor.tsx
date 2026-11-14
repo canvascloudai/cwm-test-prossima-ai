@@ -1,5 +1,5 @@
 import { isNavigationLocked } from "@app/lib/navigation-lock";
-import { LoadingBlock, SafeSuspense, safeLazy } from "@dust-tt/sparkle";
+import { LoadingBlock, SafeSuspense, safeLazy } from "@uday-tt/sparkle";
 import type { TextareaCodeEditorProps } from "@uiw/react-textarea-code-editor";
 
 function CodeEditorFallback() {

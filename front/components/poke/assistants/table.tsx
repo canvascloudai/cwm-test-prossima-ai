@@ -18,7 +18,7 @@ import {
   SheetContent,
   SheetHeader,
   SheetTitle,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import { useCallback, useState } from "react";
 
 interface AssistantsDataTableProps {

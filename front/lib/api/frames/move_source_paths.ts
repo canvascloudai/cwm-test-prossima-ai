@@ -1,6 +1,6 @@
 import path from "node:path";
 
-import { DustFileSystem, parseScopedPrefix } from "@app/lib/api/file_system";
+import { parseScopedPrefix, UdayFileSystem } from "@app/lib/api/file_system";
 import type { GCSMountPoint } from "@app/lib/api/files/gcs_mount/files";
 import { FRAME_MANIFEST_FILE } from "@app/types/api/frame_manifest";
 import type { Result } from "@app/types/shared/result";
@@ -41,7 +41,7 @@ export type FrameSourceMovePaths = {
 };
 
 function normalizeFrameDirectoryPath(scopedPath: string): string | null {
-  const normalized = DustFileSystem.normalizeScopedPath(scopedPath);
+  const normalized = UdayFileSystem.normalizeScopedPath(scopedPath);
   if (!normalized) {
     return null;
   }

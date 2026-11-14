@@ -1,5 +1,5 @@
-import { AlertCircle, Button, Icon } from "@dust-tt/sparkle";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { AlertCircle, Button, Icon } from "@uday-tt/sparkle";
 
 interface GlobalErrorFallbackProps {
   message?: string;

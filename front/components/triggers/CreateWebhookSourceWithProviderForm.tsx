@@ -10,8 +10,8 @@ import type { OAuthConnectionType } from "@app/types/oauth/lib";
 import { normalizeError } from "@app/types/shared/utils/error_utils";
 import type { WebhookProvider } from "@app/types/triggers/webhooks";
 import type { LightWorkspaceType } from "@app/types/user";
-import { Button, CloudArrowLeftRight, Label, Spinner } from "@dust-tt/sparkle";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { Button, CloudArrowLeftRight, Label, Spinner } from "@uday-tt/sparkle";
 import { useState } from "react";
 
 type CreateWebhookSourceWithProviderFormProps = {

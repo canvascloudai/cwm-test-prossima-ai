@@ -1,5 +1,5 @@
-import { Button, Download01 } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { Button, Download01 } from "@uday-tt/sparkle";
 
 export type FilePreviewDownloadAction =
   | { href: string }

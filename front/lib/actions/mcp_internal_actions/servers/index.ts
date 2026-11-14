@@ -128,9 +128,9 @@ export async function getInternalMCPServer(
       return (
         await import("@app/lib/api/actions/servers/agent_delegation")
       ).default(auth, toolContext);
-    case "run_dust_app":
+    case "run_uday_app":
       return (
-        await import("@app/lib/api/actions/servers/run_dust_app")
+        await import("@app/lib/api/actions/servers/run_uday_app")
       ).default(auth, toolContext);
     case "agent_router":
       return (

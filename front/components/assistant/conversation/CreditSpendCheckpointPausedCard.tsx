@@ -6,6 +6,8 @@ import { formatCredits, roundCredits } from "@app/lib/client/credits";
 import { useResolveCreditSpendCheckpoint } from "@app/lib/swr/tool_actions";
 import type { CreditSpendCheckpointStatus } from "@app/types/assistant/conversation";
 import type { LightWorkspaceType, UserType } from "@app/types/user";
+import { plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Avatar,
   Button,
@@ -13,9 +15,7 @@ import {
   Check,
   PieChart01,
   XClose,
-} from "@dust-tt/sparkle";
-import { plural } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useState } from "react";
 
 interface CreditSpendCheckpointPausedCardProps {

@@ -5,8 +5,6 @@ import {
 import { SkillBuilderAgentFacingDescriptionSection } from "@app/components/skill_builder/SkillBuilderAgentFacingDescriptionSection";
 import { useSkillBuilderContext } from "@app/components/skill_builder/SkillBuilderContext";
 import { SkillBuilderFilesSection } from "@app/components/skill_builder/SkillBuilderFilesSection";
-import type { SkillBuilderFormData } from "@app/components/skill_builder/skillBuilderFormSchema";
-import { getSkillBuilderFormSchema } from "@app/components/skill_builder/skillBuilderFormSchema";
 import { SkillBuilderInstructionsSection } from "@app/components/skill_builder/SkillBuilderInstructionsSection";
 import { SkillBuilderRequestedSpacesSection } from "@app/components/skill_builder/SkillBuilderRequestedSpacesSection";
 import { SkillBuilderSettingsSection } from "@app/components/skill_builder/SkillBuilderSettingsSection";
@@ -19,13 +17,15 @@ import {
 } from "@app/components/skill_builder/SkillBuilderVersionContext";
 import { SkillCreatedDialog } from "@app/components/skill_builder/SkillCreatedDialog";
 import {
-  getDefaultSkillFormData,
-  transformSkillTypeToFormData,
-} from "@app/components/skill_builder/skillFormData";
-import {
   SkillSpaceRestrictionsProvider,
   useSkillSpaceRestrictionsContext,
 } from "@app/components/skill_builder/SkillSpaceRestrictionsContext";
+import type { SkillBuilderFormData } from "@app/components/skill_builder/skillBuilderFormSchema";
+import { getSkillBuilderFormSchema } from "@app/components/skill_builder/skillBuilderFormSchema";
+import {
+  getDefaultSkillFormData,
+  transformSkillTypeToFormData,
+} from "@app/components/skill_builder/skillFormData";
 import { submitSkillBuilderForm } from "@app/components/skill_builder/submitSkillBuilderForm";
 import { FormProvider } from "@app/components/sparkle/FormProvider";
 import { useBuilderTracking } from "@app/hooks/useBuilderTracking";
@@ -50,6 +50,8 @@ import { removeParamFromRouter } from "@app/lib/utils/router_util";
 import type { SkillType } from "@app/types/assistant/skill_configuration";
 import { isString } from "@app/types/shared/utils/general";
 import type { WorkspaceType } from "@app/types/user";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   BarFooter,
   BarHeader,
@@ -61,9 +63,7 @@ import {
   ResizablePanel,
   ResizablePanelGroup,
   ScrollArea,
-} from "@dust-tt/sparkle";
-import { zodResolver } from "@hookform/resolvers/zod";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useEffect, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 

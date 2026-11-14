@@ -1,7 +1,7 @@
 import { useAuth, useFeatureFlags } from "@app/lib/auth/AuthContext";
 import { useAppRouter } from "@app/lib/platform";
-import { Button, Check, DustLogoSquare, Icon, Page } from "@dust-tt/sparkle";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { Button, Check, Icon, Page, UdayLogoSquare } from "@uday-tt/sparkle";
 
 export function TrialPage() {
   const { workspace } = useAuth();
@@ -44,7 +44,7 @@ export function TrialPage() {
         <div className="flex h-full flex-col justify-center">
           <Page.Horizontal>
             <Page.Vertical sizing="grow" gap="lg">
-              <DustLogoSquare className="-ml-11 h-10 w-32" />
+              <UdayLogoSquare className="-ml-11 h-10 w-32" />
               <Page.Header title={t`Get started for free`} />
               <p className="-mt-4 text-muted-foreground">
                 <Trans>No credit card required · No time limit</Trans>
@@ -87,7 +87,7 @@ export function TrialPage() {
       <div className="flex h-full flex-col justify-center">
         <Page.Horizontal>
           <Page.Vertical sizing="grow" gap="lg">
-            <DustLogoSquare className="-ml-11 h-10 w-32" />
+            <UdayLogoSquare className="-ml-11 h-10 w-32" />
             <Page.Header title={t`Start your free trial`} />
             <p className="-mt-4 text-muted-foreground">
               <Trans>No credit card required</Trans>

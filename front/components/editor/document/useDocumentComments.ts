@@ -2,7 +2,6 @@ import {
   parseInlineMarkdown,
   serializeInlineMarkdown,
 } from "@app/components/editor/document/content";
-import { isWritableThread } from "@app/components/editor/document/dfm_persistence";
 import type { DocumentCommentDraft } from "@app/components/editor/document/DocumentComments";
 import {
   documentCommentsPluginKey,
@@ -16,6 +15,7 @@ import {
   scrollToCommentHighlight,
   withoutOrphanCommentMarks,
 } from "@app/components/editor/document/DocumentComments";
+import { isWritableThread } from "@app/components/editor/document/dfm_persistence";
 import type { CommentChannel } from "@app/lib/client/collab/comments";
 import type { DfmMessageVerifier } from "@app/lib/client/dfm_signatures";
 import type { DfmAuthor, DfmComment, DfmMessage } from "@app/lib/markdown/dfm";

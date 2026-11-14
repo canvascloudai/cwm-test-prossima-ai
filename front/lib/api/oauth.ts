@@ -48,7 +48,7 @@ import { VantaOAuthProvider } from "@app/lib/api/oauth/providers/vanta";
 import { ZendeskOAuthProvider } from "@app/lib/api/oauth/providers/zendesk";
 import { finalizeUriForProvider } from "@app/lib/api/oauth/utils";
 import { Authenticator, hasFeatureFlag } from "@app/lib/auth";
-import { isTrustedDustOpenerOrigin } from "@app/lib/oauth/opener_origin";
+import { isTrustedUdayOpenerOrigin } from "@app/lib/oauth/opener_origin";
 import { MembershipResource } from "@app/lib/resources/membership_resource";
 import type { UserResource } from "@app/lib/resources/user_resource";
 import { WorkspaceResource } from "@app/lib/resources/workspace_resource";
@@ -300,17 +300,17 @@ export async function createConnectionAndGetSetupUrl(
   // extraConfig so a malicious client cannot overwrite user_id / workspace_id /
   // finalize_nonce_hash via setup query params.
 
-  // Defense in depth: only persist opener origins that are trusted Dust
+  // Defense in depth: only persist opener origins that are trusted Uday
   // surfaces. The setup route also rejects untrusted query values with 400.
   const trustedOpenerOrigin =
-    openerOrigin && isTrustedDustOpenerOrigin(openerOrigin)
+    openerOrigin && isTrustedUdayOpenerOrigin(openerOrigin)
       ? openerOrigin
       : undefined;
   if (openerOrigin && !trustedOpenerOrigin) {
     return new Err({
       code: "connection_creation_failed",
       message:
-        "Invalid openerOrigin: must be an explicitly trusted Dust origin.",
+        "Invalid openerOrigin: must be an explicitly trusted Uday origin.",
     });
   }
 

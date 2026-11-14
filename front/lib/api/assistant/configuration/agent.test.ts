@@ -22,8 +22,8 @@ import * as wakeUpClient from "@app/temporal/triggers/wakeup_client";
 import { AgentConfigurationFactory } from "@app/tests/utils/AgentConfigurationFactory";
 import { AgentSuggestionFactory } from "@app/tests/utils/AgentSuggestionFactory";
 import { ConversationFactory } from "@app/tests/utils/ConversationFactory";
-import { createResourceTest } from "@app/tests/utils/generic_resource_tests";
 import { GroupFactory } from "@app/tests/utils/GroupFactory";
+import { createResourceTest } from "@app/tests/utils/generic_resource_tests";
 import { MembershipFactory } from "@app/tests/utils/MembershipFactory";
 import { saveAgentConfiguration } from "@app/tests/utils/saveAgentConfiguration";
 import { TemplateFactory } from "@app/tests/utils/TemplateFactory";
@@ -154,7 +154,8 @@ describe("stable agent identities", () => {
       description: "Draft preview description",
       instructions: "Draft instructions",
       instructionsHtml: null,
-      pictureUrl: "https://dust.tt/static/systemavatar/test_avatar_1.png",
+      pictureUrl:
+        "https://uday.prossimatech.com/static/systemavatar/test_avatar_1.png",
       status: "draft",
       scope: "visible",
       model: {
@@ -268,7 +269,8 @@ describe("saveAgentConfiguration with pending agent", () => {
       description: "A test agent",
       instructions: "Test instructions",
       instructionsHtml: null,
-      pictureUrl: "https://dust.tt/static/systemavatar/test_avatar_1.png",
+      pictureUrl:
+        "https://uday.prossimatech.com/static/systemavatar/test_avatar_1.png",
       status: "active",
       scope: "hidden",
       model: {
@@ -385,7 +387,8 @@ describe("saveAgentConfiguration with pending agent", () => {
       description: "A test agent",
       instructions: "Test instructions",
       instructionsHtml: null,
-      pictureUrl: "https://dust.tt/static/systemavatar/test_avatar_1.png",
+      pictureUrl:
+        "https://uday.prossimatech.com/static/systemavatar/test_avatar_1.png",
       status: "active",
       scope: "visible",
       model: {
@@ -425,7 +428,8 @@ describe("saveAgentConfiguration with pending agent", () => {
       description: "Test",
       instructions: null,
       instructionsHtml: null,
-      pictureUrl: "https://dust.tt/static/systemavatar/test_avatar_1.png",
+      pictureUrl:
+        "https://uday.prossimatech.com/static/systemavatar/test_avatar_1.png",
       status: "active",
       scope: "hidden",
       model: {
@@ -478,7 +482,8 @@ describe("saveAgentConfiguration with pending agent", () => {
       description: "Test",
       instructions: null,
       instructionsHtml: null,
-      pictureUrl: "https://dust.tt/static/systemavatar/test_avatar_1.png",
+      pictureUrl:
+        "https://uday.prossimatech.com/static/systemavatar/test_avatar_1.png",
       status: "active",
       scope: "hidden",
       model: {
@@ -516,7 +521,8 @@ describe("saveAgentConfiguration with pending agent", () => {
       description: "Test",
       instructions: null,
       instructionsHtml: null,
-      pictureUrl: "https://dust.tt/static/systemavatar/test_avatar_1.png",
+      pictureUrl:
+        "https://uday.prossimatech.com/static/systemavatar/test_avatar_1.png",
       status: "active",
       // Keep the agent's current scope: this test is about a definition change bumping the version,
       // not about (un)publishing (which would need the `publish` capability the caller lacks).
@@ -579,7 +585,8 @@ describe("saveAgentConfiguration with pending agent", () => {
       description: "Test agent",
       instructions: "Test instructions",
       instructionsHtml: null,
-      pictureUrl: "https://dust.tt/static/systemavatar/test_avatar_1.png",
+      pictureUrl:
+        "https://uday.prossimatech.com/static/systemavatar/test_avatar_1.png",
       status: "active",
       scope: "hidden",
       model: {
@@ -640,7 +647,8 @@ describe("create agent capability", () => {
       description: "Test",
       instructions: null,
       instructionsHtml: null,
-      pictureUrl: "https://dust.tt/static/systemavatar/test_avatar_1.png",
+      pictureUrl:
+        "https://uday.prossimatech.com/static/systemavatar/test_avatar_1.png",
       status: "active",
       scope: "hidden",
       model: {
@@ -670,7 +678,8 @@ describe("create agent capability", () => {
       description: "Test",
       instructions: null,
       instructionsHtml: null,
-      pictureUrl: "https://dust.tt/static/systemavatar/test_avatar_1.png",
+      pictureUrl:
+        "https://uday.prossimatech.com/static/systemavatar/test_avatar_1.png",
       status: "active",
       scope: "hidden",
       model: {
@@ -712,7 +721,8 @@ describe("create agent capability", () => {
       description: "Test",
       instructions: null,
       instructionsHtml: null,
-      pictureUrl: "https://dust.tt/static/systemavatar/test_avatar_1.png",
+      pictureUrl:
+        "https://uday.prossimatech.com/static/systemavatar/test_avatar_1.png",
       status: "active",
       scope: "hidden",
       model: {
@@ -763,7 +773,8 @@ describe("create agent capability", () => {
       description: "Test",
       instructions: null,
       instructionsHtml: null,
-      pictureUrl: "https://dust.tt/static/systemavatar/test_avatar_1.png",
+      pictureUrl:
+        "https://uday.prossimatech.com/static/systemavatar/test_avatar_1.png",
       status: "active",
       scope: "hidden",
       model: {
@@ -1477,7 +1488,8 @@ describe("publish agent capability", () => {
       description: "Test",
       instructions: null,
       instructionsHtml: null,
-      pictureUrl: "https://dust.tt/static/systemavatar/test_avatar_1.png",
+      pictureUrl:
+        "https://uday.prossimatech.com/static/systemavatar/test_avatar_1.png",
       status: "active",
       scope,
       model: {

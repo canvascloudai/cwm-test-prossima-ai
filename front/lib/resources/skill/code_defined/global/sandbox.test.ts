@@ -20,7 +20,7 @@ describe("sandboxSkill", () => {
     expect(systemTools).toContain("git");
     expect(systemTools).toContain("curl");
     expect(systemTools).toContain("xlsx_inspect");
-    expect(instructions).not.toContain("- Dust:");
+    expect(instructions).not.toContain("- Uday:");
     const pythonTools = instructions
       .split("\n")
       .find((line) => line.startsWith("- Python:"));
@@ -32,9 +32,9 @@ describe("sandboxSkill", () => {
     expect(nodeTools).toContain("typescript");
     expect(nodeTools).toContain("tsx");
     expect(instructions).toContain("`describe_toolset`");
-    expect(instructions).toContain("Dust tool details:");
+    expect(instructions).toContain("Uday tool details:");
     expect(instructions).toContain("- `apply_patch`:");
-    expect(instructions).toContain("- `dsbx`: Dust CLI");
+    expect(instructions).toContain("- `dsbx`: Uday CLI");
     expect(instructions.indexOf("- `apply_patch`:")).toBeLessThan(
       instructions.indexOf("- `dsbx`:")
     );
@@ -74,7 +74,7 @@ describe("sandboxSkill", () => {
     expect(instructions).not.toContain("Never use `dsbx frame`");
     expect(instructions).not.toContain("`publish_interactive_content_file`");
     expect(instructions).toContain(
-      "Inside Frame function source, call Dust tools with `tools.call` from `@dust/pod`"
+      "Inside Frame function source, call Uday tools with `tools.call` from `@Uday/pod`"
     );
     expect(instructions).toContain(
       "Do not shell out to `dsbx tools` from a Frame function's `fetch()`"

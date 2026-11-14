@@ -34,7 +34,7 @@ import {
 } from "@app/lib/utils/router";
 import { assertNever } from "@app/types/shared/utils/assert_never";
 import type { LightWorkspaceType, UserType } from "@app/types/user";
-import { Dialog, DialogContent } from "@dust-tt/sparkle";
+import { Dialog, DialogContent } from "@uday-tt/sparkle";
 import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 
 const MAX_FREQUENT_ITEMS = 5;

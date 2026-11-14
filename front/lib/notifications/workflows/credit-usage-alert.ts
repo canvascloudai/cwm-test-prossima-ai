@@ -13,7 +13,7 @@ import { msg } from "@lingui/core/macro";
 import { workflow } from "@novu/framework";
 
 const PROGRAMMATIC_USAGE_DOC_URL =
-  "https://dust-tt.notion.site/Programmatic-usage-at-Dust-2b728599d94181ceb124d8585f794e2e";
+  "https://uday-tt.notion.site/Programmatic-usage-at-Uday-2b728599d94181ceb124d8585f794e2e";
 
 export function buildCreditUsageAlertEmailCopy(
   i18n: I18n,
@@ -33,11 +33,11 @@ export function buildCreditUsageAlertEmailCopy(
 
   return {
     subject: i18n._(
-      msg`[Dust] Credit usage alert: ${percentUsed}% of your credits consumed`
+      msg`[Uday] Credit usage alert: ${percentUsed}% of your credits consumed`
     ),
     content: [
       i18n._(
-        msg`You're receiving this as an admin of the Dust workspace ${workspaceName}.`
+        msg`You're receiving this as an admin of the Uday workspace ${workspaceName}.`
       ),
       i18n._(
         msg`Your workspace has consumed ${percentUsed}% of its available programmatic usage credits.`
@@ -49,7 +49,7 @@ export function buildCreditUsageAlertEmailCopy(
         msg`To avoid service interruption, purchase additional credits from the Developers > Credits section.`
       ),
       i18n._(
-        msg`Learn more about programmatic usage at Dust: ${PROGRAMMATIC_USAGE_DOC_URL}`
+        msg`Learn more about programmatic usage at Uday: ${PROGRAMMATIC_USAGE_DOC_URL}`
       ),
       contactSupportLine(i18n),
     ].join("\n"),

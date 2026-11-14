@@ -2,6 +2,7 @@ import { POOL_OPTIONS } from "@app/components/workspace/analytics/automations/tr
 import { useTriggerExecutionModes } from "@app/hooks/useTriggerExecutionModes";
 import type { TriggerExecutionMode } from "@app/types/assistant/triggers";
 import { isTriggerExecutionMode } from "@app/types/assistant/triggers";
+import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import {
   Dialog,
   DialogContainer,
@@ -11,8 +12,7 @@ import {
   DialogTitle,
   RadioGroup,
   RadioGroupItem,
-} from "@dust-tt/sparkle";
-import { Plural, Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useState } from "react";
 
 interface BulkTriggerPoolModalProps {

@@ -3,7 +3,7 @@ import { ExternalOAuthTokenError } from "@connectors/lib/error";
 import logger from "@connectors/logger/logger";
 import type { OAuthProvider } from "@connectors/types";
 import { OAuthAPI } from "@connectors/types";
-import { Err } from "@dust-tt/client";
+import { Err } from "@uday-tt/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { getOAuthConnectionAccessTokenWithThrow } from "./oauth";
@@ -62,23 +62,24 @@ describe("getOAuthConnectionAccessTokenWithThrow", () => {
     provider: OAuthProvider;
     code: string;
     message: string;
-  }[])(
-    "keeps unrelated $provider $code failures retryable",
-    async ({ provider, code, message }) => {
-      vi.spyOn(OAuthAPI.prototype, "getAccessToken").mockResolvedValueOnce(
-        new Err({ code, message })
-      );
+  }[])("keeps unrelated $provider $code failures retryable", async ({
+    provider,
+    code,
+    message,
+  }) => {
+    vi.spyOn(OAuthAPI.prototype, "getAccessToken").mockResolvedValueOnce(
+      new Err({ code, message })
+    );
 
-      const token = getOAuthConnectionAccessTokenWithThrow({
-        logger,
-        provider,
-        connectionId: "test-connection",
-      });
+    const token = getOAuthConnectionAccessTokenWithThrow({
+      logger,
+      provider,
+      connectionId: "test-connection",
+    });
 
-      await expect(token).rejects.toThrow(
-        `Error retrieving access token from ${provider}: code=${code} message=${message}`
-      );
-      await expect(token).rejects.not.toBeInstanceOf(ExternalOAuthTokenError);
-    }
-  );
+    await expect(token).rejects.toThrow(
+      `Error retrieving access token from ${provider}: code=${code} message=${message}`
+    );
+    await expect(token).rejects.not.toBeInstanceOf(ExternalOAuthTokenError);
+  });
 });

@@ -39,7 +39,7 @@ export class DefaultRemoteMCPServerInMemoryResource {
   /**
    * @cc [owner:smb2268,label:product] credit-based-presets-hidden-from-other-plans
    * A preset with `creditBasedPlansOnly` MUST be omitted unless the workspace's plan satisfies
-   * `isCreditBasedPlan` (credit-priced or Dust company), in addition to its `featureFlag` gate.
+   * `isCreditBasedPlan` (credit-priced or Uday company), in addition to its `featureFlag` gate.
    */
   static async listAvailableDefaultRemoteMCPServers(
     auth: Authenticator

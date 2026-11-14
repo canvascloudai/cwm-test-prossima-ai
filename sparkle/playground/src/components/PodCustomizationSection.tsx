@@ -19,7 +19,7 @@ import {
   PopoverRoot,
   PopoverTrigger,
   XClose,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import { cn } from "@sparkle/lib/utils";
 import { useState, type ComponentType, type DragEvent } from "react";
 
@@ -30,7 +30,7 @@ import {
 } from "../data/podSettings";
 import { AddPodFileMenu } from "./AddPodFileMenu";
 
-const POD_TAB_DRAG_MIME = "application/x-dust-pod-tab-value";
+const POD_TAB_DRAG_MIME = "application/x-uday-pod-tab-value";
 
 export type PodTabCustomizationItem = {
   value: string;

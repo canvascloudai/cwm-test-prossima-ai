@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-test "$(curl -fsS -H 'Metadata-Flavor: Google' http://metadata.google.internal/computeMetadata/v1/project/project-id)" = dust-dev
+test "$(curl -fsS -H 'Metadata-Flavor: Google' http://metadata.google.internal/computeMetadata/v1/project/project-id)" = uday-dev
 : "${DFS_BIN:?Set the tested binary directory}"
 run=runtime/client-cache-preliminary
 out=${DFS_PROBE_OUTPUT:-results/client-cache/kernel-probe}

@@ -1,5 +1,6 @@
 import { getConversationRoute } from "@app/lib/utils/router";
 import type { WorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Dialog,
   DialogContainer,
@@ -8,8 +9,7 @@ import {
   DialogHeader,
   DialogTitle,
   MessageCircle01,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 
 interface SkillCreatedDialogProps {
   open: boolean;

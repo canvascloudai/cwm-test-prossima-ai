@@ -24,7 +24,7 @@ procs:
     env:
       CORE_API: "http://localhost:3001"
       IS_LOCAL_DEV: "1"
-      DATABASES_STORE_DATABASE_URI: "postgresql://dev:dev@localhost:5432/dust_databases_store"
+      DATABASES_STORE_DATABASE_URI: "postgresql://dev:dev@localhost:5432/uday_databases_store"
       CORE_API_KEY: "soupinou"
     shell: "bacon sqlite-worker"
 
@@ -72,7 +72,7 @@ procs:
       npm run dev
 
   # collab: co-edition live session server (dev only), reached by front-spa through
-  # VITE_DUST_COLLAB_URL. In a workspace with co_edition, Markdown files wait on it to be editable.
+  # VITE_UDAY_COLLAB_URL. In a workspace with co_edition, Markdown files wait on it to be editable.
   # front-api-hono and front-workers reach it through COLLAB_INTERNAL_URL with the same secret.
   collab:
     cwd: "<CONFIG_DIR>/../front-api"
@@ -111,7 +111,7 @@ procs:
     cwd: "<CONFIG_DIR>/../front-spa"
     env:
       READY_FILE: "../sparkle/dist/.build-complete"
-      VITE_DUST_COLLAB_URL: "ws://localhost:3013"
+      VITE_UDAY_COLLAB_URL: "ws://localhost:3013"
     shell: |
       echo "Waiting for sparkle to compile..."
       echo "Expecting file: $READY_FILE"
@@ -186,7 +186,7 @@ procs:
   firebase-webhook-router:
     cwd: "<CONFIG_DIR>/../firebase-functions/webhook-router"
     shell: |
-      if [ -f /.dockerenv ] || [ "${DUST_IN_CONTAINER:-}" = 1 ]; then
+      if [ -f /.dockerenv ] || [ "${UDAY_IN_CONTAINER:-}" = 1 ]; then
         echo "Skipping firebase-webhook-router compose: no Docker socket in shared dev container."
         exit 0
       fi
@@ -197,7 +197,7 @@ procs:
   apache-tika:
     cwd: "<CONFIG_DIR>/.."
     shell: |
-      if [ -f /.dockerenv ] || [ "${DUST_IN_CONTAINER:-}" = 1 ]; then
+      if [ -f /.dockerenv ] || [ "${UDAY_IN_CONTAINER:-}" = 1 ]; then
         echo "Skipping apache-tika compose: no Docker socket in shared dev container."
         exit 0
       fi
@@ -208,7 +208,7 @@ procs:
   kibana:
     cwd: "<CONFIG_DIR>/.."
     shell: |
-      if [ -f /.dockerenv ] || [ "${DUST_IN_CONTAINER:-}" = 1 ]; then
+      if [ -f /.dockerenv ] || [ "${UDAY_IN_CONTAINER:-}" = 1 ]; then
         echo "Skipping kibana compose: no Docker socket in shared dev container."
         exit 0
       fi
@@ -220,7 +220,7 @@ procs:
   gotenberg:
     cwd: "<CONFIG_DIR>/.."
     shell: |
-      if [ -f /.dockerenv ] || [ "${DUST_IN_CONTAINER:-}" = 1 ]; then
+      if [ -f /.dockerenv ] || [ "${UDAY_IN_CONTAINER:-}" = 1 ]; then
         echo "Skipping gotenberg compose: no Docker socket in shared dev container."
         exit 0
       fi
@@ -233,7 +233,7 @@ procs:
     autostart: false
 
   stripe:
-    # Doc: https://app.notion.com/p/dust-tt/Runbook-Local-Dev-setup-720bffc7d67a447184cb957e9471380c?source=copy_link#5814f227351d4d258422e21e8de39c82/
+    # Doc: https://app.notion.com/p/uday-tt/Runbook-Local-Dev-setup-720bffc7d67a447184cb957e9471380c?source=copy_link#5814f227351d4d258422e21e8de39c82/
     shell: "stripe listen --forward-to localhost:3000/api/stripe/webhook"
     autostart: false
 
@@ -241,7 +241,7 @@ procs:
       shell: |
         #!/bin/bash
         set -e
-        URL_FILE="${DUST_INFRA_LOG_DIR}/sbx-dev-front-url"
+        URL_FILE="${UDAY_INFRA_LOG_DIR}/sbx-dev-front-url"
         if [ ! -f "$URL_FILE" ]; then
           echo "🔗 Metronome webhook URL not available (file $URL_FILE not found). Run ensure-ngrok.sh and try again."
           exit 1

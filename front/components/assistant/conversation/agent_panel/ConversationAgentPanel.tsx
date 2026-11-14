@@ -15,8 +15,8 @@ import { useSuggestionBatch } from "@app/hooks/useSuggestionBatches";
 import { useUser } from "@app/lib/swr/user";
 import { isCreateAgentSuggestion } from "@app/types/suggestions/agent_suggestion";
 import type { LightWorkspaceType } from "@app/types/user";
-import { cn, Spinner } from "@dust-tt/sparkle";
 import { Trans } from "@lingui/react/macro";
+import { cn, Spinner } from "@uday-tt/sparkle";
 import { useEffect, useMemo, useState } from "react";
 
 interface ConversationAgentPanelProps {

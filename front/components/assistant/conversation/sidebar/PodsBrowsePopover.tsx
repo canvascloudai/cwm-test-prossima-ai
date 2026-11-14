@@ -5,6 +5,7 @@ import { getSpaceIcon } from "@app/lib/spaces";
 import { getPodRoute } from "@app/lib/utils/router";
 import type { PodType } from "@app/types/space";
 import type { WorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Chip,
@@ -17,8 +18,7 @@ import {
   SearchInput,
   Spinner,
   Tooltip,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useState } from "react";
 
 interface PodsBrowsePopoverProps {

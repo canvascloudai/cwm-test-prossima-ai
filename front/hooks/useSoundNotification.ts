@@ -9,8 +9,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 const MANUAL_ACTION_SOUND_DEBOUNCE_MS = 1000;
 const MANUAL_ACTION_SOUND_LAST_CHIME_KEY =
-  "dust:manual-action-sound:last-chime-ms";
-const MANUAL_ACTION_SOUND_LOCK_NAME = "dust:manual-action-sound";
+  "uday:manual-action-sound:last-chime-ms";
+const MANUAL_ACTION_SOUND_LOCK_NAME = "uday:manual-action-sound";
 
 function showNotification({
   title,
@@ -125,7 +125,7 @@ export function useSoundNotification() {
         source.start(0);
       } catch {
         showNotification({
-          title: t`Dust — Action required`,
+          title: t`Uday — Action required`,
           body: t`A manual action requires your approval.`,
         });
       }

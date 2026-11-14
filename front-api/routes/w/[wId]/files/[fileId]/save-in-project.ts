@@ -2,7 +2,7 @@ import {
   addFileToProject,
   addFrameV2ToProject,
 } from "@app/lib/api/projects/context";
-import type { DustError } from "@app/lib/error";
+import type { UdayError } from "@app/lib/error";
 import { ConversationResource } from "@app/lib/resources/conversation_resource";
 import { FileResource } from "@app/lib/resources/file_resource";
 import { SpaceResource } from "@app/lib/resources/space_resource";
@@ -31,7 +31,7 @@ const ParamsSchema = z.object({
 function saveInProjectErrorToApiError({
   code,
   message,
-}: DustError<
+}: UdayError<
   | "project_space_required"
   | "file_not_mounted"
   | "file_not_found"

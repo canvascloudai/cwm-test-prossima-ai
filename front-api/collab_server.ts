@@ -16,8 +16,8 @@ import {
   recheckAllConnections,
 } from "./lib/collab/connection_access";
 import {
-  saveAllSessions,
   createCollabHocuspocus,
+  saveAllSessions,
 } from "./lib/collab/hocuspocus";
 import { createInternalRoutes } from "./lib/collab/internal_routes";
 import { createHono } from "./lib/hono";
@@ -102,7 +102,7 @@ const ws = crossws({
 const server = serve({ fetch: app.fetch, port, hostname }, () => {
   logger.info({ port, hostname }, "Collab server listening");
 });
-// The ingress and dust-hive's proxy send `/api/collab` here; upgrades on any path are accepted.
+// The ingress and uday-hive's proxy send `/api/collab` here; upgrades on any path are accepted.
 // `/internal` is only reached from inside the cluster.
 server.on("upgrade", (request, socket, head) => {
   ws.handleUpgrade(request, socket, head);

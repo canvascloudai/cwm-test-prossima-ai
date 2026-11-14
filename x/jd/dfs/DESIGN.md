@@ -295,7 +295,7 @@ These are source publication outcomes with initially valid permissions and captu
 
 ## 12. Verification, observability and remaining work
 
-- **Execution rule:** builds, tests and benchmarks run on GCP `dust-dev`, not locally. [Reproduction policy](README.md#build-and-test). Rust 1.96/Linux/FUSE/Clang are used by the existing campaign tooling.
+- **Execution rule:** builds, tests and benchmarks run on GCP `uday-dev`, not locally. [Reproduction policy](README.md#build-and-test). Rust 1.96/Linux/FUSE/Clang are used by the existing campaign tooling.
 - **Core suites:** [core](tests/core.rs), [store](tests/store.rs), [RPC](tests/rpc.rs), [reader](tests/reader.rs), [publication](tests/publication.rs), [recovery](tests/recovery.rs), [native cache pressure](tests/rocksdb_memory.rs), [lexical](tests/lexical.rs), [namespace races](tests/namespace_races.rs).
 - **Campaign:** [server-implementation-check.py](scripts/server-implementation-check.py) and [server-implementation-campaign.py](scripts/server-implementation-campaign.py) preserve source/binary fingerprints and evidence. [Clean benchmark](../dfs-bench/scripts/run.py) includes the ordinary filesystem corpus and both race harnesses despite its historical name.
 - **Source metrics:** published/persisted prefixes, pending bytes, persistence age, sticky storage error, retained accounting, SST bytes and pending compaction. Native `StoreMemory::usage` exposes cache/pins/memtables; not every native metric is included in RPC `Metrics`.

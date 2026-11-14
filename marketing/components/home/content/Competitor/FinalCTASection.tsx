@@ -1,4 +1,4 @@
-import { LegacyButton as Button, Rocket02 } from "@dust-tt/sparkle";
+import { LegacyButton as Button, Rocket02 } from "@uday-tt/sparkle";
 import {
   FullWidthSection,
   H2,

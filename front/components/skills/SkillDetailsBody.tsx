@@ -1,15 +1,15 @@
 import { EditedDot } from "@app/components/assistant/details/DetailsSectionHeading";
 import { useEditedSkillSections } from "@app/components/assistant/details/SuggestionPreviewContext";
 import { RestoreSkillDialog } from "@app/components/skills/RestoreSkillDialog";
-import { SKILL_AVAILABILITY_DISPLAY } from "@app/components/skills/skillAvailabilityDisplay";
 import { SkillDetailsButtonBar } from "@app/components/skills/SkillDetailsButtonBar";
 import { SkillEditorsTab } from "@app/components/skills/SkillEditorsTab";
 import { SkillInfoTab } from "@app/components/skills/SkillInfoTab";
+import { SKILL_AVAILABILITY_DISPLAY } from "@app/components/skills/skillAvailabilityDisplay";
 import { formatDate } from "@app/lib/i18n/format";
 import {
   getSkillAvatarIcon,
   hasRelations,
-  isDustProvidedSkill,
+  isUdayProvidedSkill,
 } from "@app/lib/skill";
 import type { GetSkillWithRelationsResponseBody } from "@app/types/api/skills";
 import type {
@@ -17,6 +17,9 @@ import type {
   SkillType,
 } from "@app/types/assistant/skill_configuration";
 import type { UserType, WorkspaceType } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Chip,
@@ -29,10 +32,7 @@ import {
   TabsList,
   TabsTrigger,
   Users01,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useState } from "react";
 
 // Skill details rendering shared by the surfaces that display a skill: the
@@ -116,7 +116,7 @@ export function SkillDetailsContent({
   // SkillEditorsTab hides the remove column for them), except for global
   // skills which have no editor group.
   const showEditorsTabs =
-    skill.status !== "suggested" && !isDustProvidedSkill(skill);
+    skill.status !== "suggested" && !isUdayProvidedSkill(skill);
 
   if (showEditorsTabs) {
     return (

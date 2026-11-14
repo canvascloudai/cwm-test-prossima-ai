@@ -17,7 +17,7 @@ describe("RunResource reasoning token usage", () => {
     const { authenticator: auth, workspace } = await createResourceTest({});
     const run = await RunResource.makeNew({
       appId: null,
-      dustRunId: generateRandomModelSId(),
+      udayRunId: generateRandomModelSId(),
       runType: "deploy",
       useWorkspaceCredentials: false,
       workspaceId: workspace.id,
@@ -52,7 +52,7 @@ describe("RunResource reasoning token usage", () => {
     const { authenticator: auth, workspace } = await createResourceTest({});
     const run = await RunResource.makeNew({
       appId: null,
-      dustRunId: generateRandomModelSId(),
+      udayRunId: generateRandomModelSId(),
       runType: "deploy",
       useWorkspaceCredentials: false,
       workspaceId: workspace.id,
@@ -85,7 +85,7 @@ describe("RunResource service tier usage", () => {
     const { run, runUsageModelId } = await RunResource.makeNewWithPendingUsage(
       {
         appId: null,
-        dustRunId: generateRandomModelSId(),
+        udayRunId: generateRandomModelSId(),
         runType: "deploy",
         useWorkspaceCredentials: false,
         workspaceId: workspace.id,
@@ -143,7 +143,7 @@ describe("RunResource service tier usage", () => {
     const { authenticator: auth, workspace } = await createResourceTest({});
     const run = await RunResource.makeNew({
       appId: null,
-      dustRunId: generateRandomModelSId(),
+      udayRunId: generateRandomModelSId(),
       runType: "deploy",
       useWorkspaceCredentials: false,
       workspaceId: workspace.id,
@@ -193,7 +193,7 @@ describe("RunResource region pricing", () => {
     const { run, runUsageModelId } = await RunResource.makeNewWithPendingUsage(
       {
         appId: null,
-        dustRunId: generateRandomModelSId(),
+        udayRunId: generateRandomModelSId(),
         runType: "deploy",
         useWorkspaceCredentials: false,
         workspaceId: workspace.id,
@@ -225,7 +225,7 @@ describe("RunResource region pricing", () => {
     const { authenticator: auth, workspace } = await createResourceTest({});
     const run = await RunResource.makeNew({
       appId: null,
-      dustRunId: generateRandomModelSId(),
+      udayRunId: generateRandomModelSId(),
       runType: "deploy",
       useWorkspaceCredentials: false,
       workspaceId: workspace.id,
@@ -282,7 +282,7 @@ describe("RunResource usage type immutability", () => {
     const { run, runUsageModelId } = await RunResource.makeNewWithPendingUsage(
       {
         appId: null,
-        dustRunId: generateRandomModelSId(),
+        udayRunId: generateRandomModelSId(),
         runType: "deploy",
         useWorkspaceCredentials: false,
         workspaceId: workspace.id,
@@ -322,7 +322,7 @@ describe("RunResource credential owner", () => {
     const { authenticator: auth, workspace } = await createResourceTest({});
     const run = await RunResource.makeNew({
       appId: null,
-      dustRunId: generateRandomModelSId(),
+      udayRunId: generateRandomModelSId(),
       runType: "deploy",
       useWorkspaceCredentials: false,
       workspaceId: workspace.id,
@@ -353,7 +353,7 @@ describe("RunResource credential owner", () => {
     const { run, runUsageModelId } = await RunResource.makeNewWithPendingUsage(
       {
         appId: null,
-        dustRunId: generateRandomModelSId(),
+        udayRunId: generateRandomModelSId(),
         runType: "deploy",
         useWorkspaceCredentials: false,
         workspaceId: workspace.id,
@@ -394,7 +394,7 @@ describe("RunResource inference location", () => {
     const { authenticator: auth, workspace } = await createResourceTest({});
     const run = await RunResource.makeNew({
       appId: null,
-      dustRunId: generateRandomModelSId(),
+      udayRunId: generateRandomModelSId(),
       runType: "deploy",
       useWorkspaceCredentials: false,
       workspaceId: workspace.id,
@@ -427,7 +427,7 @@ describe("RunResource inference location", () => {
     const { run, runUsageModelId } = await RunResource.makeNewWithPendingUsage(
       {
         appId: null,
-        dustRunId: generateRandomModelSId(),
+        udayRunId: generateRandomModelSId(),
         runType: "deploy",
         useWorkspaceCredentials: false,
         workspaceId: workspace.id,
@@ -499,40 +499,40 @@ describe("RunResource.listRunUsagesForRuns", () => {
   });
 });
 
-describe("RunResource.setRunKeyForDustRunIds", () => {
+describe("RunResource.setRunKeyForUdayRunIds", () => {
   it("tags untagged runs, skips already-tagged rows, and overwrites a different key", async () => {
     const { authenticator: auth, workspace } = await createResourceTest({});
-    const dustRunId = generateRandomModelSId();
+    const udayRunId = generateRandomModelSId();
     await RunResource.makeNew({
       appId: null,
-      dustRunId,
+      udayRunId,
       runType: "agent_loop",
       useWorkspaceCredentials: false,
       workspaceId: workspace.id,
     });
 
-    await RunResource.setRunKeyForDustRunIds(auth, {
-      dustRunIds: [dustRunId],
+    await RunResource.setRunKeyForUdayRunIds(auth, {
+      udayRunIds: [udayRunId],
       runKey: "key-a",
     });
-    const tagged = await RunResource.fetchByDustRunId(auth, { dustRunId });
+    const tagged = await RunResource.fetchByUdayRunId(auth, { udayRunId });
     expect(tagged?.runKey).toBe("key-a");
 
     // Re-tagging with the same key must not rewrite the row. The sleep keeps
     // millisecond-precision updatedAt from masking a rewrite.
     await new Promise((resolve) => setTimeout(resolve, 5));
-    await RunResource.setRunKeyForDustRunIds(auth, {
-      dustRunIds: [dustRunId],
+    await RunResource.setRunKeyForUdayRunIds(auth, {
+      udayRunIds: [udayRunId],
       runKey: "key-a",
     });
-    const retagged = await RunResource.fetchByDustRunId(auth, { dustRunId });
+    const retagged = await RunResource.fetchByUdayRunId(auth, { udayRunId });
     expect(retagged?.updatedAt.getTime()).toBe(tagged?.updatedAt.getTime());
 
-    await RunResource.setRunKeyForDustRunIds(auth, {
-      dustRunIds: [dustRunId],
+    await RunResource.setRunKeyForUdayRunIds(auth, {
+      udayRunIds: [udayRunId],
       runKey: "key-b",
     });
-    const overwritten = await RunResource.fetchByDustRunId(auth, { dustRunId });
+    const overwritten = await RunResource.fetchByUdayRunId(auth, { udayRunId });
     expect(overwritten?.runKey).toBe("key-b");
   });
 });
@@ -541,7 +541,7 @@ describe("RunResource.deleteAllForWorkspace", () => {
   async function makeRunWithUsage(auth: Authenticator) {
     const run = await RunResource.makeNew({
       appId: null,
-      dustRunId: generateRandomModelSId(),
+      udayRunId: generateRandomModelSId(),
       runType: "deploy",
       useWorkspaceCredentials: false,
       workspaceId: auth.getNonNullableWorkspace().id,

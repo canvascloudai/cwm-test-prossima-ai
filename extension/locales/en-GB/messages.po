@@ -20,7 +20,7 @@ msgstr ""
 
 #: extension/platforms/chrome/ChromeExtensionWrapper.tsx
 #: extension/platforms/firefox/FirefoxExtensionWrapper.tsx
-msgid "Install the latest version to keep using Dust."
+msgid "Install the latest version to keep using Uday."
 msgstr ""
 
 #: extension/platforms/chrome/ChromeExtensionWrapper.tsx
@@ -46,7 +46,7 @@ msgid "Try again"
 msgstr ""
 
 #: extension/ui/components/conversation/ConversationContainer.tsx
-msgid "Fill forms with the Dust extension"
+msgid "Fill forms with the Uday extension"
 msgstr ""
 
 #: extension/ui/components/conversation/ConversationContainer.tsx
@@ -170,7 +170,7 @@ msgid "Get more done, faster, with the power of your agents at your fingertips."
 msgstr ""
 
 #: extension/ui/pages/LoginPage.tsx
-msgid "Please sign up on the web to start using the Dust extension."
+msgid "Please sign up on the web to start using the Uday extension."
 msgstr ""
 
 #: extension/ui/pages/LoginPage.tsx
@@ -182,7 +182,7 @@ msgid "Sign in"
 msgstr ""
 
 #: extension/ui/pages/LoginPage.tsx
-msgid "By signing in, you agree to Dust's <0>Terms of Use</0> and <1>Privacy Policy</1>."
+msgid "By signing in, you agree to Uday's <0>Terms of Use</0> and <1>Privacy Policy</1>."
 msgstr ""
 
 #: extension/ui/pages/LoginPage.tsx
@@ -190,7 +190,7 @@ msgid "You are not a member of any workspace."
 msgstr ""
 
 #: extension/ui/pages/LoginPage.tsx
-msgid "Sign up on Dust"
+msgid "Sign up on Uday"
 msgstr ""
 
 #: extension/ui/pages/LoginPage.tsx
@@ -202,7 +202,7 @@ msgid "Or"
 msgstr ""
 
 #: extension/ui/pages/LoginPage.tsx
-msgid "Something unexpected occurred. Please try logging in again. If the problem persists, contact us at support@dust.tt."
+msgid "Something unexpected occurred. Please try logging in again. If the problem persists, contact us at ashish@prossimatech.com."
 msgstr ""
 
 #: extension/ui/pages/MainPage.tsx
@@ -243,7 +243,7 @@ msgid "Almost there!"
 msgstr ""
 
 #: extension/ui/pages/SubscribePage.tsx
-msgid "Subscribe to start using Dust agents from anywhere in your browser."
+msgid "Subscribe to start using Uday agents from anywhere in your browser."
 msgstr ""
 
 #: extension/ui/pages/SubscribePage.tsx

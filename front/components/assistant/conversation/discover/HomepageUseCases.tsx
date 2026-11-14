@@ -23,6 +23,7 @@ import type {
   CustomResourceIconType,
   InternalAllowedIconType,
 } from "@app/types/resources_icon_names";
+import { useLingui } from "@lingui/react/macro";
 import {
   Button,
   cn,
@@ -30,8 +31,7 @@ import {
   LoadingBlock,
   MOTION_EASINGS,
   XClose,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import type { TargetAndTransition, Variants } from "framer-motion";
 import {
   AnimatePresence,

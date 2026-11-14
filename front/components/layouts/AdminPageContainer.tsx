@@ -1,5 +1,5 @@
 import { useAdminSectionHighlight } from "@app/hooks/useAdminSectionHighlight";
-import { cn } from "@dust-tt/sparkle";
+import { cn } from "@uday-tt/sparkle";
 import type { ReactNode } from "react";
 
 interface AdminPageContainerProps {

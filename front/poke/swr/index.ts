@@ -12,8 +12,9 @@ import { useCallback, useMemo, useState } from "react";
 import type { Fetcher } from "swr";
 import useSWR from "swr";
 
-interface PokeAssistantTemplatesResponse extends FetchAssistantTemplatesResponse {
-  dustRegionSyncEnabled: boolean;
+interface PokeAssistantTemplatesResponse
+  extends FetchAssistantTemplatesResponse {
+  udayRegionSyncEnabled: boolean;
 }
 
 import type { ConversationType } from "@app/types/assistant/conversation";
@@ -62,7 +63,7 @@ export function usePokeAssistantTemplates() {
 
   return {
     assistantTemplates: data?.templates ?? emptyArray(),
-    dustRegionSyncEnabled: data?.dustRegionSyncEnabled ?? false,
+    udayRegionSyncEnabled: data?.udayRegionSyncEnabled ?? false,
     isAssistantTemplatesLoading: !error && !data,
     isAssistantTemplatesError: error,
     mutateAssistantTemplates: mutate,

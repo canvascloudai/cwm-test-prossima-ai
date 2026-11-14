@@ -13,6 +13,9 @@ import {
 import { asDisplayName } from "@app/types/shared/utils/string_utils";
 import type { WorkspaceType } from "@app/types/user";
 import { MAX_USER_PRONOUNS_LENGTH } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Card,
@@ -23,7 +26,6 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
-  DustLogoSquare,
   FrontLogo,
   GithubLogo,
   GmailLogo,
@@ -35,10 +37,8 @@ import {
   NotionLogo,
   Page,
   SlackLogo,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+  UdayLogoSquare,
+} from "@uday-tt/sparkle";
 import type { ComponentType } from "react";
 import { useId, useRef } from "react";
 
@@ -148,7 +148,7 @@ export function UserProfileStep({
 
   return (
     <div className="flex h-full flex-col gap-6 pt-4 md:justify-center md:pt-0">
-      <DustLogoSquare className="-ml-11 h-10 w-32" />
+      <UdayLogoSquare className="-ml-11 h-10 w-32" />
       <Page.Header
         title={firstName ? t`Hello ${firstName}!` : t`Hello there!`}
       />
@@ -326,7 +326,7 @@ export function FavoritePlatformsStep({
       <Page.Header title={t`What are your favorite platforms?`} />
       <p className="text-muted-foreground">
         <Trans>
-          Dust works at full potential when it can play with your knowledge and
+          Uday works at full potential when it can play with your knowledge and
           help with your tools. Do you recognize some of these?
         </Trans>
       </p>

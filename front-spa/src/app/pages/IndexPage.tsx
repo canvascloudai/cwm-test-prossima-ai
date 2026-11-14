@@ -1,11 +1,11 @@
-import config from "@dust-tt/front/lib/api/config";
-import { useAuthContext } from "@dust-tt/front/lib/swr/workspaces";
+import { AuthErrorPage } from "@spa/app/components/AuthErrorPage";
+import config from "@uday-tt/front/lib/api/config";
+import { useAuthContext } from "@uday-tt/front/lib/swr/workspaces";
 import {
   getUserMenuModalRoute,
   isUserMenuModal,
   USER_MENU_GOTO_QUERY_PARAM,
-} from "@dust-tt/front/lib/user_menu";
-import { AuthErrorPage } from "@spa/app/components/AuthErrorPage";
+} from "@uday-tt/front/lib/user_menu";
 import { useEffect } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 

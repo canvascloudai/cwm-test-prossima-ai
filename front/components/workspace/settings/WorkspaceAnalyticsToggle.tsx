@@ -1,8 +1,8 @@
 import { GovernanceSettingRowLayout } from "@app/components/pages/workspace/governance/GovernanceSettingRowLayout";
 import { useWorkspaceAnalyticsToggle } from "@app/hooks/useWorkspaceAnalyticsToggle";
 import type { WorkspaceType } from "@app/types/user";
-import { SliderToggle } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { SliderToggle } from "@uday-tt/sparkle";
 
 interface WorkspaceAnalyticsToggleProps {
   owner: WorkspaceType;

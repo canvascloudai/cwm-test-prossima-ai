@@ -3,8 +3,8 @@ import { SkillActionsMenu } from "@app/components/skills/SkillActionsMenu";
 import { useSkillMenuItems } from "@app/hooks/useSkillMenuItems";
 import { useSkill } from "@app/lib/swr/skill_configurations";
 import type { LightWorkspaceType } from "@app/types/user";
-import type { MenuItem } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import type { MenuItem } from "@uday-tt/sparkle";
 import { useState } from "react";
 
 interface SkillSearchActionsMenuProps {

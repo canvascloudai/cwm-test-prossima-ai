@@ -8,7 +8,7 @@ import {
   ConversationMessageTitle,
   Markdown,
   Spinner,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import { useAcademyQuiz } from "@marketing/hooks/useAcademyQuiz";
 import type { QuizSettings } from "@marketing/lib/contentful/types";
 import { DEFAULT_QUIZ_SETTINGS } from "@marketing/lib/contentful/types";
@@ -32,7 +32,7 @@ interface AcademyQuizProps {
 
 const TOTAL_QUESTIONS = 5;
 const PASSING_SCORE = 3;
-const AGENT_NAME = "DustMentor";
+const AGENT_NAME = "UdayMentor";
 
 export function AcademyQuiz({
   contentType,

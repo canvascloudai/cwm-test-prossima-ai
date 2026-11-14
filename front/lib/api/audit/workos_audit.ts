@@ -75,7 +75,7 @@ export const AUDIT_ACTIONS = [
   "credentials.revoked",
   "credentials.invalidated",
   // MCP Connections.
-  "dust_mcp_server.settings_updated",
+  "uday_mcp_server.settings_updated",
   "mcp_connection.created",
   "mcp_connection.deleted",
   "mcp_server.tool_settings_updated",
@@ -259,7 +259,7 @@ function serializeMetadata(
  * Enabled when the `audit_logs` feature flag is set or the plan allows it,
  * unless the workspace kill switch (`metadata.disableAuditLogs`) is on.
  * The kill switch suppresses both the audit logs UI and event emission, and
- * can be flipped by workspace admins or by Dust admins via poke.
+ * can be flipped by workspace admins or by Uday admins via poke.
  */
 export async function isAuditLogsEnabled(
   auth: Authenticator
@@ -400,9 +400,9 @@ export async function emitAuditLogEventDirect({
  * Uses the authenticated user when available, falls back to the API key.
  */
 export function buildAuditActor(auth: Authenticator): AuditLogActor {
-  if (auth.isDustSuperUser()) {
+  if (auth.isUdaySuperUser()) {
     return {
-      type: "dust_super_user",
+      type: "uday_super_user",
       id: auth.getPokePrincipal().email,
       name: auth.getPokePrincipal().name ?? undefined,
     };

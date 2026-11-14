@@ -118,16 +118,16 @@ describe("numbered lists", () => {
       ).toBe("1. a\n2. c");
     });
 
-    it.each(["Backspace", "Delete"])(
-      "joins two lists when %s removes the empty paragraph between them",
-      (key) => {
-        const html = `
+    it.each([
+      "Backspace",
+      "Delete",
+    ])("joins two lists when %s removes the empty paragraph between them", (key) => {
+      const html = `
           <ol><li>a</li></ol>
           <p></p>
           <ol><li>c</li></ol>`;
-        expect(pressInEmptyParagraph(live, html, [key])).toBe("1. a\n2. c");
-      }
-    );
+      expect(pressInEmptyParagraph(live, html, [key])).toBe("1. a\n2. c");
+    });
 
     it("keeps a numbered and a bulleted list apart", () => {
       const html = `

@@ -2,6 +2,8 @@ import type {
   CategoryFilter,
   FilterOptionBase,
 } from "@app/components/shared/filter_panel/filterState";
+import { plural } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import {
   Button,
   ChevronDown,
@@ -13,9 +15,7 @@ import {
   NavigationListItem,
   NavigationListLabel,
   XClose,
-} from "@dust-tt/sparkle";
-import { plural } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import type { ReactNode } from "react";
 import { useState } from "react";
 

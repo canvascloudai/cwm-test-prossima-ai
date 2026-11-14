@@ -1,5 +1,5 @@
-import { createPublicApiMockRequest } from "@app/tests/utils/generic_public_api_tests";
 import { GroupFactory } from "@app/tests/utils/GroupFactory";
+import { createPublicApiMockRequest } from "@app/tests/utils/generic_public_api_tests";
 import { KeyFactory } from "@app/tests/utils/KeyFactory";
 import { MembershipFactory } from "@app/tests/utils/MembershipFactory";
 import { UserFactory } from "@app/tests/utils/UserFactory";
@@ -48,13 +48,13 @@ function get(
   return app.request(`/${wId}`, {
     headers: {
       authorization: `Bearer ${secret}`,
-      ...(keyName ? { "x-dust-api-key-name": keyName } : {}),
+      ...(keyName ? { "x-uday-api-key-name": keyName } : {}),
       ...extraHeaders,
     },
   });
 }
 
-describe("publicApiAuth — x-dust-api-key-name attribution", () => {
+describe("publicApiAuth — x-uday-api-key-name attribution", () => {
   it("attributes a system-key request to the forwarded key without touching auth.key()", async () => {
     const {
       workspace,
@@ -290,7 +290,7 @@ describe("publicApiAuth — x-api-user-email impersonation", () => {
       secret: systemKey.secret,
       extraHeaders: {
         "x-api-user-email": "nobody@acme.test",
-        "x-dust-group-ids": " , ",
+        "x-uday-group-ids": " , ",
       },
     });
 
@@ -308,9 +308,9 @@ describe("publicApiAuth — x-api-user-email impersonation", () => {
       secret: systemKey.secret,
       extraHeaders: {
         "x-api-user-email": "guest@partner.test",
-        "x-dust-group-ids": group.sId,
+        "x-uday-group-ids": group.sId,
         // A requested role must not lift the fallback above `user`.
-        "x-dust-role": "admin",
+        "x-uday-role": "admin",
       },
     });
 

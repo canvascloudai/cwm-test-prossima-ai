@@ -26,8 +26,10 @@ function connection(
 
 describe("finalizeUriForProvider", () => {
   beforeEach(() => {
-    config.getAppUrl.mockReturnValue("https://app.dust.tt");
-    config.getLegacyOAuthRedirectBaseUrl.mockReturnValue("https://eu.dust.tt");
+    config.getAppUrl.mockReturnValue("https://uday.prossimatech.com");
+    config.getLegacyOAuthRedirectBaseUrl.mockReturnValue(
+      "https://uday.prossimatech.com"
+    );
     config.getDevOAuthRedirectBaseUrl.mockReturnValue(undefined);
   });
 
@@ -39,22 +41,22 @@ describe("finalizeUriForProvider", () => {
   it("keeps the app URL when no use case is supplied", () => {
     expect(
       finalizeUriForProvider({ provider: "google_drive", connection: null })
-    ).toBe("https://app.dust.tt/oauth/google_drive/finalize");
+    ).toBe("https://uday.prossimatech.com/oauth/google_drive/finalize");
   });
 
-  it.each(["https://dust.tt", "https://eu.dust.tt"])(
-    "uses %s for a new data connector",
-    (legacyBaseUrl) => {
-      config.getLegacyOAuthRedirectBaseUrl.mockReturnValue(legacyBaseUrl);
-      expect(
-        finalizeUriForProvider({
-          provider: "google_drive",
-          connection: null,
-          useCase: "connection",
-        })
-      ).toBe(`${legacyBaseUrl}/oauth/google_drive/finalize`);
-    }
-  );
+  it.each([
+    "https://uday.prossimatech.com",
+    "https://uday.prossimatech.com",
+  ])("uses %s for a new data connector", (legacyBaseUrl) => {
+    config.getLegacyOAuthRedirectBaseUrl.mockReturnValue(legacyBaseUrl);
+    expect(
+      finalizeUriForProvider({
+        provider: "google_drive",
+        connection: null,
+        useCase: "connection",
+      })
+    ).toBe(`${legacyBaseUrl}/oauth/google_drive/finalize`);
+  });
 
   it("uses the stored use case when a connector has no saved callback", () => {
     expect(
@@ -66,7 +68,7 @@ describe("finalizeUriForProvider", () => {
           metadata: { use_case: "connection" },
         },
       })
-    ).toBe("https://eu.dust.tt/oauth/notion/finalize");
+    ).toBe("https://uday.prossimatech.com/oauth/notion/finalize");
   });
 
   it("prefers the explicit use case over connection metadata", () => {
@@ -79,62 +81,58 @@ describe("finalizeUriForProvider", () => {
           metadata: { use_case: "connection" },
         },
       })
-    ).toBe("https://app.dust.tt/oauth/github/finalize");
+    ).toBe("https://uday.prossimatech.com/oauth/github/finalize");
   });
 
-  it.each(["mcp", "mcp_static"] as const)(
-    "uses the legacy base for a new %s client",
-    (provider) => {
-      expect(finalizeUriForProvider({ provider, connection: null })).toBe(
-        `https://eu.dust.tt/oauth/${provider}/finalize`
-      );
-    }
-  );
+  it.each([
+    "mcp",
+    "mcp_static",
+  ] as const)("uses the legacy base for a new %s client", (provider) => {
+    expect(finalizeUriForProvider({ provider, connection: null })).toBe(
+      `https://uday.prossimatech.com/oauth/${provider}/finalize`
+    );
+  });
 
   it.each([
     undefined,
     "personal_actions",
     "platform_actions",
     "connection",
-  ] as const)(
-    "uses the legacy base for a new gong client with use case %s",
-    (useCase) => {
-      expect(
-        finalizeUriForProvider({ provider: "gong", connection: null, useCase })
-      ).toBe("https://eu.dust.tt/oauth/gong/finalize");
-    }
-  );
+  ] as const)("uses the legacy base for a new gong client with use case %s", (useCase) => {
+    expect(
+      finalizeUriForProvider({ provider: "gong", connection: null, useCase })
+    ).toBe("https://uday.prossimatech.com/oauth/gong/finalize");
+  });
 
   it.each([
     undefined,
     "personal_actions",
     "platform_actions",
     "connection",
-  ] as const)(
-    "uses the legacy base for a new notion client with use case %s",
-    (useCase) => {
-      expect(
-        finalizeUriForProvider({
-          provider: "notion",
-          connection: null,
-          useCase,
-        })
-      ).toBe("https://eu.dust.tt/oauth/notion/finalize");
-    }
-  );
+  ] as const)("uses the legacy base for a new notion client with use case %s", (useCase) => {
+    expect(
+      finalizeUriForProvider({
+        provider: "notion",
+        connection: null,
+        useCase,
+      })
+    ).toBe("https://uday.prossimatech.com/oauth/notion/finalize");
+  });
 
-  it.each(["mcp", "mcp_static", "gong", "notion"] as const)(
-    "preserves an app callback already registered for %s",
-    (provider) => {
-      const redirectUri = `https://app.dust.tt/oauth/${provider}/finalize`;
-      expect(
-        finalizeUriForProvider({
-          provider,
-          connection: { ...connection(Date.now(), redirectUri), provider },
-        })
-      ).toBe(redirectUri);
-    }
-  );
+  it.each([
+    "mcp",
+    "mcp_static",
+    "gong",
+    "notion",
+  ] as const)("preserves an app callback already registered for %s", (provider) => {
+    const redirectUri = `https://uday.prossimatech.com/oauth/${provider}/finalize`;
+    expect(
+      finalizeUriForProvider({
+        provider,
+        connection: { ...connection(Date.now(), redirectUri), provider },
+      })
+    ).toBe(redirectUri);
+  });
 
   it("returns a connection's stored redirect URI verbatim", () => {
     expect(
@@ -143,14 +141,14 @@ describe("finalizeUriForProvider", () => {
         useCase: "connection",
         connection: connection(
           new Date("2026-01-01").getTime(),
-          "https://us-api.dust.tt/oauth/github/finalize"
+          "https://us-api.uday.prossimatech.com/oauth/github/finalize"
         ),
       })
-    ).toBe("https://us-api.dust.tt/oauth/github/finalize");
+    ).toBe("https://us-api.uday.prossimatech.com/oauth/github/finalize");
   });
 
   it("keeps an app callback already saved for a connector", () => {
-    const redirectUri = "https://app.dust.tt/oauth/notion/finalize";
+    const redirectUri = "https://uday.prossimatech.com/oauth/notion/finalize";
     expect(
       finalizeUriForProvider({
         provider: "notion",
@@ -169,29 +167,30 @@ describe("finalizeUriForProvider", () => {
         provider: "github",
         connection: connection(new Date("2026-01-01").getTime(), null),
       })
-    ).toBe("https://app.dust.tt/oauth/github/finalize");
+    ).toBe("https://uday.prossimatech.com/oauth/github/finalize");
   });
 
-  it.each(["notion", "mcp", "mcp_static"] as const)(
-    "prefers the development base URL for %s in development",
-    (provider) => {
-      vi.stubEnv("NODE_ENV", "development");
-      config.getDevOAuthRedirectBaseUrl.mockReturnValue("https://dev.example");
-      expect(
-        finalizeUriForProvider({
-          provider,
-          connection: null,
-          useCase: "connection",
-        })
-      ).toBe(`https://dev.example/oauth/${provider}/finalize`);
-    }
-  );
+  it.each([
+    "notion",
+    "mcp",
+    "mcp_static",
+  ] as const)("prefers the development base URL for %s in development", (provider) => {
+    vi.stubEnv("NODE_ENV", "development");
+    config.getDevOAuthRedirectBaseUrl.mockReturnValue("https://dev.example");
+    expect(
+      finalizeUriForProvider({
+        provider,
+        connection: null,
+        useCase: "connection",
+      })
+    ).toBe(`https://dev.example/oauth/${provider}/finalize`);
+  });
 
   it("does not use the development base URL outside development", () => {
     vi.stubEnv("NODE_ENV", "production");
     config.getDevOAuthRedirectBaseUrl.mockReturnValue("https://dev.example");
     expect(
       finalizeUriForProvider({ provider: "github", connection: null })
-    ).toBe("https://app.dust.tt/oauth/github/finalize");
+    ).toBe("https://uday.prossimatech.com/oauth/github/finalize");
   });
 });

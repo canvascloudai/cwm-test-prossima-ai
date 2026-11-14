@@ -10,6 +10,7 @@ import type {
   TagsFilter,
   TagsFilterMode,
 } from "@app/types/data_source_view";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Page,
@@ -17,8 +18,7 @@ import {
   PopoverRoot,
   PopoverTrigger,
   SliderToggle,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useCallback, useMemo } from "react";
 import { useWatch } from "react-hook-form";
 
@@ -52,14 +52,14 @@ export function DataSourceViewTagsFilterDropdown() {
         const sourceIndexes = sources.in.reduce((acc, source, index) => {
           if (
             source.type === "data_source" &&
-            source.dataSourceView.dataSource.dustAPIDataSourceId ===
-              tag.dustAPIDataSourceId
+            source.dataSourceView.dataSource.udayAPIDataSourceId ===
+              tag.udayAPIDataSourceId
           ) {
             acc.push(index);
           } else if (
             source.type === "node" &&
-            source.node.dataSourceView.dataSource.dustAPIDataSourceId ===
-              tag.dustAPIDataSourceId
+            source.node.dataSourceView.dataSource.udayAPIDataSourceId ===
+              tag.udayAPIDataSourceId
           ) {
             acc.push(index);
           }
@@ -128,8 +128,8 @@ export function DataSourceViewTagsFilterDropdown() {
             tagsIn.push(
               ...source.tagsFilter.in.map((tag) => ({
                 tag,
-                dustAPIDataSourceId:
-                  source.dataSourceView.dataSource.dustAPIDataSourceId,
+                udayAPIDataSourceId:
+                  source.dataSourceView.dataSource.udayAPIDataSourceId,
                 connectorProvider:
                   source.dataSourceView.dataSource.connectorProvider,
               }))
@@ -138,8 +138,8 @@ export function DataSourceViewTagsFilterDropdown() {
             tagsNotIn.push(
               ...source.tagsFilter.not.map((tag) => ({
                 tag,
-                dustAPIDataSourceId:
-                  source.dataSourceView.dataSource.dustAPIDataSourceId,
+                udayAPIDataSourceId:
+                  source.dataSourceView.dataSource.udayAPIDataSourceId,
                 connectorProvider:
                   source.dataSourceView.dataSource.connectorProvider,
               }))
@@ -151,8 +151,8 @@ export function DataSourceViewTagsFilterDropdown() {
             tagsIn.push(
               ...source.tagsFilter.in.map((tag) => ({
                 tag,
-                dustAPIDataSourceId:
-                  source.node.dataSourceView.dataSource.dustAPIDataSourceId,
+                udayAPIDataSourceId:
+                  source.node.dataSourceView.dataSource.udayAPIDataSourceId,
                 connectorProvider:
                   source.node.dataSourceView.dataSource.connectorProvider,
               }))
@@ -161,8 +161,8 @@ export function DataSourceViewTagsFilterDropdown() {
             tagsNotIn.push(
               ...source.tagsFilter.not.map((tag) => ({
                 tag,
-                dustAPIDataSourceId:
-                  source.node.dataSourceView.dataSource.dustAPIDataSourceId,
+                udayAPIDataSourceId:
+                  source.node.dataSourceView.dataSource.udayAPIDataSourceId,
                 connectorProvider:
                   source.node.dataSourceView.dataSource.connectorProvider,
               }))

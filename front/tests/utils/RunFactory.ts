@@ -46,7 +46,7 @@ export class RunFactory {
     const workspace = auth.getNonNullableWorkspace();
     const run = await RunResource.makeNew({
       appId: null,
-      dustRunId: generateRandomModelSId(),
+      udayRunId: generateRandomModelSId(),
       runType: "deploy",
       useWorkspaceCredentials: false,
       workspaceId: workspace.id,
@@ -100,7 +100,7 @@ export class RunFactory {
     return RunResource.makeNewWithPendingUsage(
       {
         appId: null,
-        dustRunId: generateRandomModelSId(),
+        udayRunId: generateRandomModelSId(),
         runType: "deploy",
         useWorkspaceCredentials: false,
         workspaceId: auth.getNonNullableWorkspace().id,

@@ -264,12 +264,12 @@ async function basic({ a, b, roundDir }: Round): Promise<Outcome> {
   };
 }
 
-// Henry's x/henry/dfs/bench/git.py procedure: A clones dust natively and into its mount, then runs
+// Henry's x/henry/dfs/bench/git.py procedure: A clones uday natively and into its mount, then runs
 // `git status` twice in each; B runs `git status` on A's clone through its own mount and checks
 // every tracked file against its blob.
 async function git({ a, b, roundDir }: Round): Promise<Outcome> {
-  const repo = `${roundDir}/dust`;
-  const native = await workload(a, `git-clone --target /tmp/native-dust`);
+  const repo = `${roundDir}/uday`;
+  const native = await workload(a, `git-clone --target /tmp/native-uday`);
   log(`native clone ${Number(native.clone_seconds).toFixed(1)}s, status ${Number(native.status_first_seconds).toFixed(2)}s / ${Number(native.status_repeated_seconds).toFixed(2)}s`);
   const stopSampling = sampleFdb();
   const mounted = await workload(a, `git-clone --target ${repo}`);

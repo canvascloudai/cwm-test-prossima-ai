@@ -1,6 +1,6 @@
 # Benchmark results — dfs v2 localhost
 
-Live three-zone `dust-dev` setup and measurements: [GCP results](../gcp/RESULTS.md).
+Live three-zone `uday-dev` setup and measurements: [GCP results](../gcp/RESULTS.md).
 
 Historical results below retain their measured tuning settings. Current v2 uses native FDB latency
 defaults following the [networked comparison](../gcp/RESULTS.md#fdb-latency-tuning-disabled);

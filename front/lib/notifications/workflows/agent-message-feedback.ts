@@ -130,7 +130,7 @@ export function buildAgentMessageFeedbackDigestSubject(
   }: { feedbackCount: number; positiveCount: number; negativeCount: number }
 ): string {
   return i18n._(
-    msg`[Dust] ${plural(feedbackCount, {
+    msg`[Uday] ${plural(feedbackCount, {
       one: "# feedback on your agents",
       other: "# feedbacks on your agents",
     })} (👍 ${positiveCount} - 👎 ${negativeCount})`

@@ -1,5 +1,5 @@
-use dust::oauth::app;
-use dust::open_telemetry::init_subscribers;
+use uday::oauth::app;
+use uday::open_telemetry::init_subscribers;
 use tokio::{
     net::TcpListener,
     signal::unix::{signal, SignalKind},

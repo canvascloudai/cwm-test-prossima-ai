@@ -72,32 +72,29 @@ describe("POST /api/v1/w/:wId/spaces/:spaceId/data_sources/:dsId/tables", () => 
   it.each([
     { remote_database_table_id: REMOTE_DATABASE_TABLE_ID },
     { remote_database_secret_id: REMOTE_DATABASE_SECRET_ID },
-  ])(
-    "rejects remote database fields from a non-system key (%o)",
-    async (remoteFields) => {
-      const { workspace, key, space, dataSourceView } = await setup({
-        role: "admin",
-      });
+  ])("rejects remote database fields from a non-system key (%o)", async (remoteFields) => {
+    const { workspace, key, space, dataSourceView } = await setup({
+      role: "admin",
+    });
 
-      const res = await postTable(
-        workspace,
-        key,
-        space.sId,
-        dataSourceView.dataSource.sId,
-        {
-          name: "footable",
-          description: "desc",
-          title: "Wonderful table",
-          ...remoteFields,
-        }
-      );
+    const res = await postTable(
+      workspace,
+      key,
+      space.sId,
+      dataSourceView.dataSource.sId,
+      {
+        name: "footable",
+        description: "desc",
+        title: "Wonderful table",
+        ...remoteFields,
+      }
+    );
 
-      expect(res.status).toBe(400);
-      const body = await res.json();
-      expect(body.error.type).toBe("invalid_request_error");
-      expect(internalFetch).not.toHaveBeenCalled();
-    }
-  );
+    expect(res.status).toBe(400);
+    const body = await res.json();
+    expect(body.error.type).toBe("invalid_request_error");
+    expect(internalFetch).not.toHaveBeenCalled();
+  });
 
   it("forwards remote database fields from a system key", async () => {
     const { workspace, key, space, dataSourceView } = await setup({

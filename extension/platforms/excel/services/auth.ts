@@ -3,7 +3,7 @@ import type { CellInfo } from "@app/types/cell";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import { openAuthDialog } from "@extension/platforms/excel/dialog/openAuthDialog";
-import { DUST_US_URL } from "@extension/shared/lib/config";
+import { UDAY_US_URL } from "@extension/shared/lib/config";
 import { generatePKCE } from "@extension/shared/lib/utils";
 import type {
   LoginResult,
@@ -42,7 +42,7 @@ export class ExcelAuthService extends AuthService {
       return new Err(new AuthError("not_authenticated", codeRes.error.message));
     }
 
-    const tokensRes = await postWorkOSAuthenticate(DUST_US_URL, {
+    const tokensRes = await postWorkOSAuthenticate(UDAY_US_URL, {
       code: codeRes.value,
       code_verifier: codeVerifier,
     });

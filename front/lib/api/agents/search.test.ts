@@ -31,11 +31,11 @@ import {
   buildNameAutocompleteQuery,
   buildNameSearchQuery,
 } from "@app/lib/search/agent_and_skill_queries";
-import { matchesAgentSearchFilters } from "@app/tests/utils/agent_search";
 import { AgentConfigurationFactory } from "@app/tests/utils/AgentConfigurationFactory";
 import { setupAgentOwner } from "@app/tests/utils/AgentOwnerFactory";
-import { createResourceTest } from "@app/tests/utils/generic_resource_tests";
+import { matchesAgentSearchFilters } from "@app/tests/utils/agent_search";
 import { GroupFactory } from "@app/tests/utils/GroupFactory";
+import { createResourceTest } from "@app/tests/utils/generic_resource_tests";
 import { SpaceFactory } from "@app/tests/utils/SpaceFactory";
 import type { AgentSearchDocument } from "@app/types/agent_search/agent_search";
 import { GLOBAL_AGENTS_SID } from "@app/types/assistant/assistant";
@@ -53,7 +53,7 @@ function makeDocument(
     scope: "visible",
     model: null,
     name: overrides.agent_id,
-    picture_url: "https://dust.tt/static/agent.png",
+    picture_url: "https://uday.prossimatech.com/static/agent.png",
     last_edited_by_user_id: null,
     requested_space_ids: [],
     created_at: "2026-09-01T00:00:00.000Z",
@@ -335,14 +335,14 @@ describe("searchAgents", () => {
       role: "admin",
     });
     await upsertGlobalAgentSettings(auth, {
-      agentId: GLOBAL_AGENTS_SID.DUST,
+      agentId: GLOBAL_AGENTS_SID.UDAY,
       status: "disabled_by_admin",
     });
     mockHits([
       makeDocument({ workspace_id: workspace.sId, agent_id: "custom" }),
       makeDocument({
         workspace_id: GLOBAL_AGENTS_WORKSPACE_ID,
-        agent_id: GLOBAL_AGENTS_SID.DUST,
+        agent_id: GLOBAL_AGENTS_SID.UDAY,
         scope: "global",
       }),
       makeDocument({
@@ -364,7 +364,7 @@ describe("searchAgents", () => {
     assert(result.isOk());
     expect(result.value.agents).toEqual([
       expect.objectContaining({
-        sId: GLOBAL_AGENTS_SID.DUST,
+        sId: GLOBAL_AGENTS_SID.UDAY,
         status: "disabled_by_admin",
         model: expect.objectContaining({ modelId: expect.any(String) }),
       }),
@@ -372,7 +372,7 @@ describe("searchAgents", () => {
     expect(result.value.total).toBe(1);
 
     await upsertGlobalAgentSettings(auth, {
-      agentId: GLOBAL_AGENTS_SID.DUST,
+      agentId: GLOBAL_AGENTS_SID.UDAY,
       status: "active",
     });
     const enabled = await searchAgents(auth, {
@@ -383,7 +383,7 @@ describe("searchAgents", () => {
     expect(enabled.value.agents[0].status).toBe("active");
     expect(await searchAgentIds(auth)).toEqual([
       "custom",
-      GLOBAL_AGENTS_SID.DUST,
+      GLOBAL_AGENTS_SID.UDAY,
     ]);
   });
 
@@ -409,136 +409,133 @@ describe("searchAgents", () => {
   it.each([
     { selectionMode: "all", searchTerm: "", hasFavorites: true },
     { selectionMode: "favorites_only", searchTerm: "", hasFavorites: true },
-    { selectionMode: "favorites_only", searchTerm: "dust", hasFavorites: true },
+    { selectionMode: "favorites_only", searchTerm: "uday", hasFavorites: true },
     { selectionMode: "favorites_only", searchTerm: "", hasFavorites: false },
     { selectionMode: "favorites_or_all", searchTerm: "", hasFavorites: true },
     { selectionMode: "favorites_or_all", searchTerm: "  ", hasFavorites: true },
     {
       selectionMode: "favorites_or_all",
-      searchTerm: "dust",
+      searchTerm: "uday",
       hasFavorites: true,
     },
     { selectionMode: "favorites_or_all", searchTerm: "", hasFavorites: false },
-  ] as const)(
-    "applies favorite selection without replacing the query: %j",
-    async ({ selectionMode, searchTerm, hasFavorites }) => {
-      const { authenticator: auth, workspace } = await createResourceTest({
-        role: "user",
-      });
-      const dust = await AgentResource.fetchById(auth, GLOBAL_AGENTS_SID.DUST);
-      assert(dust);
-      if (hasFavorites) {
-        const favoriteResult = await dust.setUserFavorite(auth, true);
-        expect(favoriteResult.isOk()).toBe(true);
-      }
-      mockHits([
-        makeDocument({ workspace_id: workspace.sId, agent_id: "custom" }),
-        makeDocument({
-          workspace_id: GLOBAL_AGENTS_WORKSPACE_ID,
-          agent_id: dust.sId,
-          scope: "global",
-        }),
-      ]);
-      const result = await searchAgents(auth, { searchTerm, selectionMode });
-      assert(result.isOk());
-      const restrictToFavorites =
-        selectionMode === "favorites_only" ||
-        (selectionMode === "favorites_or_all" &&
-          !searchTerm.trim() &&
-          hasFavorites);
-      expect(result.value.agents.map((agent) => agent.sId)).toEqual(
-        restrictToFavorites
-          ? hasFavorites
-            ? [dust.sId]
-            : []
-          : ["custom", dust.sId]
-      );
-      expect(result.value.isFavoritesOnly).toBe(restrictToFavorites);
-      expect(result.value.total).toBe(
-        restrictToFavorites ? (hasFavorites ? 1 : 0) : 2
-      );
-      const globalAgents = await AgentResource.listGlobalAgents(auth);
-      const query = buildAgentSearchQuery(auth, {
-        searchTerm,
-        globalAgentIds: globalAgents
-          .filter(
-            (agent) => agent.status === "active" && auth.can("read", agent)
-          )
-          .map((agent) => agent.sId),
-      });
-      expect(mockSearch.mock.lastCall?.[0].query).toEqual(
-        restrictToFavorites
-          ? {
-              bool: {
-                must: [query],
-                filter: [
-                  { terms: { agent_id: hasFavorites ? [dust.sId] : [] } },
-                ],
-              },
-            }
-          : query
-      );
-      expect(mockSearch.mock.lastCall?.[0].sort).toEqual(
-        buildAgentDefaultSort({
-          sortBy:
-            selectionMode === "favorites_or_all" && restrictToFavorites
-              ? "name"
-              : "relevance",
-        })
-      );
-      expect(mockSearch).toHaveBeenCalledOnce();
-    }
-  );
-
-  it.each(["favorites_only", "favorites_or_all"] as const)(
-    "applies permissions and filters before deciding whether to fall back in %s",
-    async (selectionMode) => {
-      const { authenticator: auth, workspace } = await createResourceTest({
-        role: "user",
-      });
-      const dust = await AgentResource.fetchById(auth, GLOBAL_AGENTS_SID.DUST);
-      assert(dust);
-      const favoriteResult = await dust.setUserFavorite(auth, true);
+  ] as const)("applies favorite selection without replacing the query: %j", async ({
+    selectionMode,
+    searchTerm,
+    hasFavorites,
+  }) => {
+    const { authenticator: auth, workspace } = await createResourceTest({
+      role: "user",
+    });
+    const uday = await AgentResource.fetchById(auth, GLOBAL_AGENTS_SID.UDAY);
+    assert(uday);
+    if (hasFavorites) {
+      const favoriteResult = await uday.setUserFavorite(auth, true);
       expect(favoriteResult.isOk()).toBe(true);
-      mockHits([
-        makeDocument({ workspace_id: "another-workspace", agent_id: dust.sId }),
-        makeDocument({ workspace_id: workspace.sId, agent_id: "custom" }),
-        makeDocument({
-          workspace_id: GLOBAL_AGENTS_WORKSPACE_ID,
-          agent_id: dust.sId,
-          scope: "global",
-        }),
-      ]);
-      const result = await searchAgents(auth, {
-        searchTerm: "",
-        selectionMode,
-        filters: { scope: ["visible"] },
-        facets: ["tags"],
-      });
-      assert(result.isOk());
-      expect(result.value.agents.map((agent) => agent.sId)).toEqual(
-        selectionMode === "favorites_only" ? [] : ["custom"]
-      );
-      expect(result.value.isFavoritesOnly).toBe(
-        selectionMode === "favorites_only"
-      );
-      expect(mockSearch).toHaveBeenCalledTimes(
-        selectionMode === "favorites_only" ? 1 : 2
-      );
-      expect(mockSearch.mock.lastCall?.[0].aggs).toHaveProperty("tags");
     }
-  );
+    mockHits([
+      makeDocument({ workspace_id: workspace.sId, agent_id: "custom" }),
+      makeDocument({
+        workspace_id: GLOBAL_AGENTS_WORKSPACE_ID,
+        agent_id: uday.sId,
+        scope: "global",
+      }),
+    ]);
+    const result = await searchAgents(auth, { searchTerm, selectionMode });
+    assert(result.isOk());
+    const restrictToFavorites =
+      selectionMode === "favorites_only" ||
+      (selectionMode === "favorites_or_all" &&
+        !searchTerm.trim() &&
+        hasFavorites);
+    expect(result.value.agents.map((agent) => agent.sId)).toEqual(
+      restrictToFavorites
+        ? hasFavorites
+          ? [uday.sId]
+          : []
+        : ["custom", uday.sId]
+    );
+    expect(result.value.isFavoritesOnly).toBe(restrictToFavorites);
+    expect(result.value.total).toBe(
+      restrictToFavorites ? (hasFavorites ? 1 : 0) : 2
+    );
+    const globalAgents = await AgentResource.listGlobalAgents(auth);
+    const query = buildAgentSearchQuery(auth, {
+      searchTerm,
+      globalAgentIds: globalAgents
+        .filter((agent) => agent.status === "active" && auth.can("read", agent))
+        .map((agent) => agent.sId),
+    });
+    expect(mockSearch.mock.lastCall?.[0].query).toEqual(
+      restrictToFavorites
+        ? {
+            bool: {
+              must: [query],
+              filter: [{ terms: { agent_id: hasFavorites ? [uday.sId] : [] } }],
+            },
+          }
+        : query
+    );
+    expect(mockSearch.mock.lastCall?.[0].sort).toEqual(
+      buildAgentDefaultSort({
+        sortBy:
+          selectionMode === "favorites_or_all" && restrictToFavorites
+            ? "name"
+            : "relevance",
+      })
+    );
+    expect(mockSearch).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    "favorites_only",
+    "favorites_or_all",
+  ] as const)("applies permissions and filters before deciding whether to fall back in %s", async (selectionMode) => {
+    const { authenticator: auth, workspace } = await createResourceTest({
+      role: "user",
+    });
+    const uday = await AgentResource.fetchById(auth, GLOBAL_AGENTS_SID.UDAY);
+    assert(uday);
+    const favoriteResult = await uday.setUserFavorite(auth, true);
+    expect(favoriteResult.isOk()).toBe(true);
+    mockHits([
+      makeDocument({ workspace_id: "another-workspace", agent_id: uday.sId }),
+      makeDocument({ workspace_id: workspace.sId, agent_id: "custom" }),
+      makeDocument({
+        workspace_id: GLOBAL_AGENTS_WORKSPACE_ID,
+        agent_id: uday.sId,
+        scope: "global",
+      }),
+    ]);
+    const result = await searchAgents(auth, {
+      searchTerm: "",
+      selectionMode,
+      filters: { scope: ["visible"] },
+      facets: ["tags"],
+    });
+    assert(result.isOk());
+    expect(result.value.agents.map((agent) => agent.sId)).toEqual(
+      selectionMode === "favorites_only" ? [] : ["custom"]
+    );
+    expect(result.value.isFavoritesOnly).toBe(
+      selectionMode === "favorites_only"
+    );
+    expect(mockSearch).toHaveBeenCalledTimes(
+      selectionMode === "favorites_only" ? 1 : 2
+    );
+    expect(mockSearch.mock.lastCall?.[0].aggs).toHaveProperty("tags");
+  });
 
   it("does not fall back on an exhausted favorites page and honors explicit sorting", async () => {
     const { authenticator: auth } = await createResourceTest({ role: "user" });
-    const dust = await AgentResource.fetchById(auth, GLOBAL_AGENTS_SID.DUST);
-    assert(dust);
-    const favoriteResult = await dust.setUserFavorite(auth, true);
+    const uday = await AgentResource.fetchById(auth, GLOBAL_AGENTS_SID.UDAY);
+    assert(uday);
+    const favoriteResult = await uday.setUserFavorite(auth, true);
     expect(favoriteResult.isOk()).toBe(true);
     mockHits([
       makeDocument({
         workspace_id: GLOBAL_AGENTS_WORKSPACE_ID,
-        agent_id: dust.sId,
+        agent_id: uday.sId,
         scope: "global",
       }),
     ]);
@@ -578,20 +575,20 @@ describe("searchAgents", () => {
     expect(mockSearch).not.toHaveBeenCalled();
   });
 
-  it.each(["user", "manager"] as const)(
-    "rejects unrestricted search for a %s without querying",
-    async (role) => {
-      const { authenticator: auth } = await createResourceTest({ role });
+  it.each([
+    "user",
+    "manager",
+  ] as const)("rejects unrestricted search for a %s without querying", async (role) => {
+    const { authenticator: auth } = await createResourceTest({ role });
 
-      const result = await searchAgents(auth, {
-        searchTerm: "",
-        permissionFiltering: "unrestricted",
-      });
-      assert(result.isErr());
-      expect(result.error).toBe("unrestricted_requires_admin");
-      expect(mockSearch).not.toHaveBeenCalled();
-    }
-  );
+    const result = await searchAgents(auth, {
+      searchTerm: "",
+      permissionFiltering: "unrestricted",
+    });
+    assert(result.isErr());
+    expect(result.error).toBe("unrestricted_requires_admin");
+    expect(mockSearch).not.toHaveBeenCalled();
+  });
 
   it("lets admins list every workspace agent in unrestricted mode", async () => {
     const { authenticator: auth, workspace } = await createResourceTest({
@@ -625,80 +622,80 @@ describe("searchAgents", () => {
     expect(await searchAgentIds(auth)).toEqual(["visible"]);
   });
 
-  it.each(["user", "admin"] as const)(
-    "applies scope, editor, space and workspace access for a %s",
-    async (role) => {
-      const {
-        authenticator: auth,
-        workspace,
-        user,
-        globalSpace,
-      } = await createResourceTest({ role });
-      const readableSpace = await SpaceFactory.regular(workspace);
-      const members = await readableSpace.fetchManualMemberGroup(auth);
-      assert(members);
-      await GroupFactory.withMembers(auth, members, [user]);
-      const deniedSpace = await SpaceFactory.regular(workspace);
-      await auth.refresh();
+  it.each([
+    "user",
+    "admin",
+  ] as const)("applies scope, editor, space and workspace access for a %s", async (role) => {
+    const {
+      authenticator: auth,
+      workspace,
+      user,
+      globalSpace,
+    } = await createResourceTest({ role });
+    const readableSpace = await SpaceFactory.regular(workspace);
+    const members = await readableSpace.fetchManualMemberGroup(auth);
+    assert(members);
+    await GroupFactory.withMembers(auth, members, [user]);
+    const deniedSpace = await SpaceFactory.regular(workspace);
+    await auth.refresh();
 
-      const inWorkspace = (
-        agentId: string,
-        overrides: Partial<AgentSearchDocument> = {}
-      ) =>
-        makeDocument({
-          workspace_id: workspace.sId,
-          agent_id: agentId,
-          ...overrides,
-        });
-      mockHits([
-        inWorkspace("visible"),
-        inWorkspace("hidden", { scope: "hidden" }),
-        inWorkspace("hidden-editor", {
-          scope: "hidden",
-          editor_ids: [user.sId],
-        }),
-        inWorkspace("readable-spaces", {
-          requested_space_ids: [globalSpace.sId, readableSpace.sId],
-        }),
-        inWorkspace("denied-space", {
-          requested_space_ids: [readableSpace.sId, deniedSpace.sId],
-        }),
-        inWorkspace("archived", { status: "archived" }),
-        makeDocument({ workspace_id: "other-workspace", agent_id: "foreign" }),
-        makeDocument({
-          workspace_id: GLOBAL_AGENTS_WORKSPACE_ID,
-          agent_id: GLOBAL_AGENTS_SID.HELPER,
-          scope: "global",
-        }),
-        makeDocument({
-          workspace_id: GLOBAL_AGENTS_WORKSPACE_ID,
-          agent_id: "not-a-global-agent",
-          scope: "global",
-        }),
-      ]);
+    const inWorkspace = (
+      agentId: string,
+      overrides: Partial<AgentSearchDocument> = {}
+    ) =>
+      makeDocument({
+        workspace_id: workspace.sId,
+        agent_id: agentId,
+        ...overrides,
+      });
+    mockHits([
+      inWorkspace("visible"),
+      inWorkspace("hidden", { scope: "hidden" }),
+      inWorkspace("hidden-editor", {
+        scope: "hidden",
+        editor_ids: [user.sId],
+      }),
+      inWorkspace("readable-spaces", {
+        requested_space_ids: [globalSpace.sId, readableSpace.sId],
+      }),
+      inWorkspace("denied-space", {
+        requested_space_ids: [readableSpace.sId, deniedSpace.sId],
+      }),
+      inWorkspace("archived", { status: "archived" }),
+      makeDocument({ workspace_id: "other-workspace", agent_id: "foreign" }),
+      makeDocument({
+        workspace_id: GLOBAL_AGENTS_WORKSPACE_ID,
+        agent_id: GLOBAL_AGENTS_SID.HELPER,
+        scope: "global",
+      }),
+      makeDocument({
+        workspace_id: GLOBAL_AGENTS_WORKSPACE_ID,
+        agent_id: "not-a-global-agent",
+        scope: "global",
+      }),
+    ]);
 
-      expect(await searchAgentIds(auth)).toEqual([
-        "visible",
-        "hidden-editor",
-        "readable-spaces",
-        GLOBAL_AGENTS_SID.HELPER,
-      ]);
-      expect(
-        await searchAgentIds(auth, { filters: { status: ["archived"] } })
-      ).toEqual(["archived"]);
-      expect(
-        await searchAgentIds(auth, { filters: { editedByMe: true } })
-      ).toEqual(["hidden-editor"]);
-      expect(
-        await searchAgentIds(auth, { filters: { scope: ["global"] } })
-      ).toEqual([GLOBAL_AGENTS_SID.HELPER]);
-      expect(
-        await searchAgentIds(auth, {
-          filters: { scope: ["visible", "hidden"] },
-        })
-      ).toEqual(["visible", "hidden-editor", "readable-spaces"]);
-    }
-  );
+    expect(await searchAgentIds(auth)).toEqual([
+      "visible",
+      "hidden-editor",
+      "readable-spaces",
+      GLOBAL_AGENTS_SID.HELPER,
+    ]);
+    expect(
+      await searchAgentIds(auth, { filters: { status: ["archived"] } })
+    ).toEqual(["archived"]);
+    expect(
+      await searchAgentIds(auth, { filters: { editedByMe: true } })
+    ).toEqual(["hidden-editor"]);
+    expect(
+      await searchAgentIds(auth, { filters: { scope: ["global"] } })
+    ).toEqual([GLOBAL_AGENTS_SID.HELPER]);
+    expect(
+      await searchAgentIds(auth, {
+        filters: { scope: ["visible", "hidden"] },
+      })
+    ).toEqual(["visible", "hidden-editor", "readable-spaces"]);
+  });
 });
 
 describe("resolveAgentIdByName", () => {
@@ -706,26 +703,26 @@ describe("resolveAgentIdByName", () => {
     mockSearch.mockReset();
   });
 
-  it("resolves the Dust aliases and rejects blank names", async () => {
+  it("resolves the Uday aliases and rejects blank names", async () => {
     const { authenticator: auth } = await createResourceTest({ role: "user" });
 
-    expect(await resolveAgentIdByName(auth, " Dust Agent ")).toBe(
-      GLOBAL_AGENTS_SID.DUST
+    expect(await resolveAgentIdByName(auth, " Uday Agent ")).toBe(
+      GLOBAL_AGENTS_SID.UDAY
     );
-    expect(await resolveAgentIdByName(auth, "dust")).toBe(
-      GLOBAL_AGENTS_SID.DUST
+    expect(await resolveAgentIdByName(auth, "uday")).toBe(
+      GLOBAL_AGENTS_SID.UDAY
     );
     expect(await resolveAgentIdByName(auth, "   ")).toBeNull();
   });
 
-  it("does not resolve the Dust aliases when an admin disabled Dust", async () => {
+  it("does not resolve the Uday aliases when an admin disabled Uday", async () => {
     const { authenticator: auth } = await createResourceTest({ role: "admin" });
     await upsertGlobalAgentSettings(auth, {
-      agentId: GLOBAL_AGENTS_SID.DUST,
+      agentId: GLOBAL_AGENTS_SID.UDAY,
       status: "disabled_by_admin",
     });
 
-    expect(await resolveAgentIdByName(auth, "dust")).toBeNull();
+    expect(await resolveAgentIdByName(auth, "uday")).toBeNull();
   });
 
   it("resolves a custom agent by its exact name, ignoring case, without searching", async () => {

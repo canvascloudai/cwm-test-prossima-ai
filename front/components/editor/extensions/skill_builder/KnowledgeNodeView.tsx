@@ -9,10 +9,10 @@ import { useAuth } from "@app/lib/auth/AuthContext";
 import { useDataSourceViewContentNodes } from "@app/lib/swr/data_source_views";
 import { useSpaceDataSourceView } from "@app/lib/swr/spaces";
 import type { LightWorkspaceType } from "@app/types/user";
-import { Chip, Spinner } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
 import type { NodeViewProps } from "@tiptap/react";
 import { NodeViewWrapper } from "@tiptap/react";
+import { Chip, Spinner } from "@uday-tt/sparkle";
 import type React from "react";
 import { useCallback, useEffect, useLayoutEffect } from "react";
 

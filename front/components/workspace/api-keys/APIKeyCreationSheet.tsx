@@ -1,6 +1,7 @@
 import config from "@app/lib/api/config";
 import type { KeyType } from "@app/types/key";
 import type { WorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Clipboard,
@@ -12,8 +13,7 @@ import {
   SheetHeader,
   SheetTitle,
   useCopyToClipboard,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 
 type APIKeyCreationSheetProps = {
   isOpen: boolean;
@@ -56,7 +56,7 @@ export const APIKeyCreationSheet = ({
             <p className="text-sm text-muted-foreground">
               <Trans>
                 Your API key will remain visible for 10 minutes only. You can
-                use it to authenticate with the Dust API.
+                use it to authenticate with the Uday API.
               </Trans>
             </p>
             <br />

@@ -4,6 +4,7 @@ import type { ApiKeyUsageType } from "@app/lib/api/credits/api_keys_usage";
 import { formatCredits, formatCreditsPrecise } from "@app/lib/client/credits";
 import { usePokeApiKeysUsage } from "@app/poke/swr/credits";
 import type { WorkspaceType } from "@app/types/user";
+import type { ColumnDef } from "@tanstack/react-table";
 import {
   AlertCircle,
   Chip,
@@ -11,8 +12,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
   ContentMessage,
-} from "@dust-tt/sparkle";
-import type { ColumnDef } from "@tanstack/react-table";
+} from "@uday-tt/sparkle";
 import { useMemo, useState } from "react";
 
 interface PokeApiKeysUsageTableProps {

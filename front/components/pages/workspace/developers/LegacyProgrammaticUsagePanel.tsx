@@ -15,6 +15,8 @@ import { formatDate } from "@app/lib/i18n/format";
 import { useCreditPurchaseInfo, useCredits } from "@app/lib/swr/credits";
 import type { CreditDisplayData, CreditType } from "@app/types/credits";
 import type { SubscriptionType } from "@app/types/plan";
+import { plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   AlertCircle,
   Button,
@@ -22,9 +24,7 @@ import {
   Hoverable,
   LoadingBlock,
   Page,
-} from "@dust-tt/sparkle";
-import { plural } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useMemo } from "react";
 
 // A credit is active if it has started and has not expired.
@@ -368,7 +368,7 @@ export function LegacyProgrammaticUsagePanel({
                     Monitor usage and credits for programmatic usage (API keys,
                     automated workflows, etc.). Learn more in the{" "}
                     <Hoverable
-                      href="https://docs.dust.tt/docs/programmatic-usage"
+                      href="https://uday.prossimatech.com/docs/programmatic-usage"
                       target="_blank"
                       variant="primary"
                     >
@@ -388,7 +388,7 @@ export function LegacyProgrammaticUsagePanel({
               Monitor usage and credits for programmatic usage (API keys,
               automated workflows, etc.). Learn more in the{" "}
               <Hoverable
-                href="https://docs.dust.tt/docs/programmatic-usage"
+                href="https://uday.prossimatech.com/docs/programmatic-usage"
                 target="_blank"
                 variant="primary"
               >

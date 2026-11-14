@@ -46,33 +46,33 @@ function emptyGrossCredits(): AgentMessageConsumptionAnalyticsLlmGrossCreditMicr
 // Match each model run to the step stored on its output content. If no content identifies the run,
 // use its zero-based position in the message's run list.
 function stepIndexByRunModelId({
-  dustRunIds,
+  udayRunIds,
   runs,
   stepContents,
 }: Pick<
   AgentMessageConsumptionAnalyticsInput,
-  "dustRunIds" | "runs" | "stepContents"
+  "udayRunIds" | "runs" | "stepContents"
 >): Map<ModelId, number> {
-  const fallbackStepByDustRunId = new Map(
-    dustRunIds.map((dustRunId, index) => [dustRunId, index])
+  const fallbackStepByUdayRunId = new Map(
+    udayRunIds.map((udayRunId, index) => [udayRunId, index])
   );
-  const contentStepByDustRunId = new Map<string, number>();
+  const contentStepByUdayRunId = new Map<string, number>();
   for (const content of stepContents) {
-    if (content.dustRunId === null) {
+    if (content.udayRunId === null) {
       continue;
     }
 
-    const current = contentStepByDustRunId.get(content.dustRunId);
+    const current = contentStepByUdayRunId.get(content.udayRunId);
     if (current === undefined || content.step < current) {
-      contentStepByDustRunId.set(content.dustRunId, content.step);
+      contentStepByUdayRunId.set(content.udayRunId, content.step);
     }
   }
 
   return new Map(
     runs.map((run) => [
       run.id,
-      contentStepByDustRunId.get(run.dustRunId) ??
-        fallbackStepByDustRunId.get(run.dustRunId) ??
+      contentStepByUdayRunId.get(run.udayRunId) ??
+        fallbackStepByUdayRunId.get(run.udayRunId) ??
         0,
     ])
   );

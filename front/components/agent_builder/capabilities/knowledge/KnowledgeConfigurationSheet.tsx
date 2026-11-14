@@ -42,14 +42,14 @@ import {
 import { getMCPServerRequirements } from "@app/lib/actions/mcp_internal_actions/input_configuration";
 import type { MCPServerViewType } from "@app/lib/api/mcp";
 import type { TemplateActionPreset } from "@app/types/assistant/templates";
-import type { MultiPageSheetPage, RegularButtonProps } from "@dust-tt/sparkle";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useLingui } from "@lingui/react/macro";
+import type { MultiPageSheetPage, RegularButtonProps } from "@uday-tt/sparkle";
 import {
   Avatar,
   MultiPageSheet,
   MultiPageSheetContent,
-} from "@dust-tt/sparkle";
-import { zodResolver } from "@hookform/resolvers/zod";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import uniqueId from "lodash/uniqueId";
 import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import {

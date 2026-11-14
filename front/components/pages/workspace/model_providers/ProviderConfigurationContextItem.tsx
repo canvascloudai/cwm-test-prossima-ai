@@ -6,14 +6,14 @@ import type { ByokModelProviderIdType } from "@app/types/assistant/models/types"
 import type { ProviderCredentialType } from "@app/types/provider_credential";
 import { PRETTIFIED_PROVIDER_NAMES } from "@app/types/provider_selection";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   ContentMessage,
   ContextItem,
   Icon,
   InfoCircle,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useState } from "react";
 
 interface ConfigureButtonProps {

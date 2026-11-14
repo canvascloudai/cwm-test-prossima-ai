@@ -17,7 +17,7 @@ export type WorkspaceInvitationPayloadType = z.infer<
 >;
 
 /**
- * Email an invitation (or its reminder) to join a workspace. The invitee usually has no Dust user,
+ * Email an invitation (or its reminder) to join a workspace. The invitee usually has no Uday user,
  * so the email renders in the workspace's locale unless they already have one of their own.
  */
 export function notifyWorkspaceInvitation(

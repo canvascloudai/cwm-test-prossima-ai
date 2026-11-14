@@ -1,5 +1,7 @@
 import { AutomationsFilterPanel } from "@app/components/workspace/analytics/automations/AutomationsFilterPanel";
 import { AutomationsFilterSummary } from "@app/components/workspace/analytics/automations/AutomationsFilterSummary";
+import type { TriggerRowData as BaseTriggerRowData } from "@app/components/workspace/analytics/automations/AutomationsTriggersRowsTable";
+import { AutomationsTriggersRowsTable } from "@app/components/workspace/analytics/automations/AutomationsTriggersRowsTable";
 import type { PoolRowFields } from "@app/components/workspace/analytics/automations/automationsTriggerColumns";
 import {
   agentColumn,
@@ -9,8 +11,6 @@ import {
   poolColumn,
   typeColumn,
 } from "@app/components/workspace/analytics/automations/automationsTriggerColumns";
-import type { TriggerRowData as BaseTriggerRowData } from "@app/components/workspace/analytics/automations/AutomationsTriggersRowsTable";
-import { AutomationsTriggersRowsTable } from "@app/components/workspace/analytics/automations/AutomationsTriggersRowsTable";
 import type { AutomationsFilter } from "@app/components/workspace/analytics/automationsFilter";
 import {
   toUserAutomationsTriggersFilter,
@@ -32,6 +32,8 @@ import type { TriggerExecutionMode } from "@app/types/assistant/triggers";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
 import type { LightWorkspaceType } from "@app/types/user";
 import { isManager } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
+import type { ColumnDef, PaginationState } from "@tanstack/react-table";
 import {
   Button,
   DataTable,
@@ -48,9 +50,7 @@ import {
   Spinner,
   Tooltip,
   Trash01,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
-import type { ColumnDef, PaginationState } from "@tanstack/react-table";
+} from "@uday-tt/sparkle";
 import { useCallback, useMemo, useState } from "react";
 
 const SEARCH_DEBOUNCE_DELAY_MS = 300;
@@ -123,7 +123,7 @@ function RunningCell({
       return <LockedToggle label={t`Disabled following a plan downgrade.`} />;
     default:
       assertNeverAndIgnore(row.status);
-      return <LockedToggle label={t`This automation is managed by Dust.`} />;
+      return <LockedToggle label={t`This automation is managed by Uday.`} />;
   }
 }
 

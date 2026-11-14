@@ -1,7 +1,7 @@
 import type { CellInfo } from "@app/types/cell";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
-import { DUST_US_URL, FRONT_EXTENSION_URL } from "@extension/shared/lib/config";
+import { FRONT_EXTENSION_URL, UDAY_US_URL } from "@extension/shared/lib/config";
 import { generatePKCE } from "@extension/shared/lib/utils";
 import type { StoredTokens } from "@extension/shared/services/auth";
 import {
@@ -57,7 +57,7 @@ const openAndWaitForPopup = async <T>(
         }
       } catch (e) {
         // Ignore errors accessing popup location (cross-origin)
-        console.log("[Dust Auth] Error accessing popup location:", e);
+        console.log("[Uday Auth] Error accessing popup location:", e);
       }
     }, POPUP_CONFIG.CHECK_INTERVAL_MS);
   });
@@ -72,7 +72,7 @@ export class FrontAuthService extends AuthService {
     options: Record<string, string>
   ): Promise<{ code: string }> {
     const queryString = new URLSearchParams(options).toString();
-    const authUrl = `${DUST_US_URL}/api/workos/login?${queryString}`;
+    const authUrl = `${UDAY_US_URL}/api/workos/login?${queryString}`;
 
     const result = await openAndWaitForPopup<{
       code: string;
@@ -134,7 +134,7 @@ export class FrontAuthService extends AuthService {
         );
       }
 
-      const tokensRes = await postWorkOSAuthenticate(DUST_US_URL, {
+      const tokensRes = await postWorkOSAuthenticate(UDAY_US_URL, {
         code: result.code,
         code_verifier: storedCodeVerifier,
       });

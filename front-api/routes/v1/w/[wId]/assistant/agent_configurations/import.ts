@@ -1,8 +1,8 @@
 import { importAgentConfigurationFromJSON } from "@app/lib/api/assistant/configuration/yaml_import";
 import { toAgentConfigurationsWithSkills } from "@app/lib/resources/agent_resource_serialization";
-import type { ImportAgentConfigurationFromYAMLResponseType } from "@dust-tt/client";
 import { publicApiApp } from "@front-api/middlewares/ctx";
 import { apiError, type HandlerResult } from "@front-api/middlewares/utils";
+import type { ImportAgentConfigurationFromYAMLResponseType } from "@uday-tt/client";
 
 /**
  * @swagger

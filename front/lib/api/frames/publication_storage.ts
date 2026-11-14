@@ -178,7 +178,7 @@ function checkPublicFrameFunction({
       new FramePublicationError(
         "invalid_function_artifact",
         `Frame function "${name}" is public, so its manifest entry must declare ` +
-          '`"executionMode": "fast"`. Public functions cannot call Dust tools.'
+          '`"executionMode": "fast"`. Public functions cannot call Uday tools.'
       )
     );
   }
@@ -358,7 +358,7 @@ export function buildFramePublicationContracts({
       return new Err(
         new FramePublicationError(
           "invalid_function_artifact",
-          `Frame function "${fn.name}" calls Dust tools, so its manifest entry must declare ` +
+          `Frame function "${fn.name}" calls Uday tools, so its manifest entry must declare ` +
             '`"executionMode": "durable"`. Fast functions cannot call tools.'
         )
       );

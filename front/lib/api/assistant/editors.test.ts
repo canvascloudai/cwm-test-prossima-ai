@@ -49,7 +49,7 @@ it("serves single, batch, and context editor reads from grants", async () => {
 
 it("reports global agents as having no editor group", async () => {
   const { authenticator } = await createResourceTest({ role: "user" });
-  const globalAgent = await AgentResource.fetchById(authenticator, "dust");
+  const globalAgent = await AgentResource.fetchById(authenticator, "uday");
   assert(globalAgent !== null);
 
   const result = await getAgentEditors(authenticator, globalAgent);

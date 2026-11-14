@@ -29,7 +29,8 @@ import type {
 } from "sequelize";
 import { Op } from "sequelize";
 
-export interface AgentSuggestionResource extends ReadonlyAttributesType<AgentSuggestionModel> {}
+export interface AgentSuggestionResource
+  extends ReadonlyAttributesType<AgentSuggestionModel> {}
 
 /**
  * Resource for managing agent suggestions.
@@ -318,7 +319,7 @@ export class AgentSuggestionResource extends BaseResource<AgentSuggestionModel> 
     auth: Authenticator,
     suggestions: AgentSuggestionResource[]
   ): Promise<Result<number, Error>> {
-    if (!auth.isDustSuperUser()) {
+    if (!auth.isUdaySuperUser()) {
       return new Err(new Error("Only super users can bulk delete suggestions"));
     }
 

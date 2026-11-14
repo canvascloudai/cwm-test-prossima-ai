@@ -6,7 +6,7 @@ import {
   writeThroughCollabSession,
 } from "@app/lib/api/collab/write_through_session";
 import { readStoredText } from "@app/lib/api/documents/comment_signatures";
-import { DustFileSystem } from "@app/lib/api/file_system/dust_file_system";
+import { UdayFileSystem } from "@app/lib/api/file_system/uday_file_system";
 import { writeCanonicalFileContent } from "@app/lib/api/files/file_system_ops";
 import type { Authenticator } from "@app/lib/auth";
 import type { DfmDocument } from "@app/lib/markdown/dfm";
@@ -76,7 +76,7 @@ function collabSessionWriteError({
 function resolveDocumentPath(
   scopedPath: string
 ): Result<string, DfmStoredDocumentError> {
-  const resolvedPath = DustFileSystem.resolveScopedPath(scopedPath);
+  const resolvedPath = UdayFileSystem.resolveScopedPath(scopedPath);
   if (resolvedPath.isErr()) {
     return new Err(fileSystemError(resolvedPath.error));
   }
@@ -91,12 +91,12 @@ function resolveDocumentPath(
   return new Ok(resolvedPath.value);
 }
 
-/** That `dustFs` can read the file and that it exists, without reading it. */
+/** That `udayFs` can read the file and that it exists, without reading it. */
 async function checkDocumentFound(
-  dustFs: DustFileSystem,
+  udayFs: UdayFileSystem,
   scopedPath: string
 ): Promise<Result<void, DfmStoredDocumentError>> {
-  const found = await dustFs.stat(scopedPath);
+  const found = await udayFs.stat(scopedPath);
   if (found.isErr()) {
     return new Err(fileSystemError(found.error));
   }
@@ -132,7 +132,7 @@ function parseDocument(
  * storage has one, and its resolved file path.
  */
 export async function readStoredDocument(
-  dustFs: DustFileSystem,
+  udayFs: UdayFileSystem,
   scopedPath: string
 ): Promise<
   Result<
@@ -150,7 +150,7 @@ export async function readStoredDocument(
     return filePath;
   }
 
-  const read = await readStoredText(dustFs, scopedPath);
+  const read = await readStoredText(udayFs, scopedPath);
   if (read.isErr()) {
     return new Err(fileSystemError(read.error));
   }
@@ -203,13 +203,13 @@ async function applyChange<T, E extends Error>(
  * @cc [owner:tdraier,label:product] document-source-read
  * While a live session holds the document, reading MUST return the session's source in place of
  * the file's, since the file lags the session until its next checkpoint, without reading the file:
- * after the name check of `readStoredDocument`, `dustFs` MUST be able to read the file and the file
+ * after the name check of `readStoredDocument`, `udayFs` MUST be able to read the file and the file
  * MUST exist. Otherwise it MUST return what `readStoredDocument` reads, with its refusals. `agent`
  * is passed on to the session, which shows it reading.
  */
 export async function readCurrentDocumentSource(
   auth: Authenticator,
-  dustFs: DustFileSystem,
+  udayFs: UdayFileSystem,
   scopedPath: string,
   agent?: CollabAgent
 ): Promise<Result<{ source: string }, DfmStoredDocumentError>> {
@@ -222,14 +222,14 @@ export async function readCurrentDocumentSource(
     return new Err(collabSourceError(live.error));
   }
   if (live.value.open) {
-    const found = await checkDocumentFound(dustFs, filePath.value);
+    const found = await checkDocumentFound(udayFs, filePath.value);
     if (found.isErr()) {
       return found;
     }
     return new Ok({ source: live.value.source });
   }
 
-  const read = await readStoredDocument(dustFs, scopedPath);
+  const read = await readStoredDocument(udayFs, scopedPath);
   if (read.isErr()) {
     return read;
   }
@@ -251,7 +251,7 @@ export async function readCurrentDocumentSource(
  */
 export async function writeDocumentChange<T, E extends Error>(
   auth: Authenticator,
-  dustFs: DustFileSystem,
+  udayFs: UdayFileSystem,
   scopedPath: string,
   change: DocumentChange<T, E>,
   agent?: CollabAgent
@@ -262,11 +262,11 @@ export async function writeDocumentChange<T, E extends Error>(
   }
 
   for (let attempt = 0; attempt < MAX_WRITE_ATTEMPTS; attempt++) {
-    const live = await writeThroughCollabSession(auth, dustFs, {
+    const live = await writeThroughCollabSession(auth, udayFs, {
       filePath: filePath.value,
       agent,
       change: async (source) => {
-        const found = await checkDocumentFound(dustFs, filePath.value);
+        const found = await checkDocumentFound(udayFs, filePath.value);
         if (found.isErr()) {
           return found;
         }
@@ -299,7 +299,7 @@ export async function writeDocumentChange<T, E extends Error>(
       return new Ok(live.value.value);
     }
 
-    const read = await readStoredDocument(dustFs, scopedPath);
+    const read = await readStoredDocument(udayFs, scopedPath);
     if (read.isErr()) {
       return read;
     }
@@ -326,7 +326,7 @@ export async function writeDocumentChange<T, E extends Error>(
 
     const written = await writeCanonicalFileContent(
       auth,
-      dustFs,
+      udayFs,
       scopedPath,
       Buffer.from(changed.value.serialized, "utf8"),
       undefined,

@@ -1,9 +1,9 @@
-import { getSkillDisplayDescription } from "@app/lib/dust_provided_descriptions";
 import { getSkillAvatarIcon } from "@app/lib/skill";
 import { useSearchSkills } from "@app/lib/swr/skill_configurations";
+import { getSkillDisplayDescription } from "@app/lib/uday_provided_descriptions";
 import type { LightWorkspaceType } from "@app/types/user";
-import { Button, Spinner, Tooltip } from "@dust-tt/sparkle";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { Button, Spinner, Tooltip } from "@uday-tt/sparkle";
 import { useState } from "react";
 
 const DISCOVERABLE_SKILLS_PAGE_SIZE = 50;

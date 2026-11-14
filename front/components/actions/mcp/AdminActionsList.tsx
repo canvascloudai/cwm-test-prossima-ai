@@ -19,10 +19,6 @@ import { getAvatar } from "@app/lib/actions/mcp_icons";
 import type { DefaultRemoteMCPServerConfig } from "@app/lib/actions/mcp_internal_actions/remote_servers";
 import type { MCPServerType, MCPServerViewLightType } from "@app/lib/api/mcp";
 import { formatTimestampToFriendlyDate } from "@app/lib/client/friendly_date";
-import {
-  getMCPServerDisplayDescription,
-  getMcpServerViewDisplayDescription,
-} from "@app/lib/dust_provided_descriptions";
 import { getActiveLocale } from "@app/lib/i18n/active_locale";
 import { compareStrings, formatList } from "@app/lib/i18n/format";
 import { filterMCPServer } from "@app/lib/mcp";
@@ -33,13 +29,19 @@ import {
   useMCPServersUsage,
 } from "@app/lib/swr/mcp_servers";
 import { useSpacesAsAdmin } from "@app/lib/swr/spaces";
+import {
+  getMCPServerDisplayDescription,
+  getMcpServerViewDisplayDescription,
+} from "@app/lib/uday_provided_descriptions";
 import type {
   AgentsAndSkillsUsageType,
   AgentsUsageType,
 } from "@app/types/data_source";
 import type { SpaceType } from "@app/types/space";
 import type { LightWorkspaceType, UserType } from "@app/types/user";
-import type { DataTableSkeletonCellProps } from "@dust-tt/sparkle";
+import { Trans, useLingui } from "@lingui/react/macro";
+import type { CellContext, ColumnDef } from "@tanstack/react-table";
+import type { DataTableSkeletonCellProps } from "@uday-tt/sparkle";
 import {
   AlertCircle,
   AvatarCellSkeleton,
@@ -51,9 +53,7 @@ import {
   LoadingBlock,
   TextCellSkeleton,
   Tooltip,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
-import type { CellContext, ColumnDef } from "@tanstack/react-table";
+} from "@uday-tt/sparkle";
 import { useMemo, useState } from "react";
 
 type RowData = {

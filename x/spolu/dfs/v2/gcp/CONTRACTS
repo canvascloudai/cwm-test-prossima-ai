@@ -1,5 +1,5 @@
-@cc [owner:spolu,label:security;operations] dust-dev-only
-Cloud commands MUST explicitly target dust-dev. Host setup MUST verify the GCE metadata project and
+@cc [owner:spolu,label:security;operations] uday-dev-only
+Cloud commands MUST explicitly target uday-dev. Host setup MUST verify the GCE metadata project and
 allowlisted dfs-v2-spolu instance identity before mutations. Cloud resource creation and deletion
 MUST remain manual user actions; setup scripts MUST NOT provision or delete cloud resources.
 

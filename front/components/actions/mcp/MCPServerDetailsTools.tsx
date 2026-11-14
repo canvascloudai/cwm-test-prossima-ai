@@ -17,6 +17,8 @@ import {
 } from "@app/lib/actions/tool_stakes_descriptions";
 import type { MCPServerViewType } from "@app/lib/api/mcp";
 import { asDisplayName } from "@app/types/shared/utils/string_utils";
+import { plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Check,
@@ -35,9 +37,7 @@ import {
   SearchInput,
   SliderToggle,
   XClose,
-} from "@dust-tt/sparkle";
-import { plural } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useFormContext } from "react-hook-form";
 
@@ -196,7 +196,7 @@ interface MCPServerDetailsToolsProps {
 
 /**
  * Every operation the server exposes, each one switchable and carrying the stake
- * level that decides whether Dust asks before running it. A real MCP server
+ * level that decides whether Uday asks before running it. A real MCP server
  * declares dozens, hence the search and the per-row selection: batch actions
  * apply to the selection even when the search hides some selected tools.
  */

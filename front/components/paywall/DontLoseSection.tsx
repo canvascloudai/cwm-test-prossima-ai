@@ -1,5 +1,7 @@
 import { useAgentConfigurations } from "@app/lib/swr/assistants";
 import type { WorkspaceType } from "@app/types/user";
+import { plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   CloudArrowLeftRight,
   Icon,
@@ -7,9 +9,7 @@ import {
   MessageChatSquare,
   Robot,
   Stars02,
-} from "@dust-tt/sparkle";
-import { plural } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import type { ComponentType } from "react";
 
 interface DontLoseSectionProps {

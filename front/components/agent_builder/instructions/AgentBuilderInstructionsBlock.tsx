@@ -1,27 +1,27 @@
 import { useAgentBuilderContext } from "@app/components/agent_builder/AgentBuilderContext";
-import type { AgentBuilderFormData } from "@app/components/agent_builder/agentBuilderFormSchema";
 import { AgentBuilderSectionContainer } from "@app/components/agent_builder/AgentBuilderSectionContainer";
 import { AgentBuilderSimilarAgentsSection } from "@app/components/agent_builder/AgentBuilderSimilarAgentsSection";
+import type { AgentBuilderFormData } from "@app/components/agent_builder/agentBuilderFormSchema";
 import { AdvancedSettings } from "@app/components/agent_builder/instructions/AdvancedSettings";
 import { AgentBuilderInstructionsEditor } from "@app/components/agent_builder/instructions/AgentBuilderInstructionsEditor";
 import { AgentInstructionsHistory } from "@app/components/agent_builder/instructions/AgentInstructionsHistory";
 import { formatDate, formatTime } from "@app/lib/i18n/format";
 import { useAgentConfigurationHistory } from "@app/lib/swr/assistants";
 import type { LightAgentConfigurationType } from "@app/types/assistant/agent";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Label,
   RefreshCw02,
   Separator,
   XClose,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useState } from "react";
 import { useFormContext } from "react-hook-form";
 
 const DEFAULT_INSTRUCTIONS_HISTORY_LIMIT = 50;
 const INSTRUCTIONS_HISTORY_LIMIT_STORAGE_KEY =
-  "dust_instructions_history_limit";
+  "uday_instructions_history_limit";
 
 function readInstructionsHistoryLimit(): number {
   if (typeof window === "undefined") {
@@ -39,9 +39,9 @@ function readInstructionsHistoryLimit(): number {
 }
 
 // Escape hatch for users who want a higher limit They can run e.g.
-// localStorage.setItem("dust_instructions_history_limit", "100")
+// localStorage.setItem("uday_instructions_history_limit", "100")
 // And to go back to default:
-// localStorage.removeItem("dust_instructions_history_limit")
+// localStorage.removeItem("uday_instructions_history_limit")
 const INSTRUCTIONS_HISTORY_LIMIT = readInstructionsHistoryLimit();
 
 interface AgentBuilderInstructionsBlockProps {

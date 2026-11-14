@@ -1,7 +1,7 @@
 import { useJoinPod } from "@app/lib/swr/pods";
 import type { LightWorkspaceType } from "@app/types/user";
-import { Button, EmptyCTA } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { Button, EmptyCTA } from "@uday-tt/sparkle";
 import { useState } from "react";
 
 interface PodJoinCTAProps {

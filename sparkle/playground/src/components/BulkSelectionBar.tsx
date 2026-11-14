@@ -1,4 +1,4 @@
-import { Button, cn, Hoverable } from "@dust-tt/sparkle";
+import { Button, cn, Hoverable } from "@uday-tt/sparkle";
 import type { ReactNode } from "react";
 
 interface BulkSelectionBarProps {

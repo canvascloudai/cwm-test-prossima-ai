@@ -4,9 +4,9 @@ import {
 } from "@app/components/workspace/CreditLimitInput";
 import type { GroupRow } from "@app/components/workspace/member_spend_limit_helpers";
 import { formatNumber } from "@app/lib/i18n/format";
-import { DataTable } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
 import type { ColumnDef } from "@tanstack/react-table";
+import { DataTable } from "@uday-tt/sparkle";
 import { useMemo } from "react";
 
 interface MemberGroupLimitTableProps {

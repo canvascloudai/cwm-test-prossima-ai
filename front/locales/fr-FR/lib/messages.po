@@ -282,8 +282,8 @@ msgid "This model is disabled."
 msgstr "Ce modèle est désactivé."
 
 #: front/lib/api_error_messages.ts
-msgid "This Dust agent couldn't be updated."
-msgstr "Impossible de mettre à jour cet agent Dust."
+msgid "This Uday agent couldn't be updated."
+msgstr "Impossible de mettre à jour cet agent Uday."
 
 #: front/lib/api_error_messages.ts
 msgid "The billing product is invalid."
@@ -1134,8 +1134,8 @@ msgid "This Frame uses files that can't be verified."
 msgstr "Ce Frame utilise des fichiers qui ne peuvent pas être vérifiés."
 
 #: front/lib/api_error_messages.ts
-msgid "This Frame must be created or updated by a user signed in to Dust."
-msgstr "Ce Frame doit être créé ou mis à jour par un utilisateur connecté à Dust."
+msgid "This Frame must be created or updated by a user signed in to Uday."
+msgstr "Ce Frame doit être créé ou mis à jour par un utilisateur connecté à Uday."
 
 #: front/lib/api_error_messages.ts
 msgid "A file or folder with this name already exists."
@@ -1354,8 +1354,8 @@ msgid "Payment setup hasn't completed."
 msgstr "La configuration du paiement n’est pas terminée."
 
 #: front/lib/api_error_messages.ts
-msgid "Enterprise workspaces can't buy credits here. Contact your Dust sales representative."
-msgstr "Les workspaces Enterprise ne peuvent pas acheter de crédits ici. Contactez votre interlocuteur commercial Dust."
+msgid "Enterprise workspaces can't buy credits here. Contact your Uday sales representative."
+msgstr "Les workspaces Enterprise ne peuvent pas acheter de crédits ici. Contactez votre interlocuteur commercial Uday."
 
 #: front/lib/api_error_messages.ts
 msgid "No billing account was found for this workspace. Contact support."
@@ -1414,8 +1414,8 @@ msgid "Each redirect URI must be unique and include a scheme, such as https://."
 msgstr "Chaque URI de redirection doit être unique et inclure un schéma, comme https://."
 
 #: front/lib/api_error_messages.ts
-msgid "This trigger's status is managed by Dust and can't be changed."
-msgstr "Le statut de ce déclencheur est géré par Dust et ne peut pas être modifié."
+msgid "This trigger's status is managed by Uday and can't be changed."
+msgstr "Le statut de ce déclencheur est géré par Uday et ne peut pas être modifié."
 
 #: front/lib/api_error_messages.ts
 msgid "Too many automations are selected. Select fewer and try again."
@@ -1510,14 +1510,14 @@ msgid "Message: {rawMessage}"
 msgstr "Message : {rawMessage}"
 
 #: front/lib/connector_providers_ui.ts
-msgid "Dust indexes pages in selected global spaces without any view restrictions. If a page, or its parent pages, have view restrictions, it won't be indexed."
-msgstr "Dust indexe les pages des espaces globaux sélectionnés qui n’ont aucune restriction de lecture. Si une page, ou l’une de ses pages parentes, a des restrictions de lecture, elle ne sera pas indexée."
+msgid "Uday indexes pages in selected global spaces without any view restrictions. If a page, or its parent pages, have view restrictions, it won't be indexed."
+msgstr "Uday indexe les pages des espaces globaux sélectionnés qui n’ont aucune restriction de lecture. Si une page, ou l’une de ses pages parentes, a des restrictions de lecture, elle ne sera pas indexée."
 
 #: front/lib/connector_providers_ui.ts
 msgid "You cannot select another Confluence domain.\n"
-"Please contact us at support@dust.tt if you initially selected the wrong domain."
+"Please contact us at ashish@prossimatech.com if you initially selected the wrong domain."
 msgstr "Vous ne pouvez pas sélectionner un autre domaine Confluence.\n"
-"Contactez-nous à support@dust.tt si vous avez sélectionné le mauvais domaine au départ."
+"Contactez-nous à ashish@prossimatech.com si vous avez sélectionné le mauvais domaine au départ."
 
 #: front/lib/connector_providers_ui.ts
 msgid "Select pages"
@@ -1529,37 +1529,37 @@ msgstr "Les fichiers externes et le contenu derrière les liens ne sont pas inde
 
 #: front/lib/connector_providers_ui.ts
 msgid "You cannot select another Notion workspace.\n"
-"Please contact us at support@dust.tt if you initially selected a wrong workspace."
+"Please contact us at ashish@prossimatech.com if you initially selected a wrong workspace."
 msgstr "Vous ne pouvez pas sélectionner un autre workspace Notion.\n"
-"Contactez-nous à support@dust.tt si vous avez sélectionné le mauvais workspace au départ."
+"Contactez-nous à ashish@prossimatech.com si vous avez sélectionné le mauvais workspace au départ."
 
 #: front/lib/connector_providers_ui.ts
 msgid "Synchronized content"
 msgstr "Contenu synchronisé"
 
 #: front/lib/connector_providers_ui.ts
-msgid "Files with empty text content or with more than 750KB of extracted text are ignored. By default, PDF files are not indexed. Email us at support@dust.tt to enable PDF indexing."
-msgstr "Les fichiers sans contenu texte ou avec plus de 750 Ko de texte extrait sont ignorés. Par défaut, les fichiers PDF ne sont pas indexés. Écrivez-nous à support@dust.tt pour activer l’indexation des PDF."
+msgid "Files with empty text content or with more than 750KB of extracted text are ignored. By default, PDF files are not indexed. Email us at ashish@prossimatech.com to enable PDF indexing."
+msgstr "Les fichiers sans contenu texte ou avec plus de 750 Ko de texte extrait sont ignorés. Par défaut, les fichiers PDF ne sont pas indexés. Écrivez-nous à ashish@prossimatech.com pour activer l’indexation des PDF."
 
 #: front/lib/connector_providers_ui.ts
 msgid "You cannot select another Google Drive domain.\n"
-"Please contact us at support@dust.tt if you initially selected a wrong shared Drive."
+"Please contact us at ashish@prossimatech.com if you initially selected a wrong shared Drive."
 msgstr "Vous ne pouvez pas sélectionner un autre domaine Google Drive.\n"
-"Contactez-nous à support@dust.tt si vous avez sélectionné le mauvais Drive partagé au départ."
+"Contactez-nous à ashish@prossimatech.com si vous avez sélectionné le mauvais Drive partagé au départ."
 
 #: front/lib/connector_providers_ui.ts
 msgid "Select folders and files"
 msgstr "Sélectionner des dossiers et des fichiers"
 
 #: front/lib/connector_providers_ui.ts
-msgid "When enabled, PDF documents from your Google Drive will be synced and processed by Dust."
-msgstr "Une fois l’option activée, les documents PDF de votre Google Drive seront synchronisés et traités par Dust."
+msgid "When enabled, PDF documents from your Google Drive will be synced and processed by Uday."
+msgstr "Une fois l’option activée, les documents PDF de votre Google Drive seront synchronisés et traités par Uday."
 
 #: front/lib/connector_providers_ui.ts
 msgid "You cannot select another Slack team.\n"
-"Please contact us at support@dust.tt if you initially selected the wrong team."
+"Please contact us at ashish@prossimatech.com if you initially selected the wrong team."
 msgstr "Vous ne pouvez pas sélectionner une autre équipe Slack.\n"
-"Contactez-nous à support@dust.tt si vous avez sélectionné la mauvaise équipe au départ."
+"Contactez-nous à ashish@prossimatech.com si vous avez sélectionné la mauvaise équipe au départ."
 
 #: front/lib/connector_providers_ui.ts
 msgid "Select channels"
@@ -1570,46 +1570,46 @@ msgid "N/A"
 msgstr "N/A"
 
 #: front/lib/connector_providers_ui.ts
-msgid "Dust gathers data from issues, discussions, and pull-requests (top-level discussion, but not in-code comments). It synchronizes your code only if enabled. At this time, Dust cannot sync code repositories over 10GB, or individual files over 4MB. Please contact support@dust.tt if you need to sync larger repositories."
-msgstr "Dust collecte les données des issues, des discussions et des pull requests (discussion principale, mais pas les commentaires dans le code). Votre code n’est synchronisé que si l’option est activée. Pour l’instant, Dust ne peut pas synchroniser les dépôts de plus de 10 Go, ni les fichiers de plus de 4 Mo. Contactez support@dust.tt si vous devez synchroniser des dépôts plus volumineux."
+msgid "Uday gathers data from issues, discussions, and pull-requests (top-level discussion, but not in-code comments). It synchronizes your code only if enabled. At this time, Uday cannot sync code repositories over 10GB, or individual files over 4MB. Please contact ashish@prossimatech.com if you need to sync larger repositories."
+msgstr "Uday collecte les données des issues, des discussions et des pull requests (discussion principale, mais pas les commentaires dans le code). Votre code n’est synchronisé que si l’option est activée. Pour l’instant, Uday ne peut pas synchroniser les dépôts de plus de 10 Go, ni les fichiers de plus de 4 Mo. Contactez ashish@prossimatech.com si vous devez synchroniser des dépôts plus volumineux."
 
 #: front/lib/connector_providers_ui.ts
 msgid "You cannot select another GitHub organization.\n"
-"Please contact us at support@dust.tt if you initially selected a wrong organization or if you completely uninstalled the GitHub app."
+"Please contact us at ashish@prossimatech.com if you initially selected a wrong organization or if you completely uninstalled the GitHub app."
 msgstr "Vous ne pouvez pas sélectionner une autre organisation GitHub.\n"
-"Contactez-nous à support@dust.tt si vous avez sélectionné la mauvaise organisation au départ ou si vous avez complètement désinstallé l’application GitHub."
+"Contactez-nous à ashish@prossimatech.com si vous avez sélectionné la mauvaise organisation au départ ou si vous avez complètement désinstallé l’application GitHub."
 
 #: front/lib/connector_providers_ui.ts
 msgid "Authorized content"
 msgstr "Contenu autorisé"
 
 #: front/lib/connector_providers_ui.ts
-msgid "Dust will index only the conversations from the selected Teams that were initiated within the past 90 days and concluded (marked as closed). For the Help Center data, Dust will index every Article published within a selected Collection."
-msgstr "Dust indexera uniquement les conversations des équipes sélectionnées qui ont été ouvertes au cours des 90 derniers jours et terminées (marquées comme fermées). Pour les données du centre d’aide, Dust indexera chaque article publié dans une collection sélectionnée."
+msgid "Uday will index only the conversations from the selected Teams that were initiated within the past 90 days and concluded (marked as closed). For the Help Center data, Uday will index every Article published within a selected Collection."
+msgstr "Uday indexera uniquement les conversations des équipes sélectionnées qui ont été ouvertes au cours des 90 derniers jours et terminées (marquées comme fermées). Pour les données du centre d’aide, Uday indexera chaque article publié dans une collection sélectionnée."
 
 #: front/lib/connector_providers_ui.ts
 msgid "You cannot select another Intercom workspace.\n"
-"Please contact us at support@dust.tt if you initially selected a wrong workspace."
+"Please contact us at ashish@prossimatech.com if you initially selected a wrong workspace."
 msgstr "Vous ne pouvez pas sélectionner un autre workspace Intercom.\n"
-"Contactez-nous à support@dust.tt si vous avez sélectionné le mauvais workspace au départ."
+"Contactez-nous à ashish@prossimatech.com si vous avez sélectionné le mauvais workspace au départ."
 
 #: front/lib/connector_providers_ui.ts
-msgid "Dust will only index documents accessible to the account used when making the connection. Only organizational accounts are supported (Sharepoint). At the time, OneDrive cannot be synced."
-msgstr "Dust indexera uniquement les documents accessibles au compte utilisé pour la connexion. Seuls les comptes d’organisation sont pris en charge (SharePoint). Pour le moment, OneDrive ne peut pas être synchronisé."
+msgid "Uday will only index documents accessible to the account used when making the connection. Only organizational accounts are supported (Sharepoint). At the time, OneDrive cannot be synced."
+msgstr "Uday indexera uniquement les documents accessibles au compte utilisé pour la connexion. Seuls les comptes d’organisation sont pris en charge (SharePoint). Pour le moment, OneDrive ne peut pas être synchronisé."
 
 #: front/lib/connector_providers_ui.ts
 msgid "You cannot select another Microsoft account.\n"
-"Please contact us at support@dust.tt if you initially selected a wrong account."
+"Please contact us at ashish@prossimatech.com if you initially selected a wrong account."
 msgstr "Vous ne pouvez pas sélectionner un autre compte Microsoft.\n"
-"Contactez-nous à support@dust.tt si vous avez sélectionné le mauvais compte au départ."
+"Contactez-nous à ashish@prossimatech.com si vous avez sélectionné le mauvais compte au départ."
 
 #: front/lib/connector_providers_ui.ts
 msgid "Select the folder to enable file synchronization."
 msgstr "Sélectionnez le dossier pour activer la synchronisation des fichiers."
 
 #: front/lib/connector_providers_ui.ts
-msgid "When enabled, PDF documents from your Microsoft OneDrive and SharePoint will be synced and processed by Dust."
-msgstr "Une fois l’option activée, les documents PDF de vos espaces Microsoft OneDrive et SharePoint seront synchronisés et traités par Dust."
+msgid "When enabled, PDF documents from your Microsoft OneDrive and SharePoint will be synced and processed by Uday."
+msgstr "Une fois l’option activée, les documents PDF de vos espaces Microsoft OneDrive et SharePoint seront synchronisés et traités par Uday."
 
 #: front/lib/connector_providers_ui.ts
 msgid "Bot must be enabled in organization settings."
@@ -1617,9 +1617,9 @@ msgstr "Le bot doit être activé dans les paramètres de l’organisation."
 
 #: front/lib/connector_providers_ui.ts
 msgid "You cannot select another Microsoft tenant.\n"
-"Please contact us at support@dust.tt if you initially selected a wrong tenant."
+"Please contact us at ashish@prossimatech.com if you initially selected a wrong tenant."
 msgstr "Vous ne pouvez pas sélectionner un autre tenant Microsoft.\n"
-"Contactez-nous à support@dust.tt si vous avez sélectionné le mauvais tenant au départ."
+"Contactez-nous à ashish@prossimatech.com si vous avez sélectionné le mauvais tenant au départ."
 
 #: front/lib/connector_providers_ui.ts
 msgid "Bot configuration"
@@ -1638,14 +1638,14 @@ msgid "Select tables"
 msgstr "Sélectionner des tables"
 
 #: front/lib/connector_providers_ui.ts
-msgid "Dust will index the content accessible to the authorized account only. Attachments are not indexed."
-msgstr "Dust indexera uniquement le contenu accessible au compte autorisé. Les pièces jointes ne sont pas indexées."
+msgid "Uday will index the content accessible to the authorized account only. Attachments are not indexed."
+msgstr "Uday indexera uniquement le contenu accessible au compte autorisé. Les pièces jointes ne sont pas indexées."
 
 #: front/lib/connector_providers_ui.ts
 msgid "You cannot select another Zendesk workspace.\n"
-"Please contact us at support@dust.tt if you initially selected a wrong workspace."
+"Please contact us at ashish@prossimatech.com if you initially selected a wrong workspace."
 msgstr "Vous ne pouvez pas sélectionner un autre workspace Zendesk.\n"
-"Contactez-nous à support@dust.tt si vous avez sélectionné le mauvais workspace au départ."
+"Contactez-nous à ashish@prossimatech.com si vous avez sélectionné le mauvais workspace au départ."
 
 #: front/lib/connector_providers_ui.ts
 msgid "You cannot change the BigQuery project. Please add a new BigQuery connection instead."
@@ -1656,40 +1656,40 @@ msgid "You cannot change the Salesforce instance URL. Please add a new Salesforc
 msgstr "Vous ne pouvez pas modifier l’URL de l’instance Salesforce. Ajoutez plutôt une nouvelle connexion Salesforce."
 
 #: front/lib/connector_providers_ui.ts
-msgid "OAuth requires Gong administrator access. All transcripts from the workspace will be synchronized with Dust, except those marked as private in Gong. A Permission Profile can be selected to restrict synced calls to participants from that profile."
-msgstr "OAuth nécessite un accès administrateur Gong. Toutes les transcriptions du workspace seront synchronisées avec Dust, sauf celles marquées comme privées dans Gong. Vous pouvez sélectionner un profil d’autorisations pour limiter les appels synchronisés aux participants de ce profil."
+msgid "OAuth requires Gong administrator access. All transcripts from the workspace will be synchronized with Uday, except those marked as private in Gong. A Permission Profile can be selected to restrict synced calls to participants from that profile."
+msgstr "OAuth nécessite un accès administrateur Gong. Toutes les transcriptions du workspace seront synchronisées avec Uday, sauf celles marquées comme privées dans Gong. Vous pouvez sélectionner un profil d’autorisations pour limiter les appels synchronisés aux participants de ce profil."
 
 #: front/lib/connector_providers_ui.ts
 msgid "You cannot change the Gong account. Please add a new Gong connection instead."
 msgstr "Vous ne pouvez pas modifier le compte Gong. Ajoutez plutôt une nouvelle connexion Gong."
 
 #: front/lib/connector_providers_ui.ts
-msgid "You cannot change the Dust Pod. Please add a new Dust Pod connection instead."
-msgstr "Vous ne pouvez pas modifier le Pod Dust. Ajoutez plutôt une nouvelle connexion Pod Dust."
+msgid "You cannot change the Uday Pod. Please add a new Uday Pod connection instead."
+msgstr "Vous ne pouvez pas modifier le Pod Uday. Ajoutez plutôt une nouvelle connexion Pod Uday."
 
 #: front/lib/dust_provided_descriptions.ts
 msgid "An agent with context on your company data."
 msgstr "Un agent qui a accès au contexte des données de votre entreprise."
 
 #: front/lib/dust_provided_descriptions.ts
-msgid "Dust with no tools, skills, or company knowledge by default. Add capabilities to the conversation as needed."
-msgstr "Dust sans outils, compétences ni connaissances de l’entreprise par défaut. Ajoutez des capacités à la conversation selon vos besoins."
+msgid "Uday with no tools, skills, or company knowledge by default. Add capabilities to the conversation as needed."
+msgstr "Uday sans outils, compétences ni connaissances de l’entreprise par défaut. Ajoutez des capacités à la conversation selon vos besoins."
 
 #: front/lib/dust_provided_descriptions.ts
 msgid "Conducts comprehensive, in-depth analysis across all company data, databases, and web sources—thorough investigation that may take several minutes."
 msgstr "Mène une analyse complète et approfondie de toutes les données de l’entreprise, des bases de données et des sources web. Une recherche minutieuse qui peut prendre plusieurs minutes."
 
 #: front/lib/dust_provided_descriptions.ts
-msgid "Help on how to use Dust"
-msgstr "Aide sur l’utilisation de Dust"
+msgid "Help on how to use Uday"
+msgstr "Aide sur l’utilisation de Uday"
 
 #: front/lib/dust_provided_descriptions.ts
 msgid "Agent for admins and managers that answers questions about how your workspace is being used."
 msgstr "Agent pour les administrateurs et les managers qui répond aux questions sur l’utilisation de votre workspace."
 
 #: front/lib/dust_provided_descriptions.ts
-msgid "Get a recommendation for the next best action to get more value from Dust"
-msgstr "Obtenez une recommandation sur la prochaine action à mener pour tirer le meilleur parti de Dust"
+msgid "Get a recommendation for the next best action to get more value from Uday"
+msgstr "Obtenez une recommandation sur la prochaine action à mener pour tirer le meilleur parti de Uday"
 
 #: front/lib/dust_provided_descriptions.ts
 msgid "Let this agent propose improvements to your Skills from a conversation, as suggestions for their editors to review."
@@ -1748,8 +1748,8 @@ msgid "Deprecated: use the \"Build Agents and Skills\" skill instead. Let this a
 msgstr "Obsolète : utilisez plutôt la compétence « Build Agents and Skills ». Permet à cet agent de créer et d’améliorer des compétences réutilisables pour votre workspace."
 
 #: front/lib/dust_provided_descriptions.ts
-msgid "Get help with Dust using public docs, open-source issues, and community knowledge."
-msgstr "Obtenez de l’aide sur Dust grâce à la documentation publique, aux issues open source et aux connaissances de la communauté."
+msgid "Get help with Uday using public docs, open-source issues, and community knowledge."
+msgstr "Obtenez de l’aide sur Uday grâce à la documentation publique, aux issues open source et aux connaissances de la communauté."
 
 #: front/lib/dust_provided_descriptions.ts
 msgid "Analyze how your workspace is used: who and what consumes credits and drives activity, headline figures, and trends over time."
@@ -1804,8 +1804,8 @@ msgid "Load complete content for full context up to memory limits. Note: won't i
 msgstr "Charger l’intégralité du contenu pour un contexte complet, dans la limite de la mémoire. Remarque : n’inclut pas les données des feuilles de calcul et des tables."
 
 #: front/lib/dust_provided_descriptions.ts
-msgid "Run Dust Apps with specified parameters."
-msgstr "Exécuter des apps Dust avec les paramètres indiqués."
+msgid "Run Uday Apps with specified parameters."
+msgstr "Exécuter des apps Uday avec les paramètres indiqués."
 
 #: front/lib/dust_provided_descriptions.ts
 msgid "Access workspace pages, databases and datasources."

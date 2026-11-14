@@ -1,6 +1,6 @@
 import type { ModelTierPickerOption } from "@app/lib/client/model_tier_options";
 import { getModelTierPickerLabel } from "@app/lib/client/model_tier_options";
-import type { ButtonVariantType } from "@dust-tt/sparkle";
+import type { ButtonVariantType } from "@uday-tt/sparkle";
 import {
   Button,
   DropdownMenu,
@@ -8,7 +8,7 @@ import {
   DropdownMenuContent,
   DropdownMenuTrigger,
   Spinner,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 
 interface ModelTierPickerDropdownProps {
   selectedValue: string;

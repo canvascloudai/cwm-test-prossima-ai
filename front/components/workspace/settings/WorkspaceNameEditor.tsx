@@ -2,6 +2,7 @@ import { AdminSectionAnchor } from "@app/components/layouts/AdminSectionAnchor";
 import { ADMIN_SECTION_IDS } from "@app/lib/admin/adminSectionIds";
 import { clientFetch } from "@app/lib/egress/client";
 import type { WorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Edit04,
@@ -14,8 +15,7 @@ import {
   SheetFooter,
   SheetHeader,
   SheetTitle,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useCallback, useEffect, useState } from "react";
 
 export function WorkspaceNameEditor({ owner }: { owner: WorkspaceType }) {

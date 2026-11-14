@@ -18,7 +18,8 @@ function oauthAPI(): OAuthAPI {
   return new OAuthAPI(config.getOAuthAPIConfig(), logger);
 }
 
-export interface DfsTenantResource extends ReadonlyAttributesType<DfsTenantModel> {}
+export interface DfsTenantResource
+  extends ReadonlyAttributesType<DfsTenantModel> {}
 
 /**
  * The dfs tenant of a workspace: the oauth credential holding its tenant key and its stored root

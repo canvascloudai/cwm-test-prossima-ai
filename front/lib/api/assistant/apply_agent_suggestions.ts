@@ -44,7 +44,7 @@ import {
   applyInstructionEditsToHtml,
   convertMarkdownToBlockHtml,
 } from "@app/lib/editor/skill_instructions_html";
-import { DustError } from "@app/lib/error";
+import { UdayError } from "@app/lib/error";
 import { getModelsForAuth } from "@app/lib/model_tiers/enabled_models";
 import type { AgentAuditOptions } from "@app/lib/resources/agent_resource";
 import { AgentResource } from "@app/lib/resources/agent_resource";
@@ -81,7 +81,7 @@ import type { TagType } from "@app/types/tag";
 import type { UserType } from "@app/types/user";
 
 export type ApplyAgentSuggestionsError =
-  | DustError<
+  | UdayError<
       | "active_custom_agent_required"
       | "agent_already_created"
       | "agent_configuration_not_found"
@@ -153,7 +153,7 @@ async function resolveCreateSuggestion(
 ): Promise<Result<ResolvedAgentChange, ApplyAgentSuggestionsError>> {
   if (agent.status !== "pending") {
     return new Err(
-      new DustError(
+      new UdayError(
         "agent_already_created",
         "The agent this suggestion targets has already been created."
       )
@@ -178,7 +178,7 @@ async function resolveCreateSuggestion(
   );
   if (converted.isErr()) {
     return new Err(
-      new DustError("agent_suggestion_not_applicable", converted.error.message)
+      new UdayError("agent_suggestion_not_applicable", converted.error.message)
     );
   }
 
@@ -239,7 +239,7 @@ function resolveDeleteSuggestion(
 ): Result<ResolvedAgentChange, ApplyAgentSuggestionsError> {
   if (agent.status !== "active") {
     return new Err(
-      new DustError(
+      new UdayError(
         "active_custom_agent_required",
         "Only an active agent can be deleted."
       )
@@ -339,7 +339,7 @@ async function resolveToolsEdits(
     const removal = checkToolRemoval(toolId, suggestable, currentActions);
     if (removal.isErr()) {
       return new Err(
-        new DustError("agent_suggestion_not_applicable", removal.error)
+        new UdayError("agent_suggestion_not_applicable", removal.error)
       );
     }
   }
@@ -351,7 +351,7 @@ async function resolveToolsEdits(
     const addition = checkToolAddition(toolId, suggestable);
     if (addition.isErr()) {
       return new Err(
-        new DustError("agent_suggestion_not_applicable", addition.error)
+        new UdayError("agent_suggestion_not_applicable", addition.error)
       );
     }
     actions.push(
@@ -402,7 +402,7 @@ async function resolveSubAgentsEdits(
     const removal = checkSubAgentRemoval(subAgentId, currentActions);
     if (removal.isErr()) {
       return new Err(
-        new DustError("agent_suggestion_not_applicable", removal.error)
+        new UdayError("agent_suggestion_not_applicable", removal.error)
       );
     }
   }
@@ -416,7 +416,7 @@ async function resolveSubAgentsEdits(
     const runAgentTool = await fetchRunAgentTool(auth);
     if (!runAgentTool) {
       return new Err(
-        new DustError(
+        new UdayError(
           "mcp_server_view_not_found",
           "The tool to run sub-agents is not available."
         )
@@ -432,7 +432,7 @@ async function resolveSubAgentsEdits(
         : checkSubAgentAddition(subAgentId, suggestable, { agentId });
       if (addition.isErr()) {
         return new Err(
-          new DustError("agent_suggestion_not_applicable", addition.error)
+          new UdayError("agent_suggestion_not_applicable", addition.error)
         );
       }
       actions.push(
@@ -487,7 +487,7 @@ async function resolveSkillsEdits(
     const addition = checkSkillAddition(skillId, suggestable);
     if (addition.isErr()) {
       return new Err(
-        new DustError("agent_suggestion_not_applicable", addition.error)
+        new UdayError("agent_suggestion_not_applicable", addition.error)
       );
     }
   }
@@ -730,7 +730,7 @@ async function resolveAgentEdits(
 ): Promise<Result<ResolvedAgentChange, ApplyAgentSuggestionsError>> {
   if (agent.scope === "global" || agent.status !== "active") {
     return new Err(
-      new DustError(
+      new UdayError(
         "active_custom_agent_required",
         "Archived and global agents cannot be updated."
       )
@@ -809,7 +809,7 @@ export async function resolveAgentSuggestions(
   const [action] = actions;
   if (!action || actions.size > 1) {
     return new Err(
-      new DustError(
+      new UdayError(
         "conflicting_suggestions",
         "Suggestions applied together must all create, all edit, or all delete the agent."
       )
@@ -825,7 +825,7 @@ export async function resolveAgentSuggestions(
       });
       if (suggestions.length > 1) {
         return new Err(
-          new DustError(
+          new UdayError(
             "conflicting_suggestions",
             "An agent is created from a single valid create suggestion."
           )
@@ -833,7 +833,7 @@ export async function resolveAgentSuggestions(
       }
       if (!parsed.success || parsed.data.kind !== "create") {
         return new Err(
-          new DustError(
+          new UdayError(
             "agent_suggestion_not_supported",
             "An agent is created from a single valid create suggestion."
           )
@@ -869,7 +869,7 @@ async function archiveAgent(
   const agent = await AgentResource.fetchById(auth, agentId);
   if (!agent) {
     return new Err(
-      new DustError(
+      new UdayError(
         "agent_configuration_not_found",
         "The agent this suggestion targets was not found."
       )
@@ -879,12 +879,12 @@ async function archiveAgent(
   const archiveResult = await agent.archive(auth, { auditMetadata });
   if (archiveResult.isErr()) {
     return new Err(
-      new DustError("assistant_saving_error", archiveResult.error.message)
+      new UdayError("assistant_saving_error", archiveResult.error.message)
     );
   }
   if (!archiveResult.value) {
     return new Err(
-      new DustError(
+      new UdayError(
         "agent_configuration_not_found",
         "The agent this suggestion targets was not found."
       )
@@ -910,7 +910,7 @@ async function saveAgentConfiguration(
     auditMetadata,
   });
   if (res.isErr()) {
-    return new Err(new DustError("assistant_saving_error", res.error.message));
+    return new Err(new UdayError("assistant_saving_error", res.error.message));
   }
 
   return new Ok(undefined);
@@ -990,7 +990,7 @@ async function updateAgentWithoutFullSave(
     { auditMetadata }
   );
   if (res.isErr()) {
-    return new Err(new DustError("assistant_saving_error", res.error.message));
+    return new Err(new UdayError("assistant_saving_error", res.error.message));
   }
 
   return new Ok(undefined);

@@ -364,6 +364,6 @@
 {"waiting": "search", "states": {"rocks": {"ready": false, "finished": null}, "fdb": {"ready": false, "finished": null}, "tikv": {"ready": false, "finished": null}}, "time": 1791300792.216987}
 {"waiting": "search", "states": {"rocks": {"ready": false, "finished": null}, "fdb": {"ready": false, "finished": null}, "tikv": {"ready": false, "finished": null}}, "time": 1791300803.607342}
 Traceback (most recent call last):
-  File "/Users/jd/repos/dust-tt/dust/.hives/poc-dfs/x/jd/dfs-bench/scripts/run.py", line 35, in <module>
+  File "/Users/jd/repos/uday-tt/uday/.hives/poc-dfs/x/jd/dfs-bench/scripts/run.py", line 35, in <module>
     assert not any(v['finished'] and not v['finished']['passed'] for v in states.values()), states
 AssertionError: {'rocks': {'ready': False, 'finished': {'passed': False, 'time': 1791300808.1947973}}, 'fdb': {'ready': False, 'finished': None}, 'tikv': {'ready': False, 'finished': None}}

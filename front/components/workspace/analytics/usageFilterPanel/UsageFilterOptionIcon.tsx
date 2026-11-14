@@ -8,8 +8,8 @@ import { useTheme } from "@app/components/sparkle/ThemeContext";
 import type { UsageFilterOption } from "@app/components/workspace/analytics/usageFilter";
 import { getSkillIcon } from "@app/lib/skill";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
-import { Avatar, Icon, Lock01, Tooltip } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { Avatar, Icon, Lock01, Tooltip } from "@uday-tt/sparkle";
 
 interface UsageFilterOptionIconProps {
   option: UsageFilterOption;

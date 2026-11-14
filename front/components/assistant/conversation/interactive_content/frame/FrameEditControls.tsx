@@ -1,7 +1,7 @@
 import type { FrameEditSession } from "@app/components/assistant/conversation/interactive_content/frame/useFrameEditSession";
 import { MarkdownFilePreviewViewModeSwitch } from "@app/components/file_explorer/MarkdownFilePreview";
-import { Button, Check } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { Button, Check } from "@uday-tt/sparkle";
 
 interface FrameEditControlsProps {
   hideLabels: boolean;

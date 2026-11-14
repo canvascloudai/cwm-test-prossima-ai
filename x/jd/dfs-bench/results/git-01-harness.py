@@ -155,13 +155,13 @@ def index_caught_up():
 
 try:
     result['scope'] = 'full GitHub clone attempt, validated checkout search when successful'
-    result['source_url_requested'] = 'git@github.com:dust-tt/dust'
-    result['source_url_used'] = 'https://github.com/dust-tt/dust.git'
+    result['source_url_requested'] = 'git@github.com:uday-tt/uday'
+    result['source_url_used'] = 'https://github.com/prossima-ai/Beta-App-ProssimaAI.git'
     result['transport_reason'] = 'Benchmark hosts have no GitHub SSH identity; public HTTPS reaches the same repository without copying credentials.'
     result['git_version'] = subprocess.check_output(['git', '--version'], text=True).strip()
     env = env | {'GIT_TERMINAL_PROMPT': '0', 'GIT_TRACE2_EVENT': str(out / 'git-trace.jsonl')}
     start_mount('clone')
-    destination = mount / 'files/dust'
+    destination = mount / 'files/uday'
     assert not destination.exists()
     ready('clone')
     result['clone'] = timed_process(['git', 'clone', result['source_url_used'], destination], base, 'clone')
@@ -201,7 +201,7 @@ try:
             ('rg --files', ['rg', '--files']),
             ('rg absent literal', ['rg', '-l', '-F', 'DFS_ABSENT_40b5c32e5ff649f18005']),
             ('rg useEffect', ['rg', '-l', '-F', 'useEffect']),
-            ('rg repository literal', ['rg', '-l', '-F', 'dust-tt/dust']),
+            ('rg repository literal', ['rg', '-l', '-F', 'uday-tt/uday']),
             ('rg TSX useEffect', ['rg', '-l', '-F', '-g', '*.tsx', 'useEffect']),
             ('rg front subtree', ['rg', '-l', '-F', 'useEffect', 'front']),
         ]
@@ -222,7 +222,7 @@ try:
         indexed_rows = []
         c = connection()
         try:
-            for literal, expected_hits in [('useEffect', 10), ('dust-tt/dust', 10), ('DFS_ABSENT_40b5c32e5ff649f18005', 0)]:
+            for literal, expected_hits in [('useEffect', 10), ('uday-tt/uday', 10), ('DFS_ABSENT_40b5c32e5ff649f18005', 0)]:
                 samples = []
                 for repeat in range(11):
                     started_ns = time.perf_counter_ns()

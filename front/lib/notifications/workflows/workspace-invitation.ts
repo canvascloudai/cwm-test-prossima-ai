@@ -24,22 +24,22 @@ export function buildWorkspaceInvitationEmailCopy(
   let intro: string;
   if (isReminder) {
     subject = i18n._(
-      msg`[Dust] Reminder: you're invited to join ${workspaceName}`
+      msg`[Uday] Reminder: you're invited to join ${workspaceName}`
     );
     intro = i18n._(
-      msg`You were invited to join the ${workspaceName} workspace on Dust and haven't accepted the invitation yet.`
+      msg`You were invited to join the ${workspaceName} workspace on Uday and haven't accepted the invitation yet.`
     );
   } else if (inviterName) {
     subject = i18n._(
-      msg`[Dust] ${inviterName} invited you to join ${workspaceName}`
+      msg`[Uday] ${inviterName} invited you to join ${workspaceName}`
     );
     intro = i18n._(
-      msg`${inviterName} invited you to join the ${workspaceName} workspace on Dust.`
+      msg`${inviterName} invited you to join the ${workspaceName} workspace on Uday.`
     );
   } else {
-    subject = i18n._(msg`[Dust] You're invited to join ${workspaceName}`);
+    subject = i18n._(msg`[Uday] You're invited to join ${workspaceName}`);
     intro = i18n._(
-      msg`You were invited to join the ${workspaceName} workspace on Dust.`
+      msg`You were invited to join the ${workspaceName} workspace on Uday.`
     );
   }
 

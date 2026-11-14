@@ -1,6 +1,5 @@
 import type { DfmComment, DfmMessage } from "@app/lib/markdown/dfm";
 import { dfmCommentsSchema } from "@app/lib/markdown/dfm";
-import { cn } from "@dust-tt/sparkle";
 import type { Editor, JSONContent } from "@tiptap/core";
 import { Extension, isMacOS, Mark } from "@tiptap/core";
 import type { Node } from "@tiptap/pm/model";
@@ -16,6 +15,7 @@ import {
 } from "@tiptap/pm/transform";
 import type { EditorView } from "@tiptap/pm/view";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { cn } from "@uday-tt/sparkle";
 import { diffArrays } from "diff";
 import { z } from "zod";
 

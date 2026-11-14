@@ -9,6 +9,8 @@ import { useUser } from "@app/lib/swr/user";
 import { classNames } from "@app/lib/utils";
 import type { SubscriptionType } from "@app/types/plan";
 import type { WorkspaceType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
+import { VisuallyHidden } from "@radix-ui/react-visually-hidden";
 import {
   Button,
   cn,
@@ -18,9 +20,7 @@ import {
   SheetHeader,
   SheetTitle,
   SheetTrigger,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
-import { VisuallyHidden } from "@radix-ui/react-visually-hidden";
+} from "@uday-tt/sparkle";
 import type React from "react";
 import { useContext } from "react";
 

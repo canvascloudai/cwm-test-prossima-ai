@@ -13,6 +13,7 @@ import type { DiscoveryItemType } from "@app/types/api/discovery";
 import type { GroupType } from "@app/types/groups";
 import { USER_VISIBLE_GROUP_KINDS } from "@app/types/groups";
 import type { WorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Avatar,
   Button,
@@ -30,8 +31,7 @@ import {
   DropdownMenuSearchbar,
   DropdownMenuTrigger,
   Spinner,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useMemo, useState } from "react";
 
 const PIN_POSITIONS = [0, 1, 2];

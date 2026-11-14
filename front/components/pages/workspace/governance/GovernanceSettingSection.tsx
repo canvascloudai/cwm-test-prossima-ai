@@ -1,6 +1,6 @@
 import { AdminSectionAnchor } from "@app/components/layouts/AdminSectionAnchor";
 import type { AdminSectionId } from "@app/lib/admin/adminSectionIds";
-import { SettingsList } from "@dust-tt/sparkle";
+import { SettingsList } from "@uday-tt/sparkle";
 import type { ReactNode } from "react";
 
 interface GovernanceSettingSectionProps {

@@ -25,7 +25,7 @@ export function buildBalanceThresholdReachedEmailCopy(
 ): { subject: string; content: string; actionLabel: string } {
   const threshold = i18n.number(balanceThresholdCredits);
   const subject = i18n._(
-    msg`[Dust] Credit balance alert - your workspace balance dropped below ${threshold} credits`
+    msg`[Uday] Credit balance alert - your workspace balance dropped below ${threshold} credits`
   );
 
   const lines = [
@@ -48,7 +48,7 @@ export function buildBalanceThresholdReachedEmailCopy(
   lines.push(
     isEnterprise
       ? i18n._(
-          msg`To avoid running out of credits, please reach out to your Dust representative.`
+          msg`To avoid running out of credits, please reach out to your Uday representative.`
         )
       : i18n._(
           msg`To avoid running out of credits, you can purchase more from your workspace usage page.`

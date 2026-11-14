@@ -55,7 +55,7 @@ async function setupPodConversation({
     workspace.sId
   );
   const conversation = await ConversationFactory.create(podMemberAuth, {
-    agentConfigurationId: GLOBAL_AGENTS_SID.DUST,
+    agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
     requestedSpaceIds: [pod.id],
     spaceId: pod.id,
     messagesCreatedAt: [new Date()],

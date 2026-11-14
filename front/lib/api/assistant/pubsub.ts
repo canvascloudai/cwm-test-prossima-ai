@@ -1,9 +1,9 @@
 import type { AgentActionRunningEvents } from "@app/lib/actions/mcp";
 import { getMessageChannelId } from "@app/lib/api/assistant/streaming/helpers";
 import type { ConversationEvents } from "@app/lib/api/assistant/streaming/types";
+import { getRedisEventsBatch } from "@app/lib/api/redis_events_batch";
 import type { EventPayload } from "@app/lib/api/redis-hybrid-manager";
 import { getRedisHybridManager } from "@app/lib/api/redis-hybrid-manager";
-import { getRedisEventsBatch } from "@app/lib/api/redis_events_batch";
 import type { Authenticator } from "@app/lib/auth";
 import { getTemporalClientForAgentNamespace } from "@app/lib/temporal";
 import { createCallbackReader } from "@app/lib/utils";
@@ -66,7 +66,7 @@ export async function* getConversationEvents({
     history = [];
 
     // As most clients always listen to conversation events, we have a longer timeout to limit the overhead of initiating a new subscription.
-    // See https://dust4ai.slack.com/archives/C050SM8NSPK/p1757577149634519
+    // See https://uday4ai.slack.com/archives/C050SM8NSPK/p1757577149634519
     const TIMEOUT = 180000; // 3 minutes
 
     // Do not loop forever, we will timeout after some time to avoid blocking the load balancer

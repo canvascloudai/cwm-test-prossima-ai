@@ -10,11 +10,6 @@ import { getMcpServerViewDisplayName } from "@app/lib/actions/mcp_helper";
 import { getAvatar } from "@app/lib/actions/mcp_icons";
 import { getDefaultRemoteMCPServerByName } from "@app/lib/actions/mcp_internal_actions/remote_servers";
 import type { MCPServerType, MCPServerViewLightType } from "@app/lib/api/mcp";
-import {
-  getMCPServerDisplayDescription,
-  getMcpServerViewDisplayDescription,
-  getSkillDisplayDescription,
-} from "@app/lib/dust_provided_descriptions";
 import { getSkillAvatarIcon } from "@app/lib/skill";
 import { CAPABILITIES_SWR_OPTIONS } from "@app/lib/swr/capabilities";
 import {
@@ -29,6 +24,11 @@ import {
   TRACKING_AREAS,
   trackEvent,
 } from "@app/lib/tracking";
+import {
+  getMCPServerDisplayDescription,
+  getMcpServerViewDisplayDescription,
+  getSkillDisplayDescription,
+} from "@app/lib/uday_provided_descriptions";
 import { compareForAutocompleteSort } from "@app/lib/utils";
 import type {
   SkillListItemType,
@@ -41,7 +41,8 @@ import {
 import { asDisplayName } from "@app/types/shared/utils/string_utils";
 import type { UserType, WorkspaceType } from "@app/types/user";
 import { isAdmin } from "@app/types/user";
-import type { DropdownMenuItemProps } from "@dust-tt/sparkle";
+import { Trans, useLingui } from "@lingui/react/macro";
+import type { DropdownMenuItemProps } from "@uday-tt/sparkle";
 import {
   Button,
   Chip,
@@ -58,8 +59,7 @@ import {
   Icon,
   LoadingBlock,
   ShapesPlus,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useMemo, useState } from "react";
 
 type CapabilityPickerSkill = Pick<

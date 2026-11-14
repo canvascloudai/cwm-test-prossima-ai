@@ -30,11 +30,11 @@ msgid "Activate"
 msgstr ""
 
 #: front/components/workspace/sso/AutoJoinToggle.tsx
-msgid "New members will need to be invited in order to gain access to your Dust workspace."
+msgid "New members will need to be invited in order to gain access to your Uday workspace."
 msgstr ""
 
 #: front/components/workspace/sso/AutoJoinToggle.tsx
-msgid "Anyone with a <0>{domainList}</0> email will have access to your Dust workspace."
+msgid "Anyone with a <0>{domainList}</0> email will have access to your Uday workspace."
 msgstr ""
 
 #: front/components/workspace/sso/AutoJoinToggle.tsx
@@ -72,11 +72,11 @@ msgid "Auto-join workspace"
 msgstr ""
 
 #: front/components/workspace/sso/AutoJoinToggle.tsx
-msgid "{domainCount, plural, one {Allow your team members to access your Dust workspace when they authenticate with {domainList} account.} other {Allow your team members to access your Dust workspace when they authenticate with {domainList} accounts.}}"
+msgid "{domainCount, plural, one {Allow your team members to access your Uday workspace when they authenticate with {domainList} account.} other {Allow your team members to access your Uday workspace when they authenticate with {domainList} accounts.}}"
 msgstr ""
 
 #: front/components/workspace/sso/AutoJoinToggle.tsx
-msgid "Allow your team members to access your Dust workspace when they authenticate with verified accounts."
+msgid "Allow your team members to access your Uday workspace when they authenticate with verified accounts."
 msgstr ""
 
 #: front/components/workspace/sso/AutoJoinToggle.tsx
@@ -192,5 +192,5 @@ msgid "Disable {connectionType} Single Sign-On"
 msgstr ""
 
 #: front/components/workspace/sso/WorkOSSSOConnection.tsx
-msgid "Anyone with an {connectionType} account won't be able to access your Dust workspace anymore."
-msgstr "Anyone with an {connectionType} account won't be able to access your Dust workspace any more."
+msgid "Anyone with an {connectionType} account won't be able to access your Uday workspace anymore."
+msgstr "Anyone with an {connectionType} account won't be able to access your Uday workspace any more."

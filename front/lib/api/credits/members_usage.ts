@@ -829,7 +829,7 @@ async function fetchSeatBalancesForMembersTable({
 
 // Per-user free-seat credit data, keyed by userId: live remaining balance
 // (`freeBalanceByUserId`) and granted total (`freeStartingByUserId`). Free seats
-// hold a per-user customer credit rather than a seat balance, and a Dust rep can
+// hold a per-user customer credit rather than a seat balance, and a Uday rep can
 // raise a single member's grant (see the `grant-user-free-credits` poke plugin),
 // so every surface reads each free member's real allowance/balance from their
 // credit rather than the fixed seat-type constant. This is a single
@@ -1461,7 +1461,7 @@ export async function getMemberUsage({
   const seatData = seatDataByUserId.get(userId);
   const awuAllocation = seatData?.awuAllocation ?? 0;
 
-  // Free seats draw from a per-user credit whose granted total a Dust rep can
+  // Free seats draw from a per-user credit whose granted total a Uday rep can
   // raise (see the `grant-user-free-credits` poke plugin). Read the live balance
   // and granted total so the "Your Credits" bar reflects the member's real
   // allowance and lifetime usage rather than the fixed seat-type constant.
@@ -2139,8 +2139,8 @@ export async function getMembersUsage({
   // window (`isNonCreditPricedUserSpendLimitReached`).
   const isCreditPricedWorkspace = Boolean(
     metronomeCustomerId &&
-    subscription?.plan &&
-    isCreditPricedPlan(subscription.plan)
+      subscription?.plan &&
+      isCreditPricedPlan(subscription.plan)
   );
 
   // Fetch the reset date and authorized member scope together. Even empty
@@ -2462,7 +2462,7 @@ export async function getMembersUsage({
     const sharedUsageLimitGroup = sharedUsageLimitGroupByUserId.get(userId);
 
     // For free seats, the real allowance is the granted total of the member's
-    // per-user free-seat credit (a Dust rep can raise it via the
+    // per-user free-seat credit (a Uday rep can raise it via the
     // `grant-user-free-credits` poke plugin), not the fixed seat-type constant.
     // Only available when seat balances were fetched (poke); elsewhere fall back
     // to the seat-type allocation.

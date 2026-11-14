@@ -30,6 +30,9 @@ import type { ContentFragmentsType } from "@app/types/content_fragment";
 import type { Result } from "@app/types/shared/result";
 import type { UserType, WorkspaceType } from "@app/types/user";
 import { resolveDefaultAgentId } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import {
   Button,
   ButtonsSwitch,
@@ -46,10 +49,7 @@ import {
   Spinner,
   Zap,
   ZapOff,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 const RELATIVE_DATE_BUCKET_LABELS: Record<
@@ -121,14 +121,14 @@ export function PodConversationsTab({
     podId: podInfo.sId,
   });
   // This pod's default agent, applied to new conversations started here. Resolved
-  // downstream in `useHandleMentions`, falling back to @dust.
+  // downstream in `useHandleMentions`, falling back to @uday.
   const { podMetadata, isPodMetadataLoading } = usePodMetadata({
     workspaceId: owner.sId,
     podId: podInfo.sId,
   });
 
   // Unless a pod default is explicitly set, fall back to the workspace-wide default
-  // agent. The final fallback to @dust happens in `useHandleMentions`.
+  // agent. The final fallback to @Uday happens in `useHandleMentions`.
   const defaultAgentId = resolveDefaultAgentId({
     owner,
     podDefaultAgentId: podMetadata?.defaultAgentId,

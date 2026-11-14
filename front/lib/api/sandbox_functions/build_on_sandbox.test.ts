@@ -44,7 +44,7 @@ function mockExecWithHashes(
         .join("\n");
       return new Ok({
         exitCode: 0,
-        stdout: `${okEnvelope}\n__DUST_STAGING_SHA256__\n${hashLines}\n`,
+        stdout: `${okEnvelope}\n__UDAY_STAGING_SHA256__\n${hashLines}\n`,
         stderr: "",
       });
     });
@@ -73,7 +73,7 @@ async function setup(): Promise<{
   const sandbox = await SandboxResource.makeNew(authenticator, {
     providerId: "test-provider-id",
     status: "running",
-    baseImage: "dust-base",
+    baseImage: "uday-base",
     version: "0.0.0-test",
   });
 
@@ -136,10 +136,10 @@ describe("buildSandboxFunctionOnReadySandbox", () => {
     const bundleReadPath = readSpy.mock.calls[0]?.[1];
     const schemaReadPath = readSpy.mock.calls[1]?.[1];
     expect(bundleReadPath).toMatch(
-      /^\/tmp\/dust-sandbox-function-builds\/.+\/bundle\.js$/
+      /^\/tmp\/uday-sandbox-function-builds\/.+\/bundle\.js$/
     );
     expect(schemaReadPath).toMatch(
-      /^\/tmp\/dust-sandbox-function-builds\/.+\/schema\.json$/
+      /^\/tmp\/uday-sandbox-function-builds\/.+\/schema\.json$/
     );
     expect(command).toContain(bundleReadPath);
     expect(command).toContain(schemaReadPath);

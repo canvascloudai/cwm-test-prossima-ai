@@ -54,7 +54,7 @@ msgid "Maximum bytes billed"
 msgstr ""
 
 #: front/components/data_source/BigQueryOptionsView.tsx
-msgid "Cap how many bytes a Dust-run BigQuery query may bill. Leave empty or 0 for no limit."
+msgid "Cap how many bytes a Uday-run BigQuery query may bill. Leave empty or 0 for no limit."
 msgstr ""
 
 #: front/components/data_source/BigQueryOptionsView.tsx
@@ -107,7 +107,7 @@ msgid "The authenticated user needs higher permissions from your service provide
 msgstr ""
 
 #: front/components/data_source/ConnectorPermissionsModal.tsx
-msgid "Failed to update the permissions of the data source. Please retry to reconnect, or contact support@dust.tt for assistance if the problem persists."
+msgid "Failed to update the permissions of the data source. Please retry to reconnect, or contact ashish@prossimatech.com for assistance if the problem persists."
 msgstr ""
 
 #: front/components/data_source/ConnectorPermissionsModal.tsx
@@ -139,7 +139,7 @@ msgid "Migration required"
 msgstr ""
 
 #: front/components/data_source/ConnectorPermissionsModal.tsx
-msgid "You are using a legacy way to connect your Slack workspace to Dust. Starting December 2025, all Slack connections require customers to create their own Slack app. This change ensures optimal performance and reliable real-time syncing."
+msgid "You are using a legacy way to connect your Slack workspace to Uday. Starting December 2025, all Slack connections require customers to create their own Slack app. This change ensures optimal performance and reliable real-time syncing."
 msgstr ""
 
 #: front/components/data_source/ConnectorPermissionsModal.tsx
@@ -151,7 +151,7 @@ msgid "Important"
 msgstr ""
 
 #: front/components/data_source/ConnectorPermissionsModal.tsx
-msgid "<0>Editing</0> can break the existing data structure in Dust and agents using them."
+msgid "<0>Editing</0> can break the existing data structure in Uday and agents using them."
 msgstr ""
 
 #: front/components/data_source/ConnectorPermissionsModal.tsx
@@ -175,7 +175,7 @@ msgid "You are not the owner of this connection."
 msgstr ""
 
 #: front/components/data_source/ConnectorPermissionsModal.tsx
-msgid "Editing permission rights with a different account will likely break the existing data structure in Dust and agents using them."
+msgid "Editing permission rights with a different account will likely break the existing data structure in Uday and agents using them."
 msgstr ""
 
 #: front/components/data_source/ConnectorPermissionsModal.tsx
@@ -238,7 +238,7 @@ msgid "Connection removal requires support"
 msgstr ""
 
 #: front/components/data_source/ConnectorPermissionsModal.tsx
-msgid "Removing a connection permanently deletes its synced data and may break agents or spaces that rely on it. Contact <0>support@dust.tt</0> to be assisted with the removal of this connection."
+msgid "Removing a connection permanently deletes its synced data and may break agents or spaces that rely on it. Contact <0>ashish@prossimatech.com</0> to be assisted with the removal of this connection."
 msgstr ""
 
 #: front/components/data_source/ConnectorPermissionsModal.tsx
@@ -329,7 +329,7 @@ msgid "Disclosure"
 msgstr ""
 
 #: front/components/data_source/CreateConnectionOAuthModal.tsx
-msgid "Dust's use of information received from the Google APIs will adhere to <0>Google API Services User Data Policy</0>, including the Limited Use requirements."
+msgid "Uday's use of information received from the Google APIs will adhere to <0>Google API Services User Data Policy</0>, including the Limited Use requirements."
 msgstr ""
 
 #: front/components/data_source/CreateConnectionOAuthModal.tsx
@@ -337,7 +337,7 @@ msgid "Notice on data processing"
 msgstr ""
 
 #: front/components/data_source/CreateConnectionOAuthModal.tsx
-msgid "By connecting Google Drive, you acknowledge and agree that within your Google Drive, the data contained in the files and folders that you choose to synchronize with Dust will be transmitted to third-party entities, including but not limited to Artificial Intelligence (AI) model providers, for the purpose of processing and analysis. This process is an integral part of the functionality of our service and is subject to the terms outlined in our Privacy Policy and Terms of Service."
+msgid "By connecting Google Drive, you acknowledge and agree that within your Google Drive, the data contained in the files and folders that you choose to synchronize with Uday will be transmitted to third-party entities, including but not limited to Artificial Intelligence (AI) model providers, for the purpose of processing and analysis. This process is an integral part of the functionality of our service and is subject to the terms outlined in our Privacy Policy and Terms of Service."
 msgstr ""
 
 #: front/components/data_source/CreateConnectionOAuthModal.tsx
@@ -579,7 +579,7 @@ msgid "We encountered a network error while trying to connect to your database. 
 msgstr ""
 
 #: front/components/data_source/DataSourceSyncChip.tsx
-msgid "You've exceeded the total storage quota of {quota} for your workspace. Contact support@dust.tt to upgrade your plan."
+msgid "You've exceeded the total storage quota of {quota} for your workspace. Contact ashish@prossimatech.com to upgrade your plan."
 msgstr ""
 
 #: front/components/data_source/DataSourceSyncChip.tsx
@@ -587,11 +587,11 @@ msgid "Quota exceeded"
 msgstr ""
 
 #: front/components/data_source/DataSourceSyncChip.tsx
-msgid "Your current plan does not allow API access, which is required to synchronize data. Contact support@dust.tt to upgrade your plan."
+msgid "Your current plan does not allow API access, which is required to synchronize data. Contact ashish@prossimatech.com to upgrade your plan."
 msgstr ""
 
 #: front/components/data_source/DataSourceSyncChip.tsx
-msgid "This workspace has been moved to another region. Contact support@dust.tt if you still see this connection."
+msgid "This workspace has been moved to another region. Contact ashish@prossimatech.com if you still see this connection."
 msgstr ""
 
 #: front/components/data_source/DataSourceSyncChip.tsx
@@ -653,7 +653,7 @@ msgid "You have reached the limit of documents per data source ({documentCount, 
 msgstr ""
 
 #: front/components/data_source/DocumentLimitPopup.tsx
-msgid "Check Dust plans"
+msgid "Check Uday plans"
 msgstr ""
 
 #: front/components/data_source/DocumentOrTableDeleteDialog.tsx
@@ -825,7 +825,7 @@ msgid "Code synchronization"
 msgstr ""
 
 #: front/components/data_source/GithubCodeEnableView.tsx
-msgid "Your GitHub repositories code is synced with Dust every 8h."
+msgid "Your GitHub repositories code is synced with Uday every 8h."
 msgstr ""
 
 #: front/components/data_source/IntercomConfigView.tsx
@@ -837,7 +837,7 @@ msgid "Sync Intercom notes from conversations"
 msgstr ""
 
 #: front/components/data_source/IntercomConfigView.tsx
-msgid "If activated, Dust will also sync the notes from the conversations you've selected."
+msgid "If activated, Uday will also sync the notes from the conversations you've selected."
 msgstr ""
 
 #: front/components/data_source/MicrosoftOAuthExtraConfig.tsx
@@ -861,7 +861,7 @@ msgid "Save this secret - you'll need to re-enter it each time you configure thi
 msgstr ""
 
 #: front/components/data_source/MicrosoftOAuthExtraConfig.tsx
-msgid "Selected SharePoint sites Dust will have access to (one per line)."
+msgid "Selected SharePoint sites Uday will have access to (one per line)."
 msgstr ""
 
 #: front/components/data_source/MicrosoftOAuthExtraConfig.tsx
@@ -942,7 +942,7 @@ msgid "Pick your platform"
 msgstr ""
 
 #: front/components/data_source/RequestDataSourceModal.tsx
-msgid "{adminDisplayName} is the administrator for the {selectedDataSourceName} connection within Dust. Send an email to {adminDisplayName}, explaining your request."
+msgid "{adminDisplayName} is the administrator for the {selectedDataSourceName} connection within Uday. Send an email to {adminDisplayName}, explaining your request."
 msgstr ""
 
 #: front/components/data_source/RequestDataSourceModal.tsx
@@ -1151,7 +1151,7 @@ msgid "Sync unresolved tickets"
 msgstr ""
 
 #: front/components/data_source/ZendeskConfigView.tsx
-msgid "If activated, Dust will also sync the unresolved tickets."
+msgid "If activated, Uday will also sync the unresolved tickets."
 msgstr ""
 
 #: front/components/data_source/ZendeskConfigView.tsx
@@ -1159,7 +1159,7 @@ msgid "Hide customer information"
 msgstr ""
 
 #: front/components/data_source/ZendeskConfigView.tsx
-msgid "Enable this option to prevent customer names and email addresses from being synced with Dust. This does not impact data within tickets, only the metadata attached to tickets."
+msgid "Enable this option to prevent customer names and email addresses from being synced with Uday. This does not impact data within tickets, only the metadata attached to tickets."
 msgstr ""
 
 #: front/components/data_source/ZendeskConfigView.tsx
@@ -1167,7 +1167,7 @@ msgid "Data retention period"
 msgstr ""
 
 #: front/components/data_source/ZendeskConfigView.tsx
-msgid "Set the retention period (in days), tickets older than the retention period will not be synced with Dust."
+msgid "Set the retention period (in days), tickets older than the retention period will not be synced with Uday."
 msgstr ""
 
 #: front/components/data_source/ZendeskConfigView.tsx

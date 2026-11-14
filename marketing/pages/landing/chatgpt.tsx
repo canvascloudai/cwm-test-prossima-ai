@@ -1,4 +1,4 @@
-import { OpenaiLogo } from "@dust-tt/sparkle";
+import { OpenaiLogo } from "@uday-tt/sparkle";
 import { FAQ } from "@marketing/components/home/FAQ";
 import type { LandingLayoutProps } from "@marketing/components/home/LandingLayout";
 import LandingLayout from "@marketing/components/home/LandingLayout";
@@ -24,13 +24,13 @@ export async function getStaticProps() {
   };
 }
 
-// oxlint-disable-next-line dust/nextjsPageComponentNaming -- pre-existing
+// oxlint-disable-next-line uday/nextjsPageComponentNaming -- pre-existing
 export default function ChatGPTLandingPage() {
   return (
     <>
       <PageMetadata
-        title="Dust vs ChatGPT: AI Agents That Close Deals, Not Just Answer Questions"
-        description="Compare Dust and ChatGPT for sales teams. While ChatGPT answers questions, Dust builds AI agents that update your CRM, automate follow-ups, and work inside your existing sales stack."
+        title="Uday vs ChatGPT: AI Agents That Close Deals, Not Just Answer Questions"
+        description="Compare Uday and ChatGPT for sales teams. While ChatGPT answers questions, Uday builds AI agents that update your CRM, automate follow-ups, and work inside your existing sales stack."
         pathname="/landing/chatgpt"
       />
 
@@ -61,8 +61,8 @@ export default function ChatGPTLandingPage() {
       {/* Comparison Table */}
       <div className="mt-8">
         <ComparisonTableSection
-          title="How Dust Compares to ChatGPT"
-          dustHeader={chatgptConfig.comparison.dustHeader}
+          title="How Uday Compares to ChatGPT"
+          udayHeader={chatgptConfig.comparison.udayHeader}
           competitorHeader={chatgptConfig.comparison.competitorHeader}
           competitorLogo={<OpenaiLogo className="h-10 w-10" />}
           features={chatgptConfig.comparison.features}
@@ -73,7 +73,7 @@ export default function ChatGPTLandingPage() {
       <div className="mt-8">
         <DifferentiatorsSection
           differentiators={chatgptConfig.differentiators}
-          title="What makes Dust different"
+          title="What makes Uday different"
         />
       </div>
 

@@ -48,7 +48,7 @@ The API is documented in [server/openapi.yaml](server/openapi.yaml).
 
 ## GCS development storage
 
-The PoC development bucket is `dust-dev-dfs-poc-spolu-20260930` in project `dust-dev`; use
+The PoC development bucket is `uday-dev-dfs-poc-spolu-20260930` in project `uday-dev`; use
 `dfs-dev/spolu` as its development prefix.
 
 Use an existing development bucket and a dedicated prefix. Grant the local ADC identity
@@ -68,7 +68,7 @@ cargo run -p dfs-server -- --gcs-bucket YOUR_BUCKET --gcs-prefix dfs-dev/spolu
 Alternatively set `DFS_GCS_BUCKET` and `DFS_GCS_PREFIX`. Both are required together. Prefixes use
 letters, digits, `-`, `_`, `.`, and `/` separators; empty/dot/traversal components are rejected.
 Credentials come from ADC (`GOOGLE_APPLICATION_CREDENTIALS`, local ADC, or attached service
-credentials), never from dfs command-line flags. The inherited Dust `SERVICE_ACCOUNT` variable is
+credentials), never from dfs command-line flags. The inherited Uday `SERVICE_ACCOUNT` variable is
 ignored so it cannot override the ADC identity. Authentication or storage failures abort
 startup. SlateDB adds no retries over the GCS client's bounded retry policy, so expired credentials
 do not cause an endless startup retry loop. Run only one server against a given prefix.
@@ -333,7 +333,7 @@ See [DESIGN.md](DESIGN.md#cached-mode-implementation) for configurable limits an
 ```sh
 RUSTC_WRAPPER= cargo build --locked -p dfs-server --bin dfs-server --example local_server
 python3 tests/fuse_e2e.py --write-mode cached
-python3 tests/fuse_e2e.py --write-mode cached --bucket dust-dev-dfs-poc-spolu-20260930
+python3 tests/fuse_e2e.py --write-mode cached --bucket uday-dev-dfs-poc-spolu-20260930
 python3 bench/cache.py --write-mode cached
 ```
 

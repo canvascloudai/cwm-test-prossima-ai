@@ -14,16 +14,16 @@ msgstr ""
 "Plural-Forms: \n"
 
 #: front/lib/notifications/workflows/access-request.ts
-msgid "[Dust] {requesterName} requests access to the {resourceName} connection"
-msgstr "[Dust] {requesterName} demande l’accès à la connexion {resourceName}"
+msgid "[Uday] {requesterName} requests access to the {resourceName} connection"
+msgstr "[Uday] {requesterName} demande l’accès à la connexion {resourceName}"
 
 #: front/lib/notifications/workflows/access-request.ts
 msgid "{requesterName} ({requesterEmail}) sent you a request regarding access to the {resourceName} connection:"
 msgstr "{requesterName} ({requesterEmail}) vous a envoyé une demande d’accès à la connexion {resourceName} :"
 
 #: front/lib/notifications/workflows/access-request.ts
-msgid "[Dust] {requesterName} requests access to the {resourceName} tools"
-msgstr "[Dust] {requesterName} demande l’accès aux outils {resourceName}"
+msgid "[Uday] {requesterName} requests access to the {resourceName} tools"
+msgstr "[Uday] {requesterName} demande l’accès aux outils {resourceName}"
 
 #: front/lib/notifications/workflows/access-request.ts
 msgid "{requesterName} ({requesterEmail}) sent you a request regarding access to the {resourceName} tools:"
@@ -72,8 +72,8 @@ msgid "View"
 msgstr "Voir"
 
 #: front/lib/notifications/workflows/agent-message-feedback.ts
-msgid "[Dust] {feedbackCount, plural, one {# feedback on your agents} other {# feedbacks on your agents}} (👍 {positiveCount} - 👎 {negativeCount})"
-msgstr "[Dust] {feedbackCount, plural, one {# retour sur vos agents} many {# retours sur vos agents} other {# retours sur vos agents}} (👍 {positiveCount} - 👎 {negativeCount})"
+msgid "[Uday] {feedbackCount, plural, one {# feedback on your agents} other {# feedbacks on your agents}} (👍 {positiveCount} - 👎 {negativeCount})"
+msgstr "[Uday] {feedbackCount, plural, one {# retour sur vos agents} many {# retours sur vos agents} other {# retours sur vos agents}} (👍 {positiveCount} - 👎 {negativeCount})"
 
 #: front/lib/notifications/workflows/agent-suggestions-ready.ts
 #: front/lib/notifications/workflows/skill-suggestions-ready.ts
@@ -87,8 +87,8 @@ msgid "Review"
 msgstr "Examiner"
 
 #: front/lib/notifications/workflows/balance-threshold-reached.ts
-msgid "[Dust] Credit balance alert - your workspace balance dropped below {threshold} credits"
-msgstr "[Dust] Le solde de crédits de votre workspace est passé sous {threshold} crédits"
+msgid "[Uday] Credit balance alert - your workspace balance dropped below {threshold} credits"
+msgstr "[Uday] Le solde de crédits de votre workspace est passé sous {threshold} crédits"
 
 #: front/lib/notifications/workflows/balance-threshold-reached.ts
 msgid "Your workspace's remaining credit balance has dropped below the threshold you configured."
@@ -103,8 +103,8 @@ msgid "{remainingBalanceCredits, plural, one {Remaining balance: {remaining} cre
 msgstr "{remainingBalanceCredits, plural, one {Solde restant : {remaining} crédit} other {Solde restant : {remaining} crédits}}"
 
 #: front/lib/notifications/workflows/balance-threshold-reached.ts
-msgid "To avoid running out of credits, please reach out to your Dust representative."
-msgstr "Pour éviter de manquer de crédits, contactez votre interlocuteur Dust."
+msgid "To avoid running out of credits, please reach out to your Uday representative."
+msgstr "Pour éviter de manquer de crédits, contactez votre interlocuteur Uday."
 
 #: front/lib/notifications/workflows/balance-threshold-reached.ts
 msgid "To avoid running out of credits, you can purchase more from your workspace usage page."
@@ -136,20 +136,20 @@ msgid "If you have any questions, contact us at {supportEmail}."
 msgstr "Pour toute question, contactez-nous à {supportEmail}."
 
 #: front/lib/notifications/workflows/conversation-unread.ts
-msgid "[Dust] {count, plural, one {New conversation in \"{projectName}\"} other {New conversations in \"{projectName}\"}}"
-msgstr "[Dust] {count, plural, one {Nouvelle conversation dans « {projectName} »} many {Nouvelles conversations dans « {projectName} »} other {Nouvelles conversations dans « {projectName} »}}"
+msgid "[Uday] {count, plural, one {New conversation in \"{projectName}\"} other {New conversations in \"{projectName}\"}}"
+msgstr "[Uday] {count, plural, one {Nouvelle conversation dans « {projectName} »} many {Nouvelles conversations dans « {projectName} »} other {Nouvelles conversations dans « {projectName} »}}"
 
 #: front/lib/notifications/workflows/conversation-unread.ts
-msgid "[Dust] New conversations in your Pods"
-msgstr "[Dust] Nouvelles conversations dans vos Pods"
+msgid "[Uday] New conversations in your Pods"
+msgstr "[Uday] Nouvelles conversations dans vos Pods"
 
 #: front/lib/notifications/workflows/conversation-unread.ts
 msgid "New unread message(s) in conversation"
 msgstr "Nouveaux messages non lus dans la conversation"
 
 #: front/lib/notifications/workflows/conversation-unread.ts
-msgid "[Dust] New unread messages in {count} conversations"
-msgstr "[Dust] Nouveaux messages non lus dans {count} conversations"
+msgid "[Uday] New unread messages in {count} conversations"
+msgstr "[Uday] Nouveaux messages non lus dans {count} conversations"
 
 #: front/lib/notifications/workflows/conversation-unread.ts
 msgid "New conversation in {projectName}"
@@ -204,13 +204,13 @@ msgid "Summary not generated due to data retention policy on agents in this conv
 msgstr "Résumé non généré en raison de la politique de conservation des données appliquée aux agents de cette conversation."
 
 #: front/lib/notifications/workflows/credit-usage-alert.ts
-msgid "[Dust] Credit usage alert: {percentUsed}% of your credits consumed"
-msgstr "[Dust] Alerte de consommation : {percentUsed} % de vos crédits utilisés"
+msgid "[Uday] Credit usage alert: {percentUsed}% of your credits consumed"
+msgstr "[Uday] Alerte de consommation : {percentUsed} % de vos crédits utilisés"
 
 #: front/lib/notifications/workflows/credit-usage-alert.ts
 #: front/lib/notifications/workflows/mcp-global-sharing-reconfiguration.ts
-msgid "You're receiving this as an admin of the Dust workspace {workspaceName}."
-msgstr "Vous recevez cet e-mail en tant qu’administrateur du workspace Dust {workspaceName}."
+msgid "You're receiving this as an admin of the Uday workspace {workspaceName}."
+msgstr "Vous recevez cet e-mail en tant qu’administrateur du workspace Uday {workspaceName}."
 
 #: front/lib/notifications/workflows/credit-usage-alert.ts
 msgid "Your workspace has consumed {percentUsed}% of its available programmatic usage credits."
@@ -233,8 +233,8 @@ msgid "To avoid service interruption, purchase additional credits from the Devel
 msgstr "Pour éviter une interruption de service, achetez des crédits supplémentaires depuis la section Développeurs > Crédits."
 
 #: front/lib/notifications/workflows/credit-usage-alert.ts
-msgid "Learn more about programmatic usage at Dust: {PROGRAMMATIC_USAGE_DOC_URL}"
-msgstr "En savoir plus sur l’utilisation via l’API chez Dust : {PROGRAMMATIC_USAGE_DOC_URL}"
+msgid "Learn more about programmatic usage at Uday: {PROGRAMMATIC_USAGE_DOC_URL}"
+msgstr "En savoir plus sur l’utilisation via l’API chez Uday : {PROGRAMMATIC_USAGE_DOC_URL}"
 
 #: front/lib/notifications/workflows/credit-usage-alert.ts
 msgid "Purchase credits"
@@ -253,16 +253,16 @@ msgid "View document"
 msgstr "Voir le document"
 
 #: front/lib/notifications/workflows/document-comment-mention.ts
-msgid "[Dust] You were mentioned {count, plural, one {once} other {# times}}"
-msgstr "[Dust] Vous avez été mentionné {count, plural, one {une fois} other {# fois}}"
+msgid "[Uday] You were mentioned {count, plural, one {once} other {# times}}"
+msgstr "[Uday] Vous avez été mentionné {count, plural, one {une fois} other {# fois}}"
 
 #: front/lib/notifications/workflows/frame-sharing.ts
-msgid "Your Dust login code"
-msgstr "Votre code de connexion Dust"
+msgid "Your Uday login code"
+msgstr "Votre code de connexion Uday"
 
 #: front/lib/notifications/workflows/frame-sharing.ts
-msgid "{sharedByName} shared a frame with you on Dust."
-msgstr "{sharedByName} a partagé une Frame avec vous sur Dust."
+msgid "{sharedByName} shared a frame with you on Uday."
+msgstr "{sharedByName} a partagé une Frame avec vous sur Uday."
 
 #: front/lib/notifications/workflows/frame-sharing.ts
 msgid "{expiresInMinutes, plural, one {The code expires in # minute.} other {The code expires in # minutes.}} Didn't request it? Ignore this email."
@@ -277,28 +277,28 @@ msgid "{sharedByName} shared a frame with you"
 msgstr "{sharedByName} a partagé une Frame avec vous"
 
 #: front/lib/notifications/workflows/frame-sharing.ts
-msgid "{sharedByName} is sharing a frame with you on Dust."
-msgstr "{sharedByName} partage une Frame avec vous sur Dust."
+msgid "{sharedByName} is sharing a frame with you on Uday."
+msgstr "{sharedByName} partage une Frame avec vous sur Uday."
 
 #: front/lib/notifications/workflows/frame-sharing.ts
 msgid "View frame"
 msgstr "Voir la Frame"
 
 #: front/lib/notifications/workflows/github-connection-deleted.ts
-msgid "[Dust] GitHub connection deleted - important information"
-msgstr "[Dust] Connexion GitHub supprimée - information importante"
+msgid "[Uday] GitHub connection deleted - important information"
+msgstr "[Uday] Connexion GitHub supprimée - information importante"
 
 #: front/lib/notifications/workflows/github-connection-deleted.ts
-msgid "The GitHub connection of the {workspaceName} workspace was deleted, along with all the related data on Dust servers."
-msgstr "La connexion GitHub du workspace {workspaceName} a été supprimée, ainsi que toutes les données associées sur les serveurs de Dust."
+msgid "The GitHub connection of the {workspaceName} workspace was deleted, along with all the related data on Uday servers."
+msgstr "La connexion GitHub du workspace {workspaceName} a été supprimée, ainsi que toutes les données associées sur les serveurs de Uday."
 
 #: front/lib/notifications/workflows/github-connection-deleted.ts
-msgid "You can now uninstall the Dust app from your GitHub account to revoke the authorizations granted to Dust when you connected it."
-msgstr "Vous pouvez maintenant désinstaller l’application Dust de votre compte GitHub pour révoquer les autorisations accordées à Dust lors de la connexion."
+msgid "You can now uninstall the Uday app from your GitHub account to revoke the authorizations granted to Uday when you connected it."
+msgstr "Vous pouvez maintenant désinstaller l’application Uday de votre compte GitHub pour révoquer les autorisations accordées à Uday lors de la connexion."
 
 #: front/lib/notifications/workflows/mcp-global-sharing-reconfiguration.ts
-msgid "[Dust] Agents to reconfigure after sharing {toolName}"
-msgstr "[Dust] Agents à reconfigurer après le partage de {toolName}"
+msgid "[Uday] Agents to reconfigure after sharing {toolName}"
+msgstr "[Uday] Agents à reconfigurer après le partage de {toolName}"
 
 #: front/lib/notifications/workflows/mcp-global-sharing-reconfiguration.ts
 msgid "The tool {toolName} was just made available to all workspace members."
@@ -317,8 +317,8 @@ msgid "A Pod"
 msgstr "Un Pod"
 
 #: front/lib/notifications/workflows/pod-added-as-member.ts
-msgid "[Dust] You were added to Pod \"{podName}\""
-msgstr "[Dust] Vous avez été ajouté au Pod « {podName} »"
+msgid "[Uday] You were added to Pod \"{podName}\""
+msgstr "[Uday] Vous avez été ajouté au Pod « {podName} »"
 
 #: front/lib/notifications/workflows/pod-added-as-member.ts
 msgid "{userThatAddedYouFullname} added you to Pod \"{podName}\"."
@@ -329,8 +329,8 @@ msgid "View Pod"
 msgstr "Voir le Pod"
 
 #: front/lib/notifications/workflows/programmatic-cap-reached.ts
-msgid "[Dust] Your workspace has used 80% of its programmatic API credit cap in {workspaceName}"
-msgstr "[Dust] Votre workspace {workspaceName} a utilisé 80 % de son plafond de crédits API"
+msgid "[Uday] Your workspace has used 80% of its programmatic API credit cap in {workspaceName}"
+msgstr "[Uday] Votre workspace {workspaceName} a utilisé 80 % de son plafond de crédits API"
 
 #: front/lib/notifications/workflows/programmatic-cap-reached.ts
 msgid "Your workspace \"{workspaceName}\" has used 80% of its monthly programmatic API credit cap of {cap} credits."
@@ -345,8 +345,8 @@ msgid "Once the cap is fully reached, programmatic API calls will be blocked. Co
 msgstr "Une fois le plafond atteint, les appels à l’API seront bloqués. Pensez à relever le plafond d’ici là."
 
 #: front/lib/notifications/workflows/programmatic-cap-reached.ts
-msgid "[Dust] Your workspace has reached its programmatic API credit cap in {workspaceName}"
-msgstr "[Dust] Votre workspace {workspaceName} a atteint son plafond de crédits API"
+msgid "[Uday] Your workspace has reached its programmatic API credit cap in {workspaceName}"
+msgstr "[Uday] Votre workspace {workspaceName} a atteint son plafond de crédits API"
 
 #: front/lib/notifications/workflows/programmatic-cap-reached.ts
 msgid "Your workspace \"{workspaceName}\" has exhausted its monthly programmatic API credit cap of {cap} credits."
@@ -361,12 +361,12 @@ msgid "Programmatic API calls are now blocked until the billing cycle resets or 
 msgstr "Les appels à l’API sont désormais bloqués jusqu’au prochain cycle de facturation ou au relèvement du plafond."
 
 #: front/lib/notifications/workflows/programmatic-cap-reached.ts
-msgid "[Dust] Your programmatic triggers are paused in {workspaceName}"
-msgstr "[Dust] Vos déclencheurs sont en pause dans {workspaceName}"
+msgid "[Uday] Your programmatic triggers are paused in {workspaceName}"
+msgstr "[Uday] Vos déclencheurs sont en pause dans {workspaceName}"
 
 #: front/lib/notifications/workflows/programmatic-cap-reached.ts
-msgid "A programmatic trigger in your Dust workspace \"{workspaceName}\" could not run because the workspace's monthly programmatic usage limit is set to 0 credits."
-msgstr "Un déclencheur de votre workspace Dust « {workspaceName} » n’a pas pu s’exécuter, car la limite mensuelle d’utilisation via l’API du workspace est fixée à 0 crédit."
+msgid "A programmatic trigger in your Uday workspace \"{workspaceName}\" could not run because the workspace's monthly programmatic usage limit is set to 0 credits."
+msgstr "Un déclencheur de votre workspace Uday « {workspaceName} » n’a pas pu s’exécuter, car la limite mensuelle d’utilisation via l’API du workspace est fixée à 0 crédit."
 
 #: front/lib/notifications/workflows/programmatic-cap-reached.ts
 msgid "Programmatic triggers will remain blocked until you set a positive limit in workspace usage settings."
@@ -377,12 +377,12 @@ msgid "Manage workspace usage"
 msgstr "Gérer l’utilisation du workspace"
 
 #: front/lib/notifications/workflows/seat-auto-upgraded.ts
-msgid "[Dust] {count, plural, one {# member was auto-upgraded to a higher seat} other {# members were auto-upgraded to higher seats}}"
-msgstr "[Dust] {count, plural, one {# membre est passé automatiquement à un siège supérieur} many {# membres sont passés automatiquement à des sièges supérieurs} other {# membres sont passés automatiquement à des sièges supérieurs}}"
+msgid "[Uday] {count, plural, one {# member was auto-upgraded to a higher seat} other {# members were auto-upgraded to higher seats}}"
+msgstr "[Uday] {count, plural, one {# membre est passé automatiquement à un siège supérieur} many {# membres sont passés automatiquement à des sièges supérieurs} other {# membres sont passés automatiquement à des sièges supérieurs}}"
 
 #: front/lib/notifications/workflows/seat-auto-upgraded.ts
-msgid "[Dust] {member} was auto-upgraded to a {newSeatType} seat"
-msgstr "[Dust] {member} est passé automatiquement à un siège {newSeatType}"
+msgid "[Uday] {member} was auto-upgraded to a {newSeatType} seat"
+msgstr "[Uday] {member} est passé automatiquement à un siège {newSeatType}"
 
 #: front/lib/notifications/workflows/seat-auto-upgraded.ts
 msgid "{count, plural, one {# member reached their credit limit and was automatically upgraded to a higher seat so they can keep working:} other {# members reached their credit limit and were automatically upgraded to higher seats so they can keep working:}}"
@@ -401,8 +401,8 @@ msgid "Go to workspace usage"
 msgstr "Voir l’utilisation du workspace"
 
 #: front/lib/notifications/workflows/subscription-lifecycle.ts
-msgid "[Dust] Subscription canceled - important information"
-msgstr "[Dust] Abonnement annulé - information importante"
+msgid "[Uday] Subscription canceled - important information"
+msgstr "[Uday] Abonnement annulé - information importante"
 
 #: front/lib/notifications/workflows/subscription-lifecycle.ts
 msgid "You canceled the subscription of the {workspaceName} workspace. It will end with your current billing period, on {formattedEndDate}. You can reactivate it at any time before then."
@@ -417,8 +417,8 @@ msgid "• All users will be removed from the workspace except for the most tenu
 msgstr "• Tous les utilisateurs seront retirés du workspace, sauf l’administrateur le plus ancien."
 
 #: front/lib/notifications/workflows/subscription-lifecycle.ts
-msgid "• Connections will be removed and their data deleted from Dust."
-msgstr "• Les connexions seront supprimées et leurs données effacées de Dust."
+msgid "• Connections will be removed and their data deleted from Uday."
+msgstr "• Les connexions seront supprimées et leurs données effacées de Uday."
 
 #: front/lib/notifications/workflows/subscription-lifecycle.ts
 msgid "• Conversations, custom agents, and data sources will remain accessible, with the limits of the free plan."
@@ -437,24 +437,24 @@ msgid "Manage your subscription"
 msgstr "Gérer votre abonnement"
 
 #: front/lib/notifications/workflows/subscription-lifecycle.ts
-msgid "[Dust] Your subscription has been reactivated"
-msgstr "[Dust] Votre abonnement a été réactivé"
+msgid "[Uday] Your subscription has been reactivated"
+msgstr "[Uday] Votre abonnement a été réactivé"
 
 #: front/lib/notifications/workflows/subscription-lifecycle.ts
 msgid "The subscription of the {workspaceName} workspace has been reactivated."
 msgstr "L’abonnement du workspace {workspaceName} a été réactivé."
 
 #: front/lib/notifications/workflows/subscription-lifecycle.ts
-msgid "It won't be canceled at the end of the billing period, no downgrade will happen, and you can keep using Dust as usual."
-msgstr "Il ne sera pas annulé à la fin de la période de facturation, aucun changement de forfait n’aura lieu et vous pouvez continuer à utiliser Dust normalement."
+msgid "It won't be canceled at the end of the billing period, no downgrade will happen, and you can keep using Uday as usual."
+msgstr "Il ne sera pas annulé à la fin de la période de facturation, aucun changement de forfait n’aura lieu et vous pouvez continuer à utiliser Uday normalement."
 
 #: front/lib/notifications/workflows/subscription-lifecycle.ts
 msgid "Thank you for renewing your trust in us."
 msgstr "Merci de nous renouveler votre confiance."
 
 #: front/lib/notifications/workflows/subscription-lifecycle.ts
-msgid "[Dust] Your payment has failed"
-msgstr "[Dust] Votre paiement a échoué"
+msgid "[Uday] Your payment has failed"
+msgstr "[Uday] Votre paiement a échoué"
 
 #: front/lib/notifications/workflows/subscription-lifecycle.ts
 msgid "The latest payment for the {workspaceName} workspace has failed. Please update your payment information."
@@ -469,28 +469,28 @@ msgid "Update payment information"
 msgstr "Mettre à jour le paiement"
 
 #: front/lib/notifications/workflows/subscription-lifecycle.ts
-msgid "{remainingDays, plural, one {Last reminder: your Dust data will be deleted in # day} other {Last reminder: your Dust data will be deleted in # days}}"
-msgstr "{remainingDays, plural, one {Dernier rappel : vos données Dust seront supprimées dans # jour} other {Dernier rappel : vos données Dust seront supprimées dans # jours}}"
+msgid "{remainingDays, plural, one {Last reminder: your Uday data will be deleted in # day} other {Last reminder: your Uday data will be deleted in # days}}"
+msgstr "{remainingDays, plural, one {Dernier rappel : vos données Uday seront supprimées dans # jour} other {Dernier rappel : vos données Uday seront supprimées dans # jours}}"
 
 #: front/lib/notifications/workflows/subscription-lifecycle.ts
-msgid "{remainingDays, plural, one {Your Dust data will be deleted in # day} other {Your Dust data will be deleted in # days}}"
-msgstr "{remainingDays, plural, one {Vos données Dust seront supprimées dans # jour} other {Vos données Dust seront supprimées dans # jours}}"
+msgid "{remainingDays, plural, one {Your Uday data will be deleted in # day} other {Your Uday data will be deleted in # days}}"
+msgstr "{remainingDays, plural, one {Vos données Uday seront supprimées dans # jour} other {Vos données Uday seront supprimées dans # jours}}"
 
 #: front/lib/notifications/workflows/subscription-lifecycle.ts
-msgid "You're receiving this as an admin of the Dust workspace {workspaceName}. Your trial period has ended."
-msgstr "Vous recevez cet e-mail en tant qu’administrateur du workspace Dust {workspaceName}. Votre période d’essai est terminée."
+msgid "You're receiving this as an admin of the Uday workspace {workspaceName}. Your trial period has ended."
+msgstr "Vous recevez cet e-mail en tant qu’administrateur du workspace Uday {workspaceName}. Votre période d’essai est terminée."
 
 #: front/lib/notifications/workflows/subscription-lifecycle.ts
-msgid "{remainingDays, plural, one {To keep using Dust and avoid losing your data, please subscribe within # day. After that, your data will be permanently deleted and you will no longer be able to access your workspace.} other {To keep using Dust and avoid losing your data, please subscribe within # days. After that, your data will be permanently deleted and you will no longer be able to access your workspace.}}"
-msgstr "{remainingDays, plural, one {Pour continuer à utiliser Dust sans perdre vos données, abonnez-vous sous # jour. Passé ce délai, vos données seront définitivement supprimées et vous ne pourrez plus accéder à votre workspace.} other {Pour continuer à utiliser Dust sans perdre vos données, abonnez-vous sous # jours. Passé ce délai, vos données seront définitivement supprimées et vous ne pourrez plus accéder à votre workspace.}}"
+msgid "{remainingDays, plural, one {To keep using Uday and avoid losing your data, please subscribe within # day. After that, your data will be permanently deleted and you will no longer be able to access your workspace.} other {To keep using Uday and avoid losing your data, please subscribe within # days. After that, your data will be permanently deleted and you will no longer be able to access your workspace.}}"
+msgstr "{remainingDays, plural, one {Pour continuer à utiliser Uday sans perdre vos données, abonnez-vous sous # jour. Passé ce délai, vos données seront définitivement supprimées et vous ne pourrez plus accéder à votre workspace.} other {Pour continuer à utiliser Uday sans perdre vos données, abonnez-vous sous # jours. Passé ce délai, vos données seront définitivement supprimées et vous ne pourrez plus accéder à votre workspace.}}"
 
 #: front/lib/notifications/workflows/subscription-lifecycle.ts
-msgid "Subscribe now to keep your conversations, custom agents, and data sources, and keep using Dust without interruption."
-msgstr "Abonnez-vous dès maintenant pour conserver vos conversations, vos agents personnalisés et vos sources de données, et continuer à utiliser Dust sans interruption."
+msgid "Subscribe now to keep your conversations, custom agents, and data sources, and keep using Uday without interruption."
+msgstr "Abonnez-vous dès maintenant pour conserver vos conversations, vos agents personnalisés et vos sources de données, et continuer à utiliser Uday sans interruption."
 
 #: front/lib/notifications/workflows/subscription-lifecycle.ts
-msgid "You're receiving this as an admin of the Dust workspace {workspaceName}. You recently canceled your Dust subscription."
-msgstr "Vous recevez cet e-mail en tant qu’administrateur du workspace Dust {workspaceName}. Vous avez récemment annulé votre abonnement Dust."
+msgid "You're receiving this as an admin of the Uday workspace {workspaceName}. You recently canceled your Uday subscription."
+msgstr "Vous recevez cet e-mail en tant qu’administrateur du workspace Uday {workspaceName}. Vous avez récemment annulé votre abonnement Uday."
 
 #: front/lib/notifications/workflows/subscription-lifecycle.ts
 msgid "{remainingDays, plural, one {To protect your privacy and maintain the highest security standards, your data will be permanently deleted in # day.} other {To protect your privacy and maintain the highest security standards, your data will be permanently deleted in # days.}}"
@@ -545,8 +545,8 @@ msgid "• {requester}: no seat"
 msgstr "• {requester} : aucun siège"
 
 #: front/lib/notifications/workflows/upgrade-request-created.ts
-msgid "[Dust] {count} members requested a spend-limit upgrade"
-msgstr "[Dust] {count} membres ont demandé une augmentation de leur limite de dépenses"
+msgid "[Uday] {count} members requested a spend-limit upgrade"
+msgstr "[Uday] {count} membres ont demandé une augmentation de leur limite de dépenses"
 
 #: front/lib/notifications/workflows/upgrade-request-created.ts
 msgid "{count} members have reached their per-user spend limit and are requesting an upgrade:"
@@ -561,8 +561,8 @@ msgid "Review requests"
 msgstr "Examiner les demandes"
 
 #: front/lib/notifications/workflows/upgrade-request-created.ts
-msgid "[Dust] {requester} requested a spend-limit upgrade"
-msgstr "[Dust] {requester} a demandé une augmentation de sa limite de dépenses"
+msgid "[Uday] {requester} requested a spend-limit upgrade"
+msgstr "[Uday] {requester} a demandé une augmentation de sa limite de dépenses"
 
 #: front/lib/notifications/workflows/upgrade-request-created.ts
 msgid "{requester} has reached their per-user spend limit and is requesting an upgrade (reason: {reason})."
@@ -581,12 +581,12 @@ msgid "Review request"
 msgstr "Examiner la demande"
 
 #: front/lib/notifications/workflows/upgrade-request-created.ts
-msgid "[Dust] {requester} requested a raise of the {groupName} budget"
-msgstr "[Dust] {requester} a demandé une augmentation du budget de {groupName}"
+msgid "[Uday] {requester} requested a raise of the {groupName} budget"
+msgstr "[Uday] {requester} a demandé une augmentation du budget de {groupName}"
 
 #: front/lib/notifications/workflows/upgrade-request-created.ts
-msgid "[Dust] {requester} requested a group budget raise"
-msgstr "[Dust] {requester} a demandé une augmentation du budget de son groupe"
+msgid "[Uday] {requester} requested a group budget raise"
+msgstr "[Uday] {requester} a demandé une augmentation du budget de son groupe"
 
 #: front/lib/notifications/workflows/upgrade-request-created.ts
 msgid "{requester} is blocked because the {groupName} group budget is used up, and is requesting a raise."
@@ -605,8 +605,8 @@ msgid "Review the request and adjust the group budget from your workspace usage 
 msgstr "Examinez la demande et ajustez le budget du groupe depuis la page d’utilisation de votre workspace."
 
 #: front/lib/notifications/workflows/upgrade-request-created.ts
-msgid "[Dust] {requester} requested a seat"
-msgstr "[Dust] {requester} a demandé un siège"
+msgid "[Uday] {requester} requested a seat"
+msgstr "[Uday] {requester} a demandé un siège"
 
 #: front/lib/notifications/workflows/upgrade-request-created.ts
 msgid "{requester} has no seat and is requesting one."
@@ -617,8 +617,8 @@ msgid "Review the request and assign a seat from your workspace usage page."
 msgstr "Examinez la demande et attribuez un siège depuis la page d’utilisation de votre workspace."
 
 #: front/lib/notifications/workflows/upgrade-request-created.ts
-msgid "[Dust] {count} members requested an upgrade"
-msgstr "[Dust] {count} membres ont demandé une augmentation"
+msgid "[Uday] {count} members requested an upgrade"
+msgstr "[Uday] {count} membres ont demandé une augmentation"
 
 #: front/lib/notifications/workflows/upgrade-request-created.ts
 msgid "{count} members are requesting an upgrade:"
@@ -645,24 +645,24 @@ msgid "You have used 80% of your {cap} credits limit in workspace \"{workspaceNa
 msgstr "Vous avez utilisé 80 % de votre limite de {cap} crédits dans le workspace « {workspaceName} ». Contactez votre administrateur pour augmenter votre limite avant d’être bloqué."
 
 #: front/lib/notifications/workflows/user-awu-cap-reached.ts
-msgid "[Dust] You've reached your usage limit in {workspaceName}"
-msgstr "[Dust] Vous avez atteint votre limite d’utilisation dans {workspaceName}"
+msgid "[Uday] You've reached your usage limit in {workspaceName}"
+msgstr "[Uday] Vous avez atteint votre limite d’utilisation dans {workspaceName}"
 
 #: front/lib/notifications/workflows/user-awu-cap-reached.ts
-msgid "You have reached your {cap} credits usage limit in the Dust workspace {workspaceName} and can no longer run agents."
-msgstr "Vous avez atteint votre limite d’utilisation de {cap} crédits dans le workspace Dust {workspaceName} et ne pouvez plus exécuter d’agents."
+msgid "You have reached your {cap} credits usage limit in the Uday workspace {workspaceName} and can no longer run agents."
+msgstr "Vous avez atteint votre limite d’utilisation de {cap} crédits dans le workspace Uday {workspaceName} et ne pouvez plus exécuter d’agents."
 
 #: front/lib/notifications/workflows/user-awu-cap-reached.ts
 msgid "Please contact your workspace admin to increase your limit."
 msgstr "Contactez l’administrateur de votre workspace pour augmenter votre limite."
 
 #: front/lib/notifications/workflows/user-awu-cap-reached.ts
-msgid "[Dust] You've used 80% of your usage limit in {workspaceName}"
-msgstr "[Dust] Vous avez utilisé 80 % de votre limite d’utilisation dans {workspaceName}"
+msgid "[Uday] You've used 80% of your usage limit in {workspaceName}"
+msgstr "[Uday] Vous avez utilisé 80 % de votre limite d’utilisation dans {workspaceName}"
 
 #: front/lib/notifications/workflows/user-awu-cap-reached.ts
-msgid "You have used 80% of your {cap} credits usage limit in the Dust workspace {workspaceName}."
-msgstr "Vous avez utilisé 80 % de votre limite d’utilisation de {cap} crédits dans le workspace Dust {workspaceName}."
+msgid "You have used 80% of your {cap} credits usage limit in the Uday workspace {workspaceName}."
+msgstr "Vous avez utilisé 80 % de votre limite d’utilisation de {cap} crédits dans le workspace Uday {workspaceName}."
 
 #: front/lib/notifications/workflows/user-awu-cap-reached.ts
 msgid "Once you reach 100%, you won't be able to run agents until your limit is increased. Please contact your workspace admin."
@@ -673,28 +673,28 @@ msgid "Go to workspace"
 msgstr "Accéder au workspace"
 
 #: front/lib/notifications/workflows/workspace-invitation.ts
-msgid "[Dust] Reminder: you're invited to join {workspaceName}"
-msgstr "[Dust] Rappel : vous êtes invité à rejoindre {workspaceName}"
+msgid "[Uday] Reminder: you're invited to join {workspaceName}"
+msgstr "[Uday] Rappel : vous êtes invité à rejoindre {workspaceName}"
 
 #: front/lib/notifications/workflows/workspace-invitation.ts
-msgid "You were invited to join the {workspaceName} workspace on Dust and haven't accepted the invitation yet."
-msgstr "Vous avez été invité à rejoindre le workspace {workspaceName} sur Dust et n’avez pas encore accepté l’invitation."
+msgid "You were invited to join the {workspaceName} workspace on Uday and haven't accepted the invitation yet."
+msgstr "Vous avez été invité à rejoindre le workspace {workspaceName} sur Uday et n’avez pas encore accepté l’invitation."
 
 #: front/lib/notifications/workflows/workspace-invitation.ts
-msgid "[Dust] {inviterName} invited you to join {workspaceName}"
-msgstr "[Dust] {inviterName} vous invite à rejoindre {workspaceName}"
+msgid "[Uday] {inviterName} invited you to join {workspaceName}"
+msgstr "[Uday] {inviterName} vous invite à rejoindre {workspaceName}"
 
 #: front/lib/notifications/workflows/workspace-invitation.ts
-msgid "{inviterName} invited you to join the {workspaceName} workspace on Dust."
-msgstr "{inviterName} vous invite à rejoindre le workspace {workspaceName} sur Dust."
+msgid "{inviterName} invited you to join the {workspaceName} workspace on Uday."
+msgstr "{inviterName} vous invite à rejoindre le workspace {workspaceName} sur Uday."
 
 #: front/lib/notifications/workflows/workspace-invitation.ts
-msgid "[Dust] You're invited to join {workspaceName}"
-msgstr "[Dust] Vous êtes invité à rejoindre {workspaceName}"
+msgid "[Uday] You're invited to join {workspaceName}"
+msgstr "[Uday] Vous êtes invité à rejoindre {workspaceName}"
 
 #: front/lib/notifications/workflows/workspace-invitation.ts
-msgid "You were invited to join the {workspaceName} workspace on Dust."
-msgstr "Vous avez été invité à rejoindre le workspace {workspaceName} sur Dust."
+msgid "You were invited to join the {workspaceName} workspace on Uday."
+msgstr "Vous avez été invité à rejoindre le workspace {workspaceName} sur Uday."
 
 #: front/lib/notifications/workflows/workspace-invitation.ts
 msgid "If you weren't expecting this invitation, you can ignore this email."

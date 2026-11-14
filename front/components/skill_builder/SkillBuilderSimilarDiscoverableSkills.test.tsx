@@ -1,5 +1,5 @@
-import type { SkillBuilderFormData } from "@app/components/skill_builder/skillBuilderFormSchema";
 import { SkillBuilderSimilarDiscoverableSkills } from "@app/components/skill_builder/SkillBuilderSimilarDiscoverableSkills";
+import type { SkillBuilderFormData } from "@app/components/skill_builder/skillBuilderFormSchema";
 import { FetcherProvider } from "@app/lib/swr/FetcherContext";
 import { LightWorkspaceFactory } from "@app/tests/utils/LightWorkspaceFactory";
 import { render, screen, waitFor } from "@testing-library/react";

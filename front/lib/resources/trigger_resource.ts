@@ -131,7 +131,7 @@ export interface TriggerResource extends ReadonlyAttributesType<TriggerModel> {}
  * credit pool instead of the user's own. A trigger MUST NOT be created with, or switched to,
  * `executionMode: "workspace_pool"` unless the caller holds
  * `hasWorkspacePermission("use_workspace_pool", "trigger")`. It says nothing about who may edit
- * the trigger. Dust super users are exempt, as governed by `execution-mode-super-user-bypass`.
+ * the trigger. Uday super users are exempt, as governed by `execution-mode-super-user-bypass`.
  */
 export class TriggerResource extends BaseResource<TriggerModel> {
   static model: ModelStatic<TriggerModel> = TriggerModel;
@@ -549,7 +549,7 @@ export class TriggerResource extends BaseResource<TriggerModel> {
     ) {
       return new Err(
         new Error(
-          "This trigger's status is managed by Dust and cannot be changed"
+          "This trigger's status is managed by Uday and cannot be changed"
         )
       );
     }
@@ -1278,18 +1278,18 @@ export class TriggerResource extends BaseResource<TriggerModel> {
 
   /**
    * @cc [owner:adrsimon,label:security;product] execution-mode-super-user-bypass
-   * Dust super users MUST be able to move a trigger between pools regardless of the editor check,
+   * Uday super users MUST be able to move a trigger between pools regardless of the editor check,
    * the plan check and the `use_workspace_pool` permission check. This bypass is reserved to
-   * `auth.isDustSuperUser()` callers, which only Poke sessions can be.
+   * `auth.isUdaySuperUser()` callers, which only Poke sessions can be.
    */
   async setExecutionMode(
     auth: Authenticator,
     executionMode: TriggerExecutionMode
   ): Promise<Result<undefined, Error>> {
-    const isDustSuperUser = auth.isDustSuperUser();
+    const isUdaySuperUser = auth.isUdaySuperUser();
 
     const isEditor =
-      isDustSuperUser || auth.isManager() || this.isEditedBy(auth);
+      isUdaySuperUser || auth.isManager() || this.isEditedBy(auth);
     if (!isEditor) {
       return new Err(
         new TriggerExecutionModeForbiddenError(
@@ -1303,7 +1303,7 @@ export class TriggerResource extends BaseResource<TriggerModel> {
     }
 
     if (
-      !isDustSuperUser &&
+      !isUdaySuperUser &&
       !(await availableExecutionModes(auth)).includes(executionMode)
     ) {
       return new Err(

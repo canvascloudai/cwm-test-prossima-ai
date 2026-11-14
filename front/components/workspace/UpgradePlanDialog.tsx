@@ -1,5 +1,6 @@
 import { useAppRouter } from "@app/lib/platform";
 import { useWorkspacePermissions } from "@app/lib/swr/permissions";
+import { useLingui } from "@lingui/react/macro";
 import {
   Dialog,
   DialogContainer,
@@ -7,8 +8,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 
 interface UpgradePlanDialogProps {
   isOpen: boolean;
@@ -55,7 +55,7 @@ export function UpgradePlanDialog({
             onClick: onClose,
           }}
           rightButtonProps={{
-            label: t`Check Dust plans`,
+            label: t`Check Uday plans`,
             variant: "primary",
             disabled: !canManageBilling,
             tooltip: canManageBilling

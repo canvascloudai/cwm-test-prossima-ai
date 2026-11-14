@@ -1,4 +1,4 @@
-import { cn, Icon } from "@dust-tt/sparkle";
+import { cn, Icon } from "@uday-tt/sparkle";
 import type { ComponentType, ReactNode } from "react";
 
 interface EmptyStateProps {

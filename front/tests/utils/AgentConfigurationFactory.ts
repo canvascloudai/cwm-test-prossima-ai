@@ -83,7 +83,8 @@ export class AgentConfigurationFactory {
       description,
       instructions,
       instructionsHtml,
-      pictureUrl: "https://dust.tt/static/systemavatar/test_avatar_1.png",
+      pictureUrl:
+        "https://uday.prossimatech.com/static/systemavatar/test_avatar_1.png",
       status: "active",
       scope,
       model: {
@@ -157,7 +158,8 @@ export class AgentConfigurationFactory {
       description: overrides.description ?? "Test Agent Description",
       instructions: overrides.instructions ?? "Updated Test Instructions",
       instructionsHtml: overrides.instructionsHtml ?? null,
-      pictureUrl: "https://dust.tt/static/systemavatar/test_avatar_1.png",
+      pictureUrl:
+        "https://uday.prossimatech.com/static/systemavatar/test_avatar_1.png",
       status: "active",
       model: {
         providerId: "openai",

@@ -1,4 +1,4 @@
-/* oxlint-disable dust/noRawSql -- relocation SQL file requires raw SQL */
+/* oxlint-disable uday/noRawSql -- relocation SQL file requires raw SQL */
 
 import {
   buildAuditLogTarget,

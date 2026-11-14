@@ -1,6 +1,6 @@
 import type { CapabilityFilterType } from "@app/components/shared/tools_picker/types";
-import { Button } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { Button } from "@uday-tt/sparkle";
 
 interface CapabilityFilterButtonsProps {
   filter: CapabilityFilterType;

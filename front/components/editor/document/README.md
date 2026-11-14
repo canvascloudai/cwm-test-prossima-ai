@@ -1,6 +1,6 @@
 # Document
 
-The rich editor for Dust Docs: `.md` files in DFM, the Dust-Flavored Markdown format defined in
+The rich editor for Uday Docs: `.md` files in DFM, the Uday-Flavored Markdown format defined in
 `front/lib/markdown/dfm`. The component owns the TipTap editor, the slash block menu, the
 selection toolbar and typography. Hosts own file access, permissions and the live session.
 

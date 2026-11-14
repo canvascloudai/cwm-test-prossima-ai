@@ -6,7 +6,6 @@ import { useSendNotification } from "@app/hooks/useNotification";
 import { getMcpServerViewDisplayName } from "@app/lib/actions/mcp_helper";
 import { getAvatar } from "@app/lib/actions/mcp_icons";
 import type { MCPServerViewType } from "@app/lib/api/mcp";
-import { getMcpServerViewDisplayDescription } from "@app/lib/dust_provided_descriptions";
 import { compareStrings } from "@app/lib/i18n/format";
 import type { MCPServerConnectionType } from "@app/lib/resources/mcp_server_connection_resource";
 import {
@@ -18,10 +17,13 @@ import {
 } from "@app/lib/swr/mcp_servers";
 import { useSpaces } from "@app/lib/swr/spaces";
 import { useDeleteToolApproval, useUserApprovals } from "@app/lib/swr/user";
+import { getMcpServerViewDisplayDescription } from "@app/lib/uday_provided_descriptions";
 import { classNames } from "@app/lib/utils";
 import type { OAuthCredentialInputs } from "@app/types/oauth/lib";
 import { getOverridablePersonalAuthInputs } from "@app/types/oauth/lib";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
+import type { ColumnDef } from "@tanstack/react-table";
 import {
   Button,
   Chip,
@@ -42,9 +44,7 @@ import {
   DropdownMenuTrigger,
   LoadingBlock,
   SearchInput,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
-import type { ColumnDef } from "@tanstack/react-table";
+} from "@uday-tt/sparkle";
 import keyBy from "lodash/keyBy";
 import { useCallback, useMemo, useState } from "react";
 

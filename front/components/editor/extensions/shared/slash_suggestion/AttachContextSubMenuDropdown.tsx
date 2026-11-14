@@ -6,12 +6,12 @@ import {
   navigateToKnowledgeBrowserItem,
   useKnowledgeBrowserNavigation,
 } from "@app/components/data_source_view/browser/useKnowledgeBrowserNavigation";
+import { AttachContextSlashMenuItemIcon } from "@app/components/editor/extensions/shared/slash_suggestion/AttachContextSlashMenuItemIcon";
 import type { AttachContextSlashCommand } from "@app/components/editor/extensions/shared/slash_suggestion/attachContextSlashCommand";
 import {
   isAttachContextSlashCommand,
   SELECT_ATTACH_CONTEXT_SLASH_COMMAND_ACTION,
 } from "@app/components/editor/extensions/shared/slash_suggestion/attachContextSlashCommand";
-import { AttachContextSlashMenuItemIcon } from "@app/components/editor/extensions/shared/slash_suggestion/AttachContextSlashMenuItemIcon";
 import type { SlashCommandSection } from "@app/components/editor/extensions/shared/slash_suggestion/buildSlashCommandSections";
 import type {
   ContextSlashSearchSelection,
@@ -36,10 +36,10 @@ import { useAttachContextSlashMenuItems } from "@app/components/editor/extension
 import type { DataSourceViewContentNode } from "@app/types/data_source_view";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
 import type { LightWorkspaceType } from "@app/types/user";
-import { Breadcrumbs } from "@dust-tt/sparkle";
 import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { SuggestionProps } from "@tiptap/suggestion";
+import { Breadcrumbs } from "@uday-tt/sparkle";
 import {
   forwardRef,
   useCallback,
@@ -121,10 +121,8 @@ function getSubMenuListProps({
   }
 }
 
-interface AttachContextSubMenuDropdownProps extends Pick<
-  SuggestionProps<SlashCommand>,
-  "clientRect" | "query"
-> {
+interface AttachContextSubMenuDropdownProps
+  extends Pick<SuggestionProps<SlashCommand>, "clientRect" | "query"> {
   // The sub-menu command the user came from, and how to return to it. Absent when the browser is
   // the whole menu: no Back row, Escape closes.
   activeFrame?: SlashMenuStackFrame;

@@ -1,7 +1,7 @@
-import { Check, Icon } from "@dust-tt/sparkle";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { Check, Icon } from "@uday-tt/sparkle";
 import type { ReactNode } from "react";
 
 const UPGRADE_FEATURES: MessageDescriptor[] = [

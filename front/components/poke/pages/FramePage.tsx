@@ -5,7 +5,7 @@ import { useRequiredPathParam } from "@app/lib/platform";
 import { usePokePageMetadata } from "@app/poke/swr/currentPage";
 import { usePokeFileDetails } from "@app/poke/swr/frame_details";
 import { isFrameV2ContentType } from "@app/types/files";
-import { Spinner } from "@dust-tt/sparkle";
+import { Spinner } from "@uday-tt/sparkle";
 
 /**
  * Both Frames v2 and v1 interactive content are `FileResource`s addressed by file sId, so one poke

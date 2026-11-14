@@ -3,8 +3,8 @@ import { SpaceLinks } from "@app/components/shared/SpaceLinks";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
 import type { SpaceType } from "@app/types/space";
 import type { LightWorkspaceType } from "@app/types/user";
-import { ContentMessage, Users01 } from "@dust-tt/sparkle";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { ContentMessage, Users01 } from "@uday-tt/sparkle";
 import type { ReactNode } from "react";
 
 type AgentScope = AgentBuilderFormData["agentSettings"]["scope"];

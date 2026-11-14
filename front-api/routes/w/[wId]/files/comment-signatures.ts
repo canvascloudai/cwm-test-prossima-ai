@@ -7,8 +7,10 @@ import type { HandlerResult } from "@front-api/middlewares/utils";
 const app = workspaceApp();
 
 /** @ignoreswagger */
-app.get("/", async (ctx): HandlerResult<GetDfmCommentSigningKeyResponseBody> =>
-  ctx.json({ publicKey: getDfmCommentPublicKey() })
+app.get(
+  "/",
+  async (ctx): HandlerResult<GetDfmCommentSigningKeyResponseBody> =>
+    ctx.json({ publicKey: getDfmCommentPublicKey() })
 );
 
 export default app;

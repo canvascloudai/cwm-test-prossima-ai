@@ -79,13 +79,13 @@ msgstr "Refuser"
 
 #. js-lingui-explicit-id
 #: connectors/src/api/webhooks/teams/adaptive_cards.ts
-msgid "🎉 Welcome to Dust!"
-msgstr "🎉 Bienvenue sur Dust !"
+msgid "🎉 Welcome to Uday!"
+msgstr "🎉 Bienvenue sur Uday !"
 
 #. js-lingui-explicit-id
 #: connectors/src/api/webhooks/teams/adaptive_cards.ts
-msgid "Thank you for installing Dust in Microsoft Teams!"
-msgstr "Merci d’avoir installé Dust dans Microsoft Teams !"
+msgid "Thank you for installing Uday in Microsoft Teams!"
+msgstr "Merci d’avoir installé Uday dans Microsoft Teams !"
 
 #. js-lingui-explicit-id
 #: connectors/src/api/webhooks/teams/adaptive_cards.ts
@@ -94,8 +94,8 @@ msgstr "**Premiers pas**"
 
 #. js-lingui-explicit-id
 #: connectors/src/api/webhooks/teams/adaptive_cards.ts
-msgid "To start using Dust in Teams, make sure to:"
-msgstr "Pour commencer à utiliser Dust dans Teams, pensez à :"
+msgid "To start using Uday in Teams, make sure to:"
+msgstr "Pour commencer à utiliser Uday dans Teams, pensez à :"
 
 #. js-lingui-explicit-id
 #: connectors/src/api/webhooks/teams/adaptive_cards.ts
@@ -114,13 +114,13 @@ msgstr "• Mentionner un agent pour commencer à discuter"
 
 #. js-lingui-explicit-id
 #: connectors/src/api/webhooks/teams/adaptive_cards.ts
-msgid "📚 [Read the full documentation](https://docs.dust.tt/docs/dust-in-teams) to learn more about using Dust in Teams."
-msgstr "📚 [Consultez la documentation complète](https://docs.dust.tt/docs/dust-in-teams) pour en savoir plus sur l’utilisation de Dust dans Teams."
+msgid "📚 [Read the full documentation](https://uday.prossimatech.com/docs/uday-in-teams) to learn more about using Uday in Teams."
+msgstr "📚 [Consultez la documentation complète](https://uday.prossimatech.com/docs/dust-in-teams) pour en savoir plus sur l’utilisation de Uday dans Teams."
 
 #. js-lingui-explicit-id
 #: connectors/src/api/webhooks/teams/adaptive_cards.ts
-msgid "Need help? Visit [dust.tt](https://dust.tt) for support."
-msgstr "Besoin d’aide ? Rendez-vous sur [dust.tt](https://dust.tt)."
+msgid "Need help? Visit [uday.prossimatech.com](https://uday.prossimatech.com) for support."
+msgstr "Besoin d’aide ? Rendez-vous sur [uday.prossimatech.com](https://uday.prossimatech.com)."
 
 #. js-lingui-explicit-id
 #: connectors/src/api/webhooks/teams/adaptive_cards.ts
@@ -169,8 +169,8 @@ msgstr "❌ Impossible de récupérer votre adresse e-mail. Vérifiez qu’une a
 
 #. js-lingui-explicit-id
 #: connectors/src/api/webhooks/teams/user_validation.ts
-msgid "❌ You are not a member of this Dust workspace. Please contact your workspace administrator to get access."
-msgstr "❌ Vous n’êtes pas membre de ce workspace Dust. Contactez l’administrateur de votre workspace pour obtenir l’accès."
+msgid "❌ You are not a member of this Uday workspace. Please contact your workspace administrator to get access."
+msgstr "❌ Vous n’êtes pas membre de ce workspace Uday. Contactez l’administrateur de votre workspace pour obtenir l’accès."
 
 #. js-lingui-explicit-id
 #: connectors/src/api/webhooks/webhook_teams.ts
@@ -211,8 +211,8 @@ msgstr "L’agent {mentionCandidate} est introuvable."
 
 #. js-lingui-explicit-id
 #: connectors/src/connectors/slack/bot.ts
-msgid "You have reached a rate limit enforced by Slack. Please try again later (or contact Slack to increase your rate limit on the <{marketplaceUrl}|Dust App for Slack>)."
-msgstr "Vous avez atteint une limite de débit imposée par Slack. Réessayez plus tard (ou contactez Slack pour augmenter votre limite sur l’<{marketplaceUrl}|application Dust pour Slack>)."
+msgid "You have reached a rate limit enforced by Slack. Please try again later (or contact Slack to increase your rate limit on the <{marketplaceUrl}|Uday App for Slack>)."
+msgstr "Vous avez atteint une limite de débit imposée par Slack. Réessayez plus tard (ou contactez Slack pour augmenter votre limite sur l’<{marketplaceUrl}|application Uday pour Slack>)."
 
 #. js-lingui-explicit-id
 #: connectors/src/connectors/slack/bot.ts
@@ -221,8 +221,8 @@ msgstr "Une erreur inattendue s’est produite en répondant à votre message. V
 
 #. js-lingui-explicit-id
 #: connectors/src/connectors/slack/bot.ts
-msgid "Dust doesn't have permission to post in this channel. The agent answered, but Slack rejected the reply. Ask a workspace admin to allow the Dust app to post here, then retry."
-msgstr "Dust n’a pas l’autorisation de publier dans ce canal. L’agent a répondu, mais Slack a refusé la réponse. Demandez à un administrateur du workspace d’autoriser l’application Dust à publier ici, puis réessayez."
+msgid "Uday doesn't have permission to post in this channel. The agent answered, but Slack rejected the reply. Ask a workspace admin to allow the Uday app to post here, then retry."
+msgstr "Uday n’a pas l’autorisation de publier dans ce canal. L’agent a répondu, mais Slack a refusé la réponse. Demandez à un administrateur du workspace d’autoriser l’application Uday à publier ici, puis réessayez."
 
 #. js-lingui-explicit-id
 #: connectors/src/connectors/slack/bot.ts
@@ -256,8 +256,8 @@ msgstr "La demande de l’agent d’utiliser l’outil `{toolName}` a été ❌ 
 
 #. js-lingui-explicit-id
 #: connectors/src/connectors/slack/bot.ts
-msgid "Tool validation was already handled in Dust."
-msgstr "La validation de l’outil a déjà été traitée dans Dust."
+msgid "Tool validation was already handled in Uday."
+msgstr "La validation de l’outil a déjà été traitée dans Uday."
 
 #. js-lingui-explicit-id
 #: connectors/src/connectors/slack/bot.ts
@@ -311,8 +311,8 @@ msgstr "En file d’attente…"
 
 #. js-lingui-explicit-id
 #: connectors/src/connectors/slack/bot_pending_message.ts
-msgid "Dust is still finishing the previous request."
-msgstr "Dust termine encore la demande précédente."
+msgid "Uday is still finishing the previous request."
+msgstr "Uday termine encore la demande précédente."
 
 #. js-lingui-explicit-id
 #: connectors/src/connectors/slack/chat/action_utils.ts
@@ -452,23 +452,23 @@ msgstr "La diffusion a été interrompue après 5 min d’attente d’une répo
 
 #. js-lingui-explicit-id
 #: connectors/src/connectors/slack/chat/stream_conversation_handler.ts
-msgid "Dust could not display the Slack controls for a tool execution approval."
-msgstr "Dust n’a pas pu afficher les contrôles Slack pour une approbation d’exécution d’outil."
+msgid "Uday could not display the Slack controls for a tool execution approval."
+msgstr "Uday n’a pas pu afficher les contrôles Slack pour une approbation d’exécution d’outil."
 
 #. js-lingui-explicit-id
 #: connectors/src/connectors/slack/chat/stream_conversation_handler.ts
-msgid "Dust could not display the Slack controls for a file access authorization."
-msgstr "Dust n’a pas pu afficher les contrôles Slack pour une autorisation d’accès à un fichier."
+msgid "Uday could not display the Slack controls for a file access authorization."
+msgstr "Uday n’a pas pu afficher les contrôles Slack pour une autorisation d’accès à un fichier."
 
 #. js-lingui-explicit-id
 #: connectors/src/connectors/slack/chat/stream_conversation_handler.ts
-msgid "Dust could not display the Slack controls for a tool authentication."
-msgstr "Dust n’a pas pu afficher les contrôles Slack pour une authentification à un outil."
+msgid "Uday could not display the Slack controls for a tool authentication."
+msgstr "Uday n’a pas pu afficher les contrôles Slack pour une authentification à un outil."
 
 #. js-lingui-explicit-id
 #: connectors/src/connectors/slack/chat/stream_conversation_handler.ts
-msgid "Dust could not display the Slack controls for a response to a question."
-msgstr "Dust n’a pas pu afficher les contrôles Slack pour une réponse à une question."
+msgid "Uday could not display the Slack controls for a response to a question."
+msgstr "Uday n’a pas pu afficher les contrôles Slack pour une réponse à une question."
 
 #. js-lingui-explicit-id
 #: connectors/src/connectors/slack/chat/stream_conversation_handler.ts
@@ -557,8 +557,8 @@ msgstr "En envoyant votre avis, vous acceptez de partager votre conversation en 
 
 #. js-lingui-explicit-id
 #: connectors/src/connectors/slack/lib/continue_on_dust.ts
-msgid "Continue on Dust"
-msgstr "Continuer sur Dust"
+msgid "Continue on Uday"
+msgstr "Continuer sur Uday"
 
 #. js-lingui-explicit-id
 #: connectors/src/connectors/slack/lib/format_agent_markdown_for_slack.ts
@@ -577,8 +577,8 @@ msgstr "Visualisation"
 
 #. js-lingui-explicit-id
 #: connectors/src/connectors/slack/lib/workspace_limits.ts
-msgid "The Slack integration is accessible to members of your company's Dust workspace. Click 'Join My Workspace' to get started. For help, contact an administrator."
-msgstr "L’intégration Slack est accessible aux membres du workspace Dust de votre entreprise. Cliquez sur « Rejoindre mon workspace » pour commencer. Pour obtenir de l’aide, contactez un administrateur."
+msgid "The Slack integration is accessible to members of your company's Uday workspace. Click 'Join My Workspace' to get started. For help, contact an administrator."
+msgstr "L’intégration Slack est accessible aux membres du workspace Uday de votre entreprise. Cliquez sur « Rejoindre mon workspace » pour commencer. Pour obtenir de l’aide, contactez un administrateur."
 
 #. js-lingui-explicit-id
 #: connectors/src/connectors/slack/lib/workspace_limits.ts
@@ -587,20 +587,20 @@ msgstr "Rejoindre mon workspace"
 
 #. js-lingui-explicit-id
 #: connectors/src/connectors/slack/lib/workspace_limits.ts
-msgid "It looks like you're not a member of your company's Dust workspace yet. Please reach out to an administrator to join and start using Dust on Slack."
-msgstr "Il semble que vous ne soyez pas encore membre du workspace Dust de votre entreprise. Contactez un administrateur pour le rejoindre et commencer à utiliser Dust sur Slack."
+msgid "It looks like you're not a member of your company's Uday workspace yet. Please reach out to an administrator to join and start using Uday on Slack."
+msgstr "Il semble que vous ne soyez pas encore membre du workspace Uday de votre entreprise. Contactez un administrateur pour le rejoindre et commencer à utiliser Uday sur Slack."
 
 #. js-lingui-explicit-id
 #: connectors/src/connectors/slack/lib/workspace_limits.ts
-msgid "The Slack workflow \"{botName}\" is not allowed to call Dust agents yet. A Dust admin can allow it from the Automations page in Dust."
-msgstr "Le workflow Slack « {botName} » n’est pas encore autorisé à appeler des agents Dust. Un administrateur Dust peut l’autoriser depuis la page Automatisations de Dust."
+msgid "The Slack workflow \"{botName}\" is not allowed to call Uday agents yet. A Uday admin can allow it from the Automations page in Uday."
+msgstr "Le workflow Slack « {botName} » n’est pas encore autorisé à appeler des agents Uday. Un administrateur Uday peut l’autoriser depuis la page Automatisations de Uday."
 
 #. js-lingui-explicit-id
 #: connectors/src/connectors/slack/lib/workspace_limits.ts
-msgid "Dust could not identify the bot or workflow that posted this message, so it cannot call Dust agents. Contact support@dust.tt if this is a Slack workflow."
-msgstr "Dust n’a pas pu identifier le bot ou le workflow qui a publié ce message ; il ne peut donc pas appeler d’agents Dust. S’il s’agit d’un workflow Slack, contactez support@dust.tt."
+msgid "Uday could not identify the bot or workflow that posted this message, so it cannot call Uday agents. Contact ashish@prossimatech.com if this is a Slack workflow."
+msgstr "Uday n’a pas pu identifier le bot ou le workflow qui a publié ce message ; il ne peut donc pas appeler d’agents Uday. S’il s’agit d’un workflow Slack, contactez ashish@prossimatech.com."
 
 #. js-lingui-explicit-id
 #: connectors/src/connectors/slack/temporal/webhook_activities.ts
-msgid "You can now talk to Dust in this channel. ⚠️ If private channel synchronization has been allowed on your Dust workspace, admins will now be able to synchronize data from this channel."
-msgstr "Vous pouvez maintenant parler à Dust dans ce canal. ⚠️ Si la synchronisation des canaux privés est autorisée sur votre workspace Dust, les administrateurs pourront désormais synchroniser les données de ce canal."
+msgid "You can now talk to Uday in this channel. ⚠️ If private channel synchronization has been allowed on your Uday workspace, admins will now be able to synchronize data from this channel."
+msgstr "Vous pouvez maintenant parler à Uday dans ce canal. ⚠️ Si la synchronisation des canaux privés est autorisée sur votre workspace Uday, les administrateurs pourront désormais synchroniser les données de ce canal."

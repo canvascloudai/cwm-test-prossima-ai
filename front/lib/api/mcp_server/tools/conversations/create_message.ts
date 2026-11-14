@@ -3,14 +3,14 @@ import { postUserMessage } from "@app/lib/api/assistant/conversation";
 import { validatePublicModelSelection } from "@app/lib/api/assistant/conversation/model_selection";
 import config from "@app/lib/api/config";
 import { mcpModelSelectionInputSchema } from "@app/lib/api/mcp_server/tools/conversations/model_selection";
-import { registerDustMcpTool } from "@app/lib/api/mcp_server/tools/register";
+import { registerUdayMcpTool } from "@app/lib/api/mcp_server/tools/register";
 import { ConversationResource } from "@app/lib/resources/conversation_resource";
 import { getConversationRoute } from "@app/lib/utils/router";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { mcpError, mcpJsonResponse } from "../response";
 
-const DEFAULT_AGENT_NAME = "Dust";
+const DEFAULT_AGENT_NAME = "Uday";
 
 const inputSchema = {
   conversationId: z
@@ -28,7 +28,7 @@ const inputSchema = {
 };
 
 export function registerConversationsCreateMessageTool(server: McpServer) {
-  registerDustMcpTool(
+  registerUdayMcpTool(
     server,
     "create_conversation_message",
     {

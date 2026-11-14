@@ -1,5 +1,5 @@
 import type { CreditUsageTarget } from "@app/types/api/credits/usage_status";
-import { AlertCircle, Icon, Tooltip } from "@dust-tt/sparkle";
+import { AlertCircle, Icon, Tooltip } from "@uday-tt/sparkle";
 
 interface UsagePaceIconProps {
   usageTarget: CreditUsageTarget | null | undefined;

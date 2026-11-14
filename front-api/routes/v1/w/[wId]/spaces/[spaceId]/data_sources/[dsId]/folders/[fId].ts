@@ -3,18 +3,18 @@ import { resolveLegacyDataSourceSpaceId } from "@app/lib/api/data_sources";
 import { DataSourceResource } from "@app/lib/resources/data_source_resource";
 import logger from "@app/logger/logger";
 import { CoreAPI } from "@app/types/core/core_api";
-import type {
-  DeleteFolderResponseType,
-  GetFolderResponseType,
-  UpsertFolderResponseType,
-} from "@dust-tt/client";
-import { UpsertDataSourceFolderRequestSchema } from "@dust-tt/client";
 import { parseSourceUrlParam } from "@front-api/lib/api/source_url";
 import { publicApiApp } from "@front-api/middlewares/ctx";
 import { ensureIsSystemKey } from "@front-api/middlewares/ensure_role";
 import type { HandlerResult } from "@front-api/middlewares/utils";
 import { apiError } from "@front-api/middlewares/utils";
 import { validate } from "@front-api/middlewares/validator";
+import type {
+  DeleteFolderResponseType,
+  GetFolderResponseType,
+  UpsertFolderResponseType,
+} from "@uday-tt/client";
+import { UpsertDataSourceFolderRequestSchema } from "@uday-tt/client";
 import { z } from "zod";
 
 const ParamsSchema = z.object({
@@ -61,8 +61,8 @@ app.get(
 
     const coreAPI = new CoreAPI(apiConfig.getCoreAPIConfig(), logger);
     const docRes = await coreAPI.getDataSourceFolder({
-      projectId: dataSource.dustAPIProjectId,
-      dataSourceId: dataSource.dustAPIDataSourceId,
+      projectId: dataSource.udayAPIProjectId,
+      dataSourceId: dataSource.udayAPIDataSourceId,
       folderId: fId,
     });
 
@@ -187,10 +187,10 @@ app.post(
 
     const coreAPI = new CoreAPI(apiConfig.getCoreAPIConfig(), logger);
 
-    // Create folder with the Dust internal API.
+    // Create folder with the Uday internal API.
     const upsertRes = await coreAPI.upsertDataSourceFolder({
-      projectId: dataSource.dustAPIProjectId,
-      dataSourceId: dataSource.dustAPIDataSourceId,
+      projectId: dataSource.udayAPIProjectId,
+      dataSourceId: dataSource.udayAPIDataSourceId,
       folderId: fId,
 
       timestamp: timestamp || null,
@@ -264,8 +264,8 @@ app.delete(
 
     const coreAPI = new CoreAPI(apiConfig.getCoreAPIConfig(), logger);
     const delRes = await coreAPI.deleteDataSourceFolder({
-      projectId: dataSource.dustAPIProjectId,
-      dataSourceId: dataSource.dustAPIDataSourceId,
+      projectId: dataSource.udayAPIProjectId,
+      dataSourceId: dataSource.udayAPIDataSourceId,
       folderId: fId,
       caller: "public-api",
     });

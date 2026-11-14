@@ -3,6 +3,8 @@ import { CONNECTOR_UI_CONFIGURATIONS } from "@app/lib/connector_providers_ui";
 import { useWorkspacePermissions } from "@app/lib/swr/permissions";
 import type { ConnectorProvider } from "@app/types/data_source";
 import type { UserType, WorkspaceType } from "@app/types/user";
+import { msg } from "@lingui/core/macro";
+import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import {
   AnchoredPopover,
   Avatar,
@@ -17,9 +19,7 @@ import {
   Table,
   Tooltip,
   TypingAnimation,
-} from "@dust-tt/sparkle";
-import { msg } from "@lingui/core/macro";
-import { Plural, Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useMemo, useRef, useState } from "react";
 
 // We want exactly 12 connections in the tour guide to have a clean grid layout.
@@ -211,8 +211,8 @@ export function WelcomeTourGuide({
           <div className="copy-base px-3 text-muted-foreground">
             <Plural
               value={stepCount}
-              one="Discover the basics of Dust in # step."
-              other="Discover the basics of Dust in # steps."
+              one="Discover the basics of Uday in # step."
+              other="Discover the basics of Uday in # steps."
             />
           </div>
         </>

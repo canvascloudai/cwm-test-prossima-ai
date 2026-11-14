@@ -57,10 +57,10 @@ export async function getTriggersManagementServer(
     timeFrame: null,
     jsonSchema: null,
     secretName: null,
-    dustProject: null,
+    udayProject: null,
     additionalConfiguration: {},
     mcpServerViewId: triggersManagementView.sId,
-    dustAppConfiguration: null,
+    udayAppConfiguration: null,
     internalMCPServerId: triggersManagementView.mcpServerId,
   };
 }

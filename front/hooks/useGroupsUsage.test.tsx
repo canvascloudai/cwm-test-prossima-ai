@@ -1,6 +1,6 @@
 import { useSharedUsageLimitGroupColumn } from "@app/hooks/useGroupsUsage";
-import type { FetcherFn } from "@app/lib/swr/fetcher";
 import { FetcherProvider } from "@app/lib/swr/FetcherContext";
+import type { FetcherFn } from "@app/lib/swr/fetcher";
 import { LightWorkspaceFactory } from "@app/tests/utils/LightWorkspaceFactory";
 import { renderHook, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";

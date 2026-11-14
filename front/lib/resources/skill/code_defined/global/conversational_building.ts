@@ -34,7 +34,7 @@ import {
   responseStyleSection,
   SKILLS_TOOLS_GUIDANCE_SECTION,
   workflowVisualizationSection,
-} from "@app/lib/api/assistant/global_agents/configurations/dust/agent_suggestions_shared";
+} from "@app/lib/api/assistant/global_agents/configurations/uday/agent_suggestions_shared";
 import {
   SKILL_INSTRUCTIONS_GUIDANCE_BODY,
   SKILL_KNOWLEDGE_NODES_SECTION,

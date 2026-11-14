@@ -12,6 +12,7 @@ import { getFrameV2NameFromManifestPath } from "@app/types/api/frame_manifest";
 import { getFileDisplayName } from "@app/types/files";
 import type { PodFileTab } from "@app/types/pod_file_tab";
 import type { WorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   cn,
@@ -24,8 +25,7 @@ import {
   SheetTitle,
   Spinner,
   XClose,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useEffect, useRef, useState } from "react";
 
 interface PodFrameSheetProps {

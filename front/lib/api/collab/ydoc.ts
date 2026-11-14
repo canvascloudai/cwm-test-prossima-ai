@@ -1,9 +1,4 @@
 import { documentSchema } from "@app/components/editor/document/content";
-import type { DfmEnvelope } from "@app/components/editor/document/dfm_persistence";
-import {
-  loadDfm,
-  saveDfm,
-} from "@app/components/editor/document/dfm_persistence";
 import {
   getCommentedTexts,
   getDocumentJSONComments,
@@ -11,6 +6,11 @@ import {
   withoutDocumentJSONComments,
   withoutOrphanCommentMarks,
 } from "@app/components/editor/document/DocumentComments";
+import type { DfmEnvelope } from "@app/components/editor/document/dfm_persistence";
+import {
+  loadDfm,
+  saveDfm,
+} from "@app/components/editor/document/dfm_persistence";
 import type { DfmComment } from "@app/lib/markdown/dfm";
 import { BODY_FRAGMENT_NAME } from "@app/types/collab";
 import type { Result } from "@app/types/shared/result";

@@ -16,7 +16,7 @@ prefix = {"original": "dfs-rawkv-jd-20261005", "isolated": "dfs-fdb-independent-
 instance = f"{prefix}-{args.node}"
 machine = json.loads(subprocess.check_output([
     "gcloud", "compute", "instances", "describe", instance,
-    "--project", "dust-dev", "--zone", "us-central1-" + ("a" if args.node == "client" else args.node), "--format=json",
+    "--project", "uday-dev", "--zone", "us-central1-" + ("a" if args.node == "client" else args.node), "--format=json",
 ]))
 if machine["status"] != "RUNNING":
     raise SystemExit(f"{instance} is not running")

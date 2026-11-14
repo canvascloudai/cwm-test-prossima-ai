@@ -1,10 +1,10 @@
 import { SKILL_AVAILABILITY_DISPLAY } from "@app/components/skills/skillAvailabilityDisplay";
 import { formatTimestampToFriendlyDate } from "@app/lib/client/friendly_date";
-import { DUST_AVATAR_URL } from "@app/types/assistant/avatar";
+import { UDAY_AVATAR_URL } from "@app/types/assistant/avatar";
 import type { SkillAvailability } from "@app/types/assistant/skill_configuration";
 import type { UserType } from "@app/types/user";
-import { Chip, DataTable, Tooltip } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { Chip, DataTable, Tooltip } from "@uday-tt/sparkle";
 
 interface SkillAvailabilityCellProps {
   availability: SkillAvailability;
@@ -39,8 +39,8 @@ export function SkillEditorsCell({ editors }: SkillEditorsCellProps) {
         visual: editor.image,
         isRounded: true,
       }))
-    : // Only Dust-managed skills should have no editors.
-      [{ name: "Dust", visual: DUST_AVATAR_URL, isRounded: false }];
+    : // Only Uday-managed skills should have no editors.
+      [{ name: "Uday", visual: UDAY_AVATAR_URL, isRounded: false }];
 
   return <DataTable.CellContent avatarStack={{ items, nbVisibleItems: 4 }} />;
 }

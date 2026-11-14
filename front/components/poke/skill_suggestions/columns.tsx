@@ -3,8 +3,8 @@ import { formatTimestampToFriendlyDate } from "@app/lib/client/friendly_date";
 import { clientFetch } from "@app/lib/egress/client";
 import type { SkillSuggestionType } from "@app/types/suggestions/skill_suggestion";
 import type { LightWorkspaceType } from "@app/types/user";
-import { Button, Chip, Trash01 } from "@dust-tt/sparkle";
 import type { ColumnDef } from "@tanstack/react-table";
+import { Button, Chip, Trash01 } from "@uday-tt/sparkle";
 
 const MAX_ANALYSIS_LENGTH = 80;
 const MAX_CONTENT_LENGTH = 80;

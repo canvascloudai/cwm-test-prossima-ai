@@ -195,7 +195,7 @@ async function insertRows(
         .join(" AND ")})`
     : "";
   for (const batch of chunk(rows, INSERT_BATCH_SIZE)) {
-    // oxlint-disable-next-line dust/noRawSql -- restores full rows by column name, including columns the models omit.
+    // oxlint-disable-next-line uday/noRawSql -- restores full rows by column name, including columns the models omit.
     const [inserted] = await frontSequelize.query(
       `INSERT INTO "${tableName}"
        SELECT r.* FROM json_populate_recordset(NULL::"${tableName}", :rows::json) r

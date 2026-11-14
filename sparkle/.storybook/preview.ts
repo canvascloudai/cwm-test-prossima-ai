@@ -33,7 +33,7 @@ const preview: Preview = {
           "Assets",
           [
             "Logo",
-            ["Dust Logo", "Platform Logos"],
+            ["Uday Logo", "Platform Logos"],
             "Icons",
             ["Used in Product", "All Icons"],
             "Avatars",

@@ -1,9 +1,9 @@
-import type { GetMemberLocaleResponseType } from "@dust-tt/client";
-import { GetMemberLocaleRequestSchema } from "@dust-tt/client";
 import { publicApiApp } from "@front-api/middlewares/ctx";
 import { ensureIsSystemKey } from "@front-api/middlewares/ensure_role";
 import type { HandlerResult } from "@front-api/middlewares/utils";
 import { validate } from "@front-api/middlewares/validator";
+import type { GetMemberLocaleResponseType } from "@uday-tt/client";
+import { GetMemberLocaleRequestSchema } from "@uday-tt/client";
 
 /**
  * @ignoreswagger

@@ -1,8 +1,8 @@
 import { InMemoryWithAuthTransport } from "@app/lib/actions/mcp_internal_actions/in_memory_with_auth_transport";
 import { buildMcpAuthInfo } from "@app/lib/api/mcp_server/context";
-import { createDustMcpServer } from "@app/lib/api/mcp_server/server";
-import { isWorkOSWorkspaceAuthenticator } from "@app/lib/api/workos_authenticator";
+import { createUdayMcpServer } from "@app/lib/api/mcp_server/server";
 import type { WorkOSWorkspaceAuthenticator } from "@app/lib/api/workos_authenticator";
+import { isWorkOSWorkspaceAuthenticator } from "@app/lib/api/workos_authenticator";
 import type { Authenticator } from "@app/lib/auth";
 import { ConversationResource } from "@app/lib/resources/conversation_resource";
 import { ConversationFactory } from "@app/tests/utils/ConversationFactory";
@@ -32,8 +32,8 @@ function requireMcpAuth(auth: Authenticator): WorkOSWorkspaceAuthenticator {
 
 async function connectAuthenticatedMcpClient(authenticator: Authenticator) {
   const mcpAuth = requireMcpAuth(authenticator);
-  const server = createDustMcpServer();
-  const client = new Client({ name: "dust-mcp-test", version: "1.0.0" });
+  const server = createUdayMcpServer();
+  const client = new Client({ name: "uday-mcp-test", version: "1.0.0" });
   const [clientTransport, serverTransport] =
     InMemoryWithAuthTransport.createLinkedPair();
 
@@ -80,7 +80,7 @@ function toolText(result: unknown): string {
   return text.text;
 }
 
-describe("Dust MCP conversation modelSelection", () => {
+describe("Uday MCP conversation modelSelection", () => {
   it("exposes modelSelection on create_conversation and create_conversation_message", async () => {
     const { authenticator } = await createResourceTest({ role: "admin" });
     const { client, close } =
@@ -122,7 +122,7 @@ describe("Dust MCP conversation modelSelection", () => {
       plan: "creditPriced",
     });
     const conversation = await ConversationFactory.create(authenticator, {
-      agentConfigurationId: GLOBAL_AGENTS_SID.DUST,
+      agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
       messagesCreatedAt: [new Date()],
     });
 
@@ -182,7 +182,7 @@ describe("Dust MCP conversation modelSelection", () => {
   it("rejects an unknown modelSelection on create_conversation_message", async () => {
     const { authenticator } = await createResourceTest({ role: "admin" });
     const conversation = await ConversationFactory.create(authenticator, {
-      agentConfigurationId: GLOBAL_AGENTS_SID.DUST,
+      agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
       messagesCreatedAt: [new Date()],
     });
 
@@ -219,7 +219,7 @@ describe("Dust MCP conversation modelSelection", () => {
       plan: "basic",
     });
     const conversation = await ConversationFactory.create(authenticator, {
-      agentConfigurationId: GLOBAL_AGENTS_SID.DUST,
+      agentConfigurationId: GLOBAL_AGENTS_SID.UDAY,
       messagesCreatedAt: [new Date()],
     });
 

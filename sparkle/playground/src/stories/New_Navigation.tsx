@@ -29,7 +29,7 @@ import {
   Heart,
   Icon,
   Inbox01,
-  IntersectDust,
+  IntersectUday,
   LayersThree01,
   Lightbulb04,
   Link01,
@@ -63,7 +63,7 @@ import {
   UserSquare,
   XClose,
   Zap,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import { cn } from "@sparkle/lib/utils";
 import {
   useCallback,
@@ -1748,7 +1748,7 @@ function NewNavigation() {
       }}
     >
       <NavTabPillList>
-        <NavTabPillTrigger value="chat" icon={IntersectDust}>
+        <NavTabPillTrigger value="chat" icon={IntersectUday}>
           Work
         </NavTabPillTrigger>
         <NavTabPillTrigger value="build" icon={LayersThree01}>

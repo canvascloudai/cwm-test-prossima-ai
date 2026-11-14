@@ -11,13 +11,13 @@ vi.mock("@app/lib/platform", () => ({
   },
 }));
 
-vi.mock("@dust-tt/sparkle", () => ({
+vi.mock("@uday-tt/sparkle", () => ({
   Button: ({ label, onClick }: { label: string; onClick?: () => void }) => (
     <button type="button" onClick={onClick}>
       {label}
     </button>
   ),
-  DustLogoSquare: () => null,
+  UdayLogoSquare: () => null,
   Icon: () => null,
   Page: {
     Header: ({ title }: { title: React.ReactNode }) => <h1>{title}</h1>,
@@ -51,9 +51,12 @@ describe("ValidationPage", () => {
   let submitSpy: MockInstance;
 
   beforeEach(() => {
-    vi.stubEnv("VITE_DUST_API_URL_EU", "https://eu.dust.tt");
-    vi.stubEnv("VITE_DUST_API_URL_US", "https://dust.tt");
-    vi.stubEnv("VITE_DUST_API_URL_CELL_00002", "https://eu2.dust.tt");
+    vi.stubEnv("VITE_UDAY_API_URL_EU", "https://uday.prossimatech.com");
+    vi.stubEnv("VITE_UDAY_API_URL_US", "https://uday.prossimatech.com");
+    vi.stubEnv(
+      "VITE_UDAY_API_URL_CELL_00002",
+      "https://eu2.uday.prossimatech.com"
+    );
     window.localStorage.clear();
     window.history.replaceState(
       null,
@@ -77,7 +80,7 @@ describe("ValidationPage", () => {
     const form = await getValidationForm();
 
     expect(form.getAttribute("action")).toBe(
-      "https://eu.dust.tt/api/email/validate-action"
+      "https://uday.prossimatech.com/api/email/validate-action"
     );
     expect(submitSpy).toHaveBeenCalledOnce();
     expect(window.location.search).toBe("?token=approval-token");

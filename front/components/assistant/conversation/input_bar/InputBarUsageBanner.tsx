@@ -3,8 +3,8 @@ import { useAuth } from "@app/lib/auth/AuthContext";
 import { useWorkspaceUsageStatus } from "@app/lib/swr/user";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
 import type { LightWorkspaceType } from "@app/types/user";
-import { cn } from "@dust-tt/sparkle";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { cn } from "@uday-tt/sparkle";
 import type { ReactNode } from "react";
 
 interface InputBarUsageBannerProps {

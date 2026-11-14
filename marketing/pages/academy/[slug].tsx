@@ -5,7 +5,7 @@ import {
   cn,
   Markdown,
   useCopyToClipboard,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import { LocaleToggle } from "@marketing/components/academy/AcademyComponents";
 import { AcademyQuiz } from "@marketing/components/academy/AcademyQuiz";
 import {
@@ -114,7 +114,7 @@ export const getServerSideProps: GetServerSideProps<CoursePageProps> = async (
 
 const WIDE_CLASSES = cn("col-span-12", "lg:col-span-10 lg:col-start-2");
 
-// oxlint-disable-next-line dust/nextjsPageComponentNaming -- pre-existing
+// oxlint-disable-next-line uday/nextjsPageComponentNaming -- pre-existing
 export default function CoursePage({
   course,
   chapters,
@@ -126,8 +126,9 @@ export default function CoursePage({
   quizSettings,
 }: CoursePageProps) {
   const [isCopied, copyToClipboard] = useCopyToClipboard();
-  const ogImageUrl = course.image?.url ?? "https://dust.tt/static/og_image.png";
-  const canonicalUrl = `https://dust.tt/academy/${course.slug}`;
+  const ogImageUrl =
+    course.image?.url ?? "https://uday.prossimatech.com/static/og_image.png";
+  const canonicalUrl = `https://uday.prossimatech.com/academy/${course.slug}`;
   const tocItems = extractTableOfContents(course.courseContent);
   const hasChapters = chapters.length > 0;
   const browserId = useAcademyBrowserId();
@@ -153,7 +154,7 @@ export default function CoursePage({
         </div>
       )}
       <Head>
-        <title>{`${course.title} | Dust Academy`}</title>
+        <title>{`${course.title} | Uday Academy`}</title>
         {preview && <meta name="robots" content="noindex, nofollow" />}
         {course.description && (
           <meta name="description" content={course.description} />
@@ -167,7 +168,7 @@ export default function CoursePage({
         <meta property="og:type" content="article" />
         <meta property="og:image" content={ogImageUrl} />
         <meta property="og:url" content={canonicalUrl} />
-        <meta property="og:site_name" content="Dust" />
+        <meta property="og:site_name" content="Uday" />
 
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content={course.title} />

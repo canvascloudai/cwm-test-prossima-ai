@@ -11,7 +11,7 @@ export const BalanceThresholdReachedPayloadSchema = z.object({
   // The remaining balance reported by Metronome when the alert fired, if known.
   remainingBalanceCredits: z.number().nullable(),
   // Enterprise workspaces can't self-serve credits, so we point them to their
-  // Dust representative instead of the usage page.
+  // Uday representative instead of the usage page.
   isEnterprise: z.boolean(),
 });
 
@@ -21,7 +21,7 @@ export type BalanceThresholdReachedPayloadType = z.infer<
 
 /**
  * Email a workspace's admins that their configured credit-balance threshold has
- * been reached. One Novu event is triggered per admin (subscribed by their Dust
+ * been reached. One Novu event is triggered per admin (subscribed by their Uday
  * user sId), deduped via a `transactionId` keyed on the Metronome event so
  * redeliveries don't re-send. Fire-and-forget — errors are logged but don't
  * block the caller.

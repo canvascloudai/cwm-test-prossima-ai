@@ -1,9 +1,9 @@
-import { PokeMessageConsumptionInspector } from "@app/components/poke/conversation/message_consumption_inspector";
 import type { ChipColor } from "@app/components/poke/conversation/MessageMetadata";
 import {
   MetadataItem,
   StatusBadge,
 } from "@app/components/poke/conversation/MessageMetadata";
+import { PokeMessageConsumptionInspector } from "@app/components/poke/conversation/message_consumption_inspector";
 import {
   getProviderPassthroughEntries,
   ProviderPassthroughView,
@@ -22,7 +22,7 @@ import {
   cn,
   LinkWrapper,
   Markdown,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import { useState } from "react";
 
 const AGENT_STATUS: Record<
@@ -47,7 +47,7 @@ function getLangfuseTraceUrl({
   langfuseUiBaseUrl: string;
   runId: string;
 }) {
-  return `${langfuseUiBaseUrl}/traces?filter=metadata%3BstringObject%3BdustTraceId%3B%3D%3B${encodeURIComponent(runId)}`;
+  return `${langfuseUiBaseUrl}/traces?filter=metadata%3BstringObject%3BudayTraceId%3B%3D%3B${encodeURIComponent(runId)}`;
 }
 
 interface AgentTraceLinksProps {

@@ -9,8 +9,8 @@ import { useResolveUpgradeRequest } from "@app/lib/swr/upgrade_requests";
 import type { GroupType } from "@app/types/groups";
 import type { MembershipUpgradeRequestType } from "@app/types/memberships";
 import type { WorkspaceType } from "@app/types/user";
-import { ContentMessage } from "@dust-tt/sparkle";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { ContentMessage } from "@uday-tt/sparkle";
 import { useContext, useMemo, useState } from "react";
 
 interface UpgradeRequestsProps {

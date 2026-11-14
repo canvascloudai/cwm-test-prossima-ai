@@ -1,7 +1,7 @@
 import { WorkspaceVerificationAttemptResource } from "@app/lib/resources/workspace_verification_attempt_resource";
 import { DataSourceViewFactory } from "@app/tests/utils/DataSourceViewFactory";
-import { createPokeApiMockRequest } from "@app/tests/utils/generic_poke_api_tests";
 import { GroupFactory } from "@app/tests/utils/GroupFactory";
+import { createPokeApiMockRequest } from "@app/tests/utils/generic_poke_api_tests";
 import { SpaceFactory } from "@app/tests/utils/SpaceFactory";
 import { WorkspaceFactory } from "@app/tests/utils/WorkspaceFactory";
 import { faker } from "@faker-js/faker";
@@ -144,21 +144,21 @@ describe("GET /api/poke/search - phone number", () => {
 });
 
 describe("GET /api/poke/search - data source", () => {
-  it("returns the data source when searching by dustAPIProjectId", async () => {
+  it("returns the data source when searching by udayAPIProjectId", async () => {
     const { workspace, globalSpace } = await createPokeApiMockRequest({
       isSuperUser: true,
       role: "admin",
     });
 
-    const dustAPIProjectId = faker.string.numeric(9);
+    const udayAPIProjectId = faker.string.numeric(9);
     const dataSourceView = await DataSourceViewFactory.folder(
       workspace,
       globalSpace,
       null,
-      { dustAPIProjectId }
+      { udayAPIProjectId }
     );
 
-    const response = await searchRequest(dustAPIProjectId);
+    const response = await searchRequest(udayAPIProjectId);
 
     expect(response.status).toBe(200);
     const data = await response.json();
@@ -174,7 +174,7 @@ describe("GET /api/poke/search - data source", () => {
     );
   });
 
-  it("returns no data source for an unknown dustAPIProjectId", async () => {
+  it("returns no data source for an unknown udayAPIProjectId", async () => {
     await createPokeApiMockRequest({ isSuperUser: true });
 
     const response = await searchRequest(faker.string.numeric(9));

@@ -362,7 +362,7 @@ export async function expireUserSpendLimitOverride(
   void emitAuditLogEventDirect({
     workspace: auth.getNonNullableWorkspace(),
     action: "membership.pool_cap_override_expired",
-    actor: { type: "system", id: "spend-limit-expiration", name: "Dust" },
+    actor: { type: "system", id: "spend-limit-expiration", name: "Uday" },
     targets: [
       buildAuditLogTarget("workspace", workspace),
       buildAuditLogTarget("user", {

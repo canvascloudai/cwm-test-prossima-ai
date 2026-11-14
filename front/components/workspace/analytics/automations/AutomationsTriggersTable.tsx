@@ -2,6 +2,8 @@ import { ConfirmContext } from "@app/components/Confirm";
 import { BulkSelectionBar } from "@app/components/shared/BulkSelectionBar";
 import { AutomationsFilterPanel } from "@app/components/workspace/analytics/automations/AutomationsFilterPanel";
 import { AutomationsFilterSummary } from "@app/components/workspace/analytics/automations/AutomationsFilterSummary";
+import type { TriggerRowData as BaseTriggerRowData } from "@app/components/workspace/analytics/automations/AutomationsTriggersRowsTable";
+import { AutomationsTriggersRowsTable } from "@app/components/workspace/analytics/automations/AutomationsTriggersRowsTable";
 import type { PoolRowFields } from "@app/components/workspace/analytics/automations/automationsTriggerColumns";
 import {
   agentColumn,
@@ -11,8 +13,6 @@ import {
   poolColumn,
   typeColumn,
 } from "@app/components/workspace/analytics/automations/automationsTriggerColumns";
-import type { TriggerRowData as BaseTriggerRowData } from "@app/components/workspace/analytics/automations/AutomationsTriggersRowsTable";
-import { AutomationsTriggersRowsTable } from "@app/components/workspace/analytics/automations/AutomationsTriggersRowsTable";
 import { BulkTriggerPoolModal } from "@app/components/workspace/analytics/automations/BulkTriggerPoolModal";
 import type { AutomationsFilter } from "@app/components/workspace/analytics/automationsFilter";
 import { toAutomationsTriggersFilter } from "@app/components/workspace/analytics/automationsFilter";
@@ -42,6 +42,14 @@ import type {
 import { getTriggerStatusOwner } from "@app/types/assistant/triggers";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
 import type { LightWorkspaceType } from "@app/types/user";
+import { plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
+import type {
+  ColumnDef,
+  PaginationState,
+  RowSelectionState,
+} from "@tanstack/react-table";
+import { flexRender } from "@tanstack/react-table";
 import {
   Avatar,
   Button,
@@ -51,15 +59,7 @@ import {
   SearchInput,
   SliderToggle,
   Tooltip,
-} from "@dust-tt/sparkle";
-import { plural } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
-import type {
-  ColumnDef,
-  PaginationState,
-  RowSelectionState,
-} from "@tanstack/react-table";
-import { flexRender } from "@tanstack/react-table";
+} from "@uday-tt/sparkle";
 import type { Dispatch, SetStateAction } from "react";
 import { useCallback, useContext, useMemo, useState } from "react";
 
@@ -293,7 +293,7 @@ export function AutomationsTriggersTable({
   const exportDate = new Date().toISOString().slice(0, 10);
   const csvDownload = useDownloadCsv({
     url: `/api/w/${workspaceId}/analytics/automations/triggers`,
-    filename: `dust_automations_${exportDate}.csv`,
+    filename: `uday_automations_${exportDate}.csv`,
     body: exportBody,
     disabled: isTriggersLoading || !!isTriggersError || totalCount === 0,
   });

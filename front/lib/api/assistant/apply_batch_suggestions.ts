@@ -20,7 +20,7 @@ import {
 } from "@app/lib/api/skills/apply_skill_suggestions";
 import { isAuthorizedToApplySkillSuggestions } from "@app/lib/api/skills/suggestion_authorization";
 import type { Authenticator } from "@app/lib/auth";
-import { DustError } from "@app/lib/error";
+import { UdayError } from "@app/lib/error";
 import { AgentResource } from "@app/lib/resources/agent_resource";
 import type { BatchSuggestionResource } from "@app/lib/resources/batch_suggestion_resource";
 import { SkillResource } from "@app/lib/resources/skill/skill_resource";
@@ -30,7 +30,7 @@ import { assertNever } from "@app/types/shared/utils/assert_never";
 import assert from "assert";
 
 export type ApplyBatchSuggestionsError =
-  | DustError<
+  | UdayError<
       | "unauthorized"
       | "conflicting_suggestions"
       | "agent_configuration_not_found"
@@ -68,7 +68,7 @@ function checkOneStepPerTarget(
     const targetId = getStepTargetId(step);
     if (targetIds.has(targetId)) {
       return new Err(
-        new DustError(
+        new UdayError(
           "conflicting_suggestions",
           `The batch must create, edit, or delete ${targetId}, not several of these.`
         )
@@ -88,7 +88,7 @@ function checkSkillStepPermissions(
   const skill = skillsById.get(step.skillId);
   if (!skill) {
     return new Err(
-      new DustError(
+      new UdayError(
         "skill_not_found",
         "The skill this suggestion targets was not found."
       )
@@ -97,7 +97,7 @@ function checkSkillStepPermissions(
 
   if (!isAuthorizedToApplySkillSuggestions(auth, skill, step.suggestions)) {
     return new Err(
-      new DustError(
+      new UdayError(
         "unauthorized",
         `You are not allowed to apply one or more of these suggestions to the skill ${skill.name}.`
       )
@@ -115,7 +115,7 @@ function checkAgentStepPermissions(
   const agent = agentsById.get(step.agentId);
   if (!agent) {
     return new Err(
-      new DustError(
+      new UdayError(
         "agent_configuration_not_found",
         "The agent this suggestion targets was not found."
       )
@@ -124,7 +124,7 @@ function checkAgentStepPermissions(
 
   if (!isAuthorizedToApplyAgentSuggestions(auth, agent, step.suggestions)) {
     return new Err(
-      new DustError(
+      new UdayError(
         "unauthorized",
         `You are not allowed to apply one or more of these suggestions to the agent ${agent.name}.`
       )

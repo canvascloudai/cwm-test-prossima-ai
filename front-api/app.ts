@@ -8,8 +8,8 @@ import { spaRedirect } from "./middlewares/spa_redirect";
 import { unhandledErrorHandler } from "./middlewares/utils";
 import preStopApp from "./routes/[preStopSecret]";
 import { appStatusApp } from "./routes/app-status";
-import { authContextApp } from "./routes/auth-context";
 import { loginApp } from "./routes/auth/login";
+import { authContextApp } from "./routes/auth-context";
 import { createNewWorkspaceApp } from "./routes/create-new-workspace";
 import debugApp from "./routes/debug";
 import docApp from "./routes/doc";
@@ -93,7 +93,7 @@ honoApp.use("*", requestInstrumentation);
 honoApp.use("*", cors);
 honoApp.use("*", spaRedirect);
 
-// Dust as MCP Server — inbound from remote clients (Inspector, Cursor, etc.).
+// Uday as MCP Server — inbound from remote clients (Inspector, Cursor, etc.).
 // Mounted at root level so /.well-known/* and /mcp are not under /api/.
 honoApp.route("/mcp", mcpApp);
 honoApp.route("/", mcpWellKnownApp);

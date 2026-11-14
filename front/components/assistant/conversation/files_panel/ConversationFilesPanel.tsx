@@ -16,6 +16,7 @@ import type { FileSystemFileEntry } from "@app/types/api/file_system/types";
 import type { ConversationWithoutContentType } from "@app/types/assistant/conversation";
 import { isFrameContentType } from "@app/types/files";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Tabs,
@@ -23,8 +24,7 @@ import {
   TabsList,
   TabsTrigger,
   XClose,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useCallback, useMemo, useRef, useState } from "react";
 
 interface ConversationFilesPanelProps {

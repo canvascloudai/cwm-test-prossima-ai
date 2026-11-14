@@ -1,5 +1,8 @@
 import type { ShareFrameViewerFile } from "@app/lib/api/viz/share_frame_viewer_files";
 import { getFileTypeIcon } from "@app/lib/file_icon_utils";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg, plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   ContentMessage,
   Dialog,
@@ -12,10 +15,7 @@ import {
   Hoverable,
   Icon,
   ListItem,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg, plural } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 
 interface FrameSharingFilesProps {
   viewerFiles: ShareFrameViewerFile[];

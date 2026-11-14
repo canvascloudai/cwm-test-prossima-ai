@@ -1,5 +1,5 @@
 @cc [owner:id13,label:architecture] independent-distributed-implementation
-The TiKV implementation and its artifacts MUST stay within dfs-tikv. It MUST NOT instantiate the sibling DFS Engine or RocksDB Store. Frontend correctness MUST NOT depend on exclusive process ownership of a namespace or on a process-local writer lock. Cloud resources MUST belong to dust-dev. Builds, correctness checks, and benchmarks MUST run on GCP; local work is limited to editing, orchestration, and evidence review.
+The TiKV implementation and its artifacts MUST stay within dfs-tikv. It MUST NOT instantiate the sibling DFS Engine or RocksDB Store. Frontend correctness MUST NOT depend on exclusive process ownership of a namespace or on a process-local writer lock. Cloud resources MUST belong to uday-dev. Builds, correctness checks, and benchmarks MUST run on GCP; local work is limited to editing, orchestration, and evidence review.
 
 @cc [owner:id13,label:backend;security] immutable-object-integrity
 Every immutable object read from storage MUST match its content digest and configured size limit before it enters the cache or is decoded. Missing referenced objects and malformed metadata MUST fail explicitly. A key digest collision MUST NOT silently replace different staged bytes. Object addresses MUST NOT grant callers authority to read their contents.

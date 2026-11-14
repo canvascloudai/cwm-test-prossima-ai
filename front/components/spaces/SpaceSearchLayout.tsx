@@ -1,9 +1,10 @@
 // All mime types are okay to use from the public API.
 
-import { DocumentOrTableDeleteDialog } from "@app/components/data_source/DocumentOrTableDeleteDialog";
 import DataSourceViewDocumentModal from "@app/components/DataSourceViewDocumentModal";
+import { DocumentOrTableDeleteDialog } from "@app/components/data_source/DocumentOrTableDeleteDialog";
 import type { ContentActionsRef } from "@app/components/spaces/ContentActions";
 import { getMenuItems } from "@app/components/spaces/ContentActions";
+import { SpacePageHeader } from "@app/components/spaces/SpacePageHeaders";
 import {
   makeColumnsForSearchResults,
   SORTING_KEYS,
@@ -11,7 +12,6 @@ import {
 import { SearchLocation } from "@app/components/spaces/search/SearchingInSpace";
 import type { SpaceSearchContextType } from "@app/components/spaces/search/SpaceSearchContext";
 import { SpaceSearchContext } from "@app/components/spaces/search/SpaceSearchContext";
-import { SpacePageHeader } from "@app/components/spaces/SpacePageHeaders";
 import { useCursorPaginationForDataTable } from "@app/hooks/useCursorPaginationForDataTable";
 import { useDebounce } from "@app/hooks/useDebounce";
 import { useHashParam } from "@app/hooks/useHashParams";
@@ -49,14 +49,14 @@ import type {
 } from "@app/types/data_source_view";
 import type { EnrichedSpaceType, SpaceType } from "@app/types/space";
 import type { LightWorkspaceType } from "@app/types/user";
-// oxlint-disable-next-line dust/enforceClientTypesInPublicApi -- existing usage
-import { DATA_SOURCE_MIME_TYPE } from "@dust-tt/client";
-import type { MenuItem } from "@dust-tt/sparkle";
-import { cn, ScrollableDataTable, SearchInput } from "@dust-tt/sparkle";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg, plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { SortingState } from "@tanstack/react-table";
+// oxlint-disable-next-line uday/enforceClientTypesInPublicApi -- existing usage
+import { DATA_SOURCE_MIME_TYPE } from "@uday-tt/client";
+import type { MenuItem } from "@uday-tt/sparkle";
+import { cn, ScrollableDataTable, SearchInput } from "@uday-tt/sparkle";
 import React, { useCallback, useMemo, useRef, useState } from "react";
 
 const DEFAULT_VIEW_TYPE = "all";

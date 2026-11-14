@@ -1,7 +1,7 @@
 import { retryAgentMessage } from "@app/lib/api/assistant/conversation";
 import { retryBlockedActions } from "@app/lib/api/assistant/conversation/retry_blocked_actions";
 import { batchRenderMessages } from "@app/lib/api/assistant/messages";
-import { DustError } from "@app/lib/error";
+import { UdayError } from "@app/lib/error";
 import { ConversationResource } from "@app/lib/resources/conversation_resource";
 import { isAgentMessageType } from "@app/types/assistant/conversation";
 import { ModelSelectionSchema } from "@app/types/assistant/models/types";
@@ -191,7 +191,7 @@ app.post(
         // Answering a question or validating an action already resumes the run server-side, so the
         // client's follow-up retry routinely finds nothing left to resume. That is not a failure.
         if (
-          error instanceof DustError &&
+          error instanceof UdayError &&
           (error.code === "no_blocked_actions" ||
             error.code === "agent_message_not_resumable")
         ) {
@@ -199,7 +199,7 @@ app.post(
         }
 
         if (
-          error instanceof DustError &&
+          error instanceof UdayError &&
           error.code === "agent_loop_already_running"
         ) {
           return apiError(ctx, {

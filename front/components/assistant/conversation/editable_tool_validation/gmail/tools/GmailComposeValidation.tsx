@@ -6,6 +6,10 @@ import {
 import type { MCPValidationOutputType } from "@app/lib/actions/constants";
 import type { GmailComposeInput } from "@app/lib/api/actions/servers/gmail/types";
 import { isGmailComposeInput } from "@app/lib/api/actions/servers/gmail/types";
+import { zodResolver } from "@hookform/resolvers/zod";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import {
   AttachmentChip,
   Button,
@@ -13,11 +17,7 @@ import {
   CheckDouble,
   Paperclip,
   XClose,
-} from "@dust-tt/sparkle";
-import { zodResolver } from "@hookform/resolvers/zod";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useMemo } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
@@ -40,16 +40,10 @@ function getComposeFormSchema({
 }) {
   return z.object({
     subject: isSubjectEditable
-      ? z
-          .string()
-          .trim()
-          .min(1, t(msg`Subject is required.`))
+      ? z.string().trim().min(1, t(msg`Subject is required.`))
       : z.string(),
     body: isBodyEditable
-      ? z
-          .string()
-          .trim()
-          .min(1, t(msg`Body is required.`))
+      ? z.string().trim().min(1, t(msg`Body is required.`))
       : z.string(),
   });
 }
@@ -118,7 +112,8 @@ function RecipientRow({ label, value }: RecipientRowProps) {
   );
 }
 
-interface GmailComposeValidationProps extends EditableToolValidationComponentProps {
+interface GmailComposeValidationProps
+  extends EditableToolValidationComponentProps {
   isDraft: boolean;
 }
 

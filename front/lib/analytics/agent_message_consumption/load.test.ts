@@ -13,8 +13,8 @@ import { ConversationResource } from "@app/lib/resources/conversation_resource";
 import { RunResource } from "@app/lib/resources/run_resource";
 import { AgentConfigurationFactory } from "@app/tests/utils/AgentConfigurationFactory";
 import { ConversationFactory } from "@app/tests/utils/ConversationFactory";
-import { createResourceTest } from "@app/tests/utils/generic_resource_tests";
 import { GroupFactory } from "@app/tests/utils/GroupFactory";
+import { createResourceTest } from "@app/tests/utils/generic_resource_tests";
 import { RunFactory } from "@app/tests/utils/RunFactory";
 import { GLOBAL_AGENTS_SID } from "@app/types/assistant/assistant";
 import { GPT_5_MINI_MODEL_CONFIG } from "@app/types/assistant/models/openai";
@@ -167,7 +167,7 @@ async function setupSettledMessage({
     {
       completedAt,
       costCredits: 5,
-      runIds: [run.dustRunId],
+      runIds: [run.udayRunId],
       status: "succeeded",
     },
     {
@@ -415,7 +415,7 @@ describe("loadAgentMessageConsumptionAnalyticsInput", () => {
     );
     await AgentMessageModel.update(
       {
-        agentConfigurationId: GLOBAL_AGENTS_SID.DUST_TASK,
+        agentConfigurationId: GLOBAL_AGENTS_SID.UDAY_TASK,
         agentConfigurationVersion: 0,
       },
       {
@@ -432,7 +432,7 @@ describe("loadAgentMessageConsumptionAnalyticsInput", () => {
 
     expect(input?.agent).toEqual({
       attributed_id: parent.agent.sId,
-      id: GLOBAL_AGENTS_SID.DUST_TASK,
+      id: GLOBAL_AGENTS_SID.UDAY_TASK,
       version: "0",
       tag_ids: [],
       parent_ids: [parent.agent.sId],
@@ -570,7 +570,7 @@ describe("loadAgentMessageConsumptionAnalyticsInput", () => {
     const { run: unbilledRun } = await RunFactory.createWithUsage(context.auth);
     await AgentMessageModel.update(
       {
-        runIds: [context.run.dustRunId, unbilledRun.dustRunId],
+        runIds: [context.run.udayRunId, unbilledRun.udayRunId],
         status: "failed",
       },
       {

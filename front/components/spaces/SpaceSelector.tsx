@@ -5,6 +5,7 @@ import {
   groupSpacesForDisplay,
 } from "@app/lib/spaces";
 import type { EnrichedSpaceType, SpaceType } from "@app/types/space";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   cn,
   Dialog,
@@ -18,8 +19,7 @@ import {
   RadioGroup,
   RadioGroupCustomItem,
   Separator,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import React, { useState } from "react";
 
 interface SpaceSelectorProps {

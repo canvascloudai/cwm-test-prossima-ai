@@ -45,10 +45,11 @@ export function getAuthenticatedFrameUserIdentity(
   };
 }
 
-interface AuthenticatedVisualizationActionIframeProps extends Omit<
-  VisualizationActionIframeProps,
-  "canInvokeFunctions" | "locale" | "scopedUserIdentity" | "viewer"
-> {
+interface AuthenticatedVisualizationActionIframeProps
+  extends Omit<
+    VisualizationActionIframeProps,
+    "canInvokeFunctions" | "locale" | "scopedUserIdentity" | "viewer"
+  > {
   isPodEditor?: boolean;
   isPodMember?: boolean;
 }

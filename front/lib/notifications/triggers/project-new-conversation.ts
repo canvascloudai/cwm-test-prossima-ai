@@ -1,5 +1,5 @@
 import type { Authenticator } from "@app/lib/auth";
-import { DustError } from "@app/lib/error";
+import { UdayError } from "@app/lib/error";
 import {
   filterUsersByNotifyCondition,
   getNovuClient,
@@ -54,7 +54,7 @@ const triggerProjectNewConversationNotifications = async (
   }: {
     conversation: ConversationWithoutContentType;
   }
-): Promise<Result<void, DustError<"internal_error" | "space_not_found">>> => {
+): Promise<Result<void, UdayError<"internal_error" | "space_not_found">>> => {
   // Only notify for project conversations.
   if (!isPodConversation(conversation)) {
     return new Ok(undefined);
@@ -93,7 +93,7 @@ const triggerProjectNewConversationNotifications = async (
   const space = await SpaceResource.fetchById(auth, conversation.spaceId);
 
   if (!space) {
-    return new Err(new DustError("space_not_found", "Space not found"));
+    return new Err(new UdayError("space_not_found", "Space not found"));
   }
 
   // Activation pods are nudged by the scheduler, not announced as a new project conversation.
@@ -160,14 +160,14 @@ const triggerProjectNewConversationNotifications = async (
         .map(({ error }) => error?.join("; "))
         .join("; ");
       return new Err({
-        name: "dust_error",
+        name: "uday_error",
         code: "internal_error",
         message: `Failed to trigger project new conversation notification: ${eventErrors}`,
       });
     }
   } catch (err) {
     return new Err({
-      name: "dust_error",
+      name: "uday_error",
       code: "internal_error",
       message: "Failed to trigger project new conversation notification",
       cause: normalizeError(err),

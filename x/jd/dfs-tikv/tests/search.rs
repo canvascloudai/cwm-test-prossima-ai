@@ -108,7 +108,7 @@ async fn stored_records(store: &Store) -> anyhow::Result<StoredRecords> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "requires real TiKV and Elasticsearch in dust-dev"]
+#[ignore = "requires real TiKV and Elasticsearch in uday-dev"]
 async fn stateless_search_filters_before_pagination_and_checks_current_authority()
 -> anyhow::Result<()> {
     dfs_tikv::rpc::initialize_crypto();

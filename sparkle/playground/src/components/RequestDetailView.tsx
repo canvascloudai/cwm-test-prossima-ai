@@ -1,4 +1,4 @@
-import { Avatar, Button, Chip, Separator } from "@dust-tt/sparkle";
+import { Avatar, Button, Chip, Separator } from "@uday-tt/sparkle";
 import { cn } from "@sparkle/lib/utils";
 import { useState } from "react";
 
@@ -146,7 +146,7 @@ export function RequestDetailView({
             <p className="text-sm text-muted-foreground">
               {credit
                 ? "Pick how to unblock this member, or decline. Either way you are recorded as the decision maker."
-                : "Approving applies the change in Dust and records you as the decision maker."}
+                : "Approving applies the change in Uday and records you as the decision maker."}
             </p>
             <div className="flex flex-wrap items-center gap-2">
               {credit ? (

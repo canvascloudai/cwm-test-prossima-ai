@@ -70,55 +70,57 @@ async function createSkillFileAttachment(
 }
 
 describe("upsertSkillFilesToConversation", () => {
-  it.each([{ framesV2: false }, { framesV2: true }])(
-    "loads Frame attachments with frames_v2=$framesV2",
-    async ({ framesV2 }) => {
-      const { auth, workspace, conversation } =
-        await setupConversationAndSkillPermissions();
+  it.each([
+    { framesV2: false },
+    { framesV2: true },
+  ])("loads Frame attachments with frames_v2=$framesV2", async ({
+    framesV2,
+  }) => {
+    const { auth, workspace, conversation } =
+      await setupConversationAndSkillPermissions();
 
-      if (framesV2) {
-        await FeatureFlagFactory.basic(auth, "frames_v2");
-      }
-
-      const skill = await SkillResource.fetchById(auth, "frames");
-      assert(skill);
-      expect(skill.getCodeDefinedFiles()).toEqual(FRAME_SKILL_FILES);
-      fileStorageMock.setFileExists(() => false);
-
-      const result = await upsertSkillFilesToConversation(auth, {
-        skill,
-        conversation,
-      });
-
-      assert(result.isOk());
-      expect(result.value.loadedPaths).toEqual(
-        [
-          "lint.sh",
-          "tsconfig.json",
-          "oxlintrc.json",
-          "frame-rules.cjs",
-          "theme.ts",
-          "slideshow.example.tsx",
-        ].map(
-          (fileName) =>
-            `conversation-${conversation.sId}/skills/Create Frames/${fileName}`
-        )
-      );
-      for (const file of skill.getCodeDefinedFiles()) {
-        expect(fileStorageMock.saveFileCalls).toContainEqual({
-          filePath: gcsPathForSkillFile({
-            workspaceId: workspace.sId,
-            conversationId: conversation.sId,
-            skillName: skill.name,
-            fileName: file.fileName,
-          }),
-          content: Buffer.from(file.content),
-          contentType: file.contentType,
-        });
-      }
-      expect(fileStorageMock.readStreamCalls).toHaveLength(0);
+    if (framesV2) {
+      await FeatureFlagFactory.basic(auth, "frames_v2");
     }
-  );
+
+    const skill = await SkillResource.fetchById(auth, "frames");
+    assert(skill);
+    expect(skill.getCodeDefinedFiles()).toEqual(FRAME_SKILL_FILES);
+    fileStorageMock.setFileExists(() => false);
+
+    const result = await upsertSkillFilesToConversation(auth, {
+      skill,
+      conversation,
+    });
+
+    assert(result.isOk());
+    expect(result.value.loadedPaths).toEqual(
+      [
+        "lint.sh",
+        "tsconfig.json",
+        "oxlintrc.json",
+        "frame-rules.cjs",
+        "theme.ts",
+        "slideshow.example.tsx",
+      ].map(
+        (fileName) =>
+          `conversation-${conversation.sId}/skills/Create Frames/${fileName}`
+      )
+    );
+    for (const file of skill.getCodeDefinedFiles()) {
+      expect(fileStorageMock.saveFileCalls).toContainEqual({
+        filePath: gcsPathForSkillFile({
+          workspaceId: workspace.sId,
+          conversationId: conversation.sId,
+          skillName: skill.name,
+          fileName: file.fileName,
+        }),
+        content: Buffer.from(file.content),
+        contentType: file.contentType,
+      });
+    }
+    expect(fileStorageMock.readStreamCalls).toHaveLength(0);
+  });
 
   it("writes every missing skill file and returns their scoped paths", async () => {
     const { auth, user, workspace, conversation } =

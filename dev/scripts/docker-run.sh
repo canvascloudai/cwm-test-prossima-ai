@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run the Dust shared dev container locally (laptop) or attach to it.
+# Run the Uday shared dev container locally (laptop) or attach to it.
 #
 # Binds the repo for live edits but overlays node_modules and core/target with
 # named Docker volumes so container npm install / cargo builds stay on the
@@ -22,14 +22,14 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
-IMAGE_NAME="${DUST_DEV_IMAGE:-dust-dev}"
-CONTAINER_NAME="${DUST_DEV_CONTAINER:-dust-dev}"
-VOLUME_PREFIX="${DUST_DEV_VOLUME_PREFIX:-dust-dev}"
+IMAGE_NAME="${UDAY_DEV_IMAGE:-uday-dev}"
+CONTAINER_NAME="${UDAY_DEV_CONTAINER:-uday-dev}"
+VOLUME_PREFIX="${UDAY_DEV_VOLUME_PREFIX:-uday-dev}"
 
-# Build for Docker's native architecture by default. Set DUST_DEV_PLATFORM
+# Build for Docker's native architecture by default. Set UDAY_DEV_PLATFORM
 # (for example linux/amd64) to opt into a different platform explicitly.
-if [ -n "${DUST_DEV_PLATFORM:-}" ]; then
-  PLATFORM="$DUST_DEV_PLATFORM"
+if [ -n "${UDAY_DEV_PLATFORM:-}" ]; then
+  PLATFORM="$UDAY_DEV_PLATFORM"
 else
   docker_arch="$(docker info --format '{{.Architecture}}')"
   case "$docker_arch" in
@@ -44,7 +44,7 @@ fi
 case "$PLATFORM" in
   linux/amd64|linux/arm64) ;;
   *)
-    echo "Unsupported DUST_DEV_PLATFORM: ${PLATFORM}" >&2
+    echo "Unsupported UDAY_DEV_PLATFORM: ${PLATFORM}" >&2
     echo "Supported values: linux/amd64, linux/arm64" >&2
     exit 1
     ;;
@@ -69,7 +69,7 @@ DEV_VOLUMES=(
   # Postgres/Redis/Elasticsearch/Temporal/Qdrant state, relocated under one root
   # by init-data-dirs.sh — otherwise it lives in the container layer and is lost
   # on every rebuild.
-  "${VOLUME_PREFIX}-data:/var/lib/dust-dev"
+  "${VOLUME_PREFIX}-data:/var/lib/uday-dev"
   "${VOLUME_PREFIX}-gcloud-config:/root/.config/gcloud"
   "${VOLUME_PREFIX}-git-spice-config:/root/.config/git-spice"
 )
@@ -108,7 +108,7 @@ while [ "$#" -gt 0 ]; do
 done
 
 collect_env_args() {
-  ENV_ARGS=(-e DUST_IN_CONTAINER=1 -e "SSH_AUTH_SOCK=${SSH_AUTH_SOCK_MOUNT_DST}")
+  ENV_ARGS=(-e UDAY_IN_CONTAINER=1 -e "SSH_AUTH_SOCK=${SSH_AUTH_SOCK_MOUNT_DST}")
   for var in \
     OP_SERVICE_ACCOUNT_TOKEN \
     OP_ENVIRONMENT_ID \
@@ -129,7 +129,7 @@ exec_interactive() {
     -e SHELL=/bin/zsh \
     -e LANG=C.UTF-8 \
     -e LC_ALL=C.UTF-8 \
-    -e DUST_IN_CONTAINER=1 \
+    -e UDAY_IN_CONTAINER=1 \
     -e "SSH_AUTH_SOCK=${SSH_AUTH_SOCK_MOUNT_DST}" \
     "${ENV_ARGS[@]}" \
     "$CONTAINER_NAME" \
@@ -153,7 +153,7 @@ ensure_container_running() {
     -e SHELL=/bin/zsh \
     -e LANG=C.UTF-8 \
     -e LC_ALL=C.UTF-8 \
-    -e DUST_IN_CONTAINER=1 \
+    -e UDAY_IN_CONTAINER=1 \
     -e "SSH_AUTH_SOCK=${SSH_AUTH_SOCK_MOUNT_DST}" \
     -p 3000:3000 \
     -p 3010:3010 \

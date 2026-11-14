@@ -1,9 +1,9 @@
 import { formatTimestampToFriendlyDate } from "@app/lib/client/friendly_date";
 import type { DataSourceViewContentNode } from "@app/types/data_source_view";
-import type { MenuItem } from "@dust-tt/sparkle";
-import { DataTable, Tooltip } from "@dust-tt/sparkle";
 import { Trans } from "@lingui/react/macro";
 import type { CellContext, ColumnDef } from "@tanstack/react-table";
+import type { MenuItem } from "@uday-tt/sparkle";
+import { DataTable, Tooltip } from "@uday-tt/sparkle";
 
 type RowData = DataSourceViewContentNode & {
   icon: React.ComponentType;

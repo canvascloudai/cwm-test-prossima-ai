@@ -13,7 +13,7 @@ import {
   Chip,
   DoubleIcon,
   Icon,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import type React from "react";
 
 type KnowledgeNode = Omit<

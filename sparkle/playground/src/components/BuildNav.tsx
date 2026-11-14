@@ -19,7 +19,7 @@ import {
   ScrollArea,
   ScrollBar,
   ShapesPlus,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import { cn } from "@sparkle/lib/utils";
 import { type ReactNode } from "react";
 

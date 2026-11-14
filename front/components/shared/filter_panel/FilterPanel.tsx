@@ -13,6 +13,7 @@ import {
   filterSelectionCount,
 } from "@app/components/shared/filter_panel/filterState";
 import type { FilterPanelState } from "@app/components/shared/filter_panel/useFilterPanel";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   FilterFunnel01,
@@ -20,8 +21,7 @@ import {
   PopoverRoot,
   PopoverTrigger,
   SearchInput,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import type { ReactNode } from "react";
 import { useState } from "react";
 

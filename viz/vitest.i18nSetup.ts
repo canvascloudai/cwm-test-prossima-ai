@@ -17,7 +17,7 @@ vi.mock("@testing-library/react", async (importOriginal) => {
     import("react"),
     import("@lingui/core"),
     import("@lingui/react"),
-    import("@dust-tt/sparkle/i18n"),
+    import("@uday-tt/sparkle/i18n"),
     import("@viz/locales/en-US/messages"),
   ]);
 

@@ -65,9 +65,9 @@ import {
   normalizeError,
   WithRetriesError,
 } from "@connectors/types";
-import type { Result } from "@dust-tt/client";
-import { assertNever } from "@dust-tt/client";
 import { GraphError } from "@microsoft/microsoft-graph-client";
+import type { Result } from "@uday-tt/client";
+import { assertNever } from "@uday-tt/client";
 import axios from "axios";
 
 const PARENT_SYNC_CACHE_TTL_MS = 30 * 60 * 1000;

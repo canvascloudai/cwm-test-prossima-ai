@@ -1,7 +1,7 @@
 import {
+  decideMCPAuthFailureAction,
   MCPOAuthProvider,
   MCPOAuthProviderError,
-  decideMCPAuthFailureAction,
 } from "@app/lib/actions/mcp_oauth_provider";
 import config from "@app/lib/api/config";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -14,25 +14,27 @@ describe("remote MCP OAuth client registration", () => {
     vi.restoreAllMocks();
   });
 
-  it.each(["https://dust.tt", "https://eu.dust.tt"])(
-    "registers the same legacy callback used for authorization in %s",
-    (legacyBaseUrl) => {
-      vi.spyOn(config, "getLegacyOAuthRedirectBaseUrl").mockReturnValue(
-        legacyBaseUrl
-      );
-      vi.spyOn(config, "getAppUrl").mockReturnValue("https://app.dust.tt");
-      vi.spyOn(config, "getStaticWebsiteUrl").mockReturnValue(
-        "https://dust.tt"
-      );
-      vi.spyOn(config, "getDevOAuthRedirectBaseUrl").mockReturnValue(undefined);
+  it.each([
+    "https://uday.prossimatech.com",
+    "https://uday.prossimatech.com",
+  ])("registers the same legacy callback used for authorization in %s", (legacyBaseUrl) => {
+    vi.spyOn(config, "getLegacyOAuthRedirectBaseUrl").mockReturnValue(
+      legacyBaseUrl
+    );
+    vi.spyOn(config, "getAppUrl").mockReturnValue(
+      "https://uday.prossimatech.com"
+    );
+    vi.spyOn(config, "getStaticWebsiteUrl").mockReturnValue(
+      "https://uday.prossimatech.com"
+    );
+    vi.spyOn(config, "getDevOAuthRedirectBaseUrl").mockReturnValue(undefined);
 
-      const provider = new MCPOAuthProvider();
-      const redirectUri = `${legacyBaseUrl}/oauth/mcp/finalize`;
+    const provider = new MCPOAuthProvider();
+    const redirectUri = `${legacyBaseUrl}/oauth/mcp/finalize`;
 
-      expect(provider.redirectUrl).toBe(redirectUri);
-      expect(provider.clientMetadata.redirect_uris).toEqual([redirectUri]);
-    }
-  );
+    expect(provider.redirectUrl).toBe(redirectUri);
+    expect(provider.clientMetadata.redirect_uris).toEqual([redirectUri]);
+  });
 });
 
 const SERVER_URL = "https://mcp.example.com/mcp";
@@ -101,7 +103,9 @@ describe("re-authentication after a tool call rejected with 403 insufficient_sco
   });
 
   it("asks for the upscoped auth once, then refuses instead of asking again", async () => {
-    vi.spyOn(config, "getStaticWebsiteUrl").mockReturnValue("https://dust.tt");
+    vi.spyOn(config, "getStaticWebsiteUrl").mockReturnValue(
+      "https://uday.prossimatech.com"
+    );
 
     const firstError = await callToolWithTokenScope(READ_SCOPE);
     expect(firstError.challenge).toMatchObject({

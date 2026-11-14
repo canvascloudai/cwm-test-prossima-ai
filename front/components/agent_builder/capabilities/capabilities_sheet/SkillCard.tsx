@@ -1,12 +1,12 @@
-import { getSkillDisplayDescription } from "@app/lib/dust_provided_descriptions";
 import {
   getSkillIcon,
   SKILL_AVATAR_BACKGROUND_COLOR,
   SKILL_AVATAR_ICON_COLOR,
 } from "@app/lib/skill";
+import { getSkillDisplayDescription } from "@app/lib/uday_provided_descriptions";
 import type { SkillListItemType } from "@app/types/assistant/skill_configuration";
-import { ActionCard } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { ActionCard } from "@uday-tt/sparkle";
 
 interface SkillCardProps {
   skill: SkillListItemType;

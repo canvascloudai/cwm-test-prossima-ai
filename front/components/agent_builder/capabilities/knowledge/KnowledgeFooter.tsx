@@ -12,6 +12,7 @@ import { useNodePath } from "@app/hooks/useNodePath";
 import { getDataSourceNameFromView } from "@app/lib/data_sources";
 import type { DataSourceViewContentNode } from "@app/types/data_source_view";
 import { removeNulls } from "@app/types/shared/utils/general";
+import { Plural, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Collapsible,
@@ -21,8 +22,7 @@ import {
   Icon,
   LoadingBlock,
   XClose,
-} from "@dust-tt/sparkle";
-import { Plural, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useState } from "react";
 
 function KnowledgeFooterItemReadablePath({

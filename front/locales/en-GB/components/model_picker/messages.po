@@ -54,7 +54,7 @@ msgid "Your current model access doesn't include this option. Contact your admin
 msgstr ""
 
 #: front/components/model_picker/modelPickerUtils.ts
-msgid "Dust selects a model and automatically switches to another if the selected model is unstable."
+msgid "Uday selects a model and automatically switches to another if the selected model is unstable."
 msgstr ""
 
 #: front/components/model_picker/modelPickerUtils.ts

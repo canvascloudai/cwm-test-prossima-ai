@@ -6,7 +6,7 @@ file handles use direct I/O, with kernel mode checks. No dfs server content cach
 transport, and OS caches can still be warm. The local fixture also creates/removes 80 long-named
 directories to check pagination before these measurements.
 
-GCS bucket: `dust-dev-dfs-poc-spolu-20260930` in `dust-dev`, under a fresh disposable test prefix.
+GCS bucket: `uday-dev-dfs-poc-spolu-20260930` in `uday-dev`, under a fresh disposable test prefix.
 The comparison backend is a local filesystem object store using the same SlateDB/API code. These
 are individual wall-clock samples, not a throughput study or a comparison to the larger corpus in
 [RESULTS.md](RESULTS.md).

@@ -20,6 +20,7 @@ import {
 import { TRACKING_AREAS, withTracking } from "@app/lib/tracking";
 import type { MembershipSeatType } from "@app/types/memberships";
 import type { BillingPeriod } from "@app/types/plan";
+import { useLingui } from "@lingui/react/macro";
 import {
   Button,
   ButtonsSwitch,
@@ -31,8 +32,7 @@ import {
   LayerSingle,
   LayersThree01,
   LayersTwo01,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import type React from "react";
 
 // Shared building blocks for the plan-selection pages (SelectSubscriptionPage
@@ -177,7 +177,7 @@ export function FreePlanCard({ onStartFree }: FreePlanCardProps) {
       credits={formatNumber(FREE_SEAT_LIFETIME_AWU_CREDITS)}
       creditsLabel={t`credits`}
       priceLabel={t`One-time · never expires`}
-      features={[t`Credits never reset`, t`Full access to every Dust feature`]}
+      features={[t`Credits never reset`, t`Full access to every Uday feature`]}
       footnote={t`One-time phone verification required`}
       action={
         <Button
@@ -222,7 +222,7 @@ export function PaidPlanCards({
   };
   const paidFeatures = [
     t`Refills every month`,
-    t`Full access to every Dust feature`,
+    t`Full access to every Uday feature`,
   ];
 
   // The cards are returned without a layout/grouping container so each page

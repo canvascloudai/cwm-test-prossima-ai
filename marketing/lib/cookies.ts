@@ -1,20 +1,20 @@
 import type { UserType } from "@marketing/types/user";
 
-export const DUST_COOKIES_ACCEPTED = "dust-cookies-accepted";
-export const DUST_HAS_SESSION = "dust-has-session";
+export const UDAY_COOKIES_ACCEPTED = "uday-cookies-accepted";
+export const UDAY_HAS_SESSION = "uday-has-session";
 
 // Set when the visitor opts into going straight to the app from the marketing
 // root. Read server-side in the root page's `getServerSideProps`.
-export const DUST_SKIP_LANDING = "dust-skip-landing";
+export const UDAY_SKIP_LANDING = "uday-skip-landing";
 // Set when the visitor dismisses the opt-in prompt without opting in, so it
 // stops being offered. Client-side only.
-export const DUST_SKIP_LANDING_PROMPT_DISMISSED =
-  "dust-skip-landing-prompt-dismissed";
+export const UDAY_SKIP_LANDING_PROMPT_DISMISSED =
+  "uday-skip-landing-prompt-dismissed";
 
 const SKIP_LANDING_COOKIE_MAX_AGE_SECONDS = 365 * 24 * 60 * 60; // 1 year
 
 // Host-only (no `domain`) on purpose: the preference is per-region, so opting in
-// on dust.tt must not silently opt the visitor in on eu.dust.tt.
+// on uday.prossimatech.com must not silently opt the visitor in on uday.prossimatech.com.
 export const SKIP_LANDING_COOKIE_OPTIONS = {
   path: "/",
   maxAge: SKIP_LANDING_COOKIE_MAX_AGE_SECONDS,
@@ -70,8 +70,8 @@ export function hasExplicitAnalyticsConsent(
   return cookieValue === "true" || cookieValue === true;
 }
 
-// Separate from DUST_COOKIES_ACCEPTED: accepting analytics cookies never implies replay consent.
-export const DUST_SESSION_REPLAY_CONSENT = "dust-session-replay-consent";
+// Separate from UDAY_COOKIES_ACCEPTED: accepting analytics cookies never implies replay consent.
+export const UDAY_SESSION_REPLAY_CONSENT = "uday-session-replay-consent";
 
 export type SessionReplayConsentValue = "granted" | "denied";
 
@@ -88,7 +88,7 @@ export function hasSessionReplayConsent(
 }
 
 // Host-only (no `domain`) on purpose: marketing replay consent must not be readable by, or leak
-// into, app.dust.tt where onboarding recording follows its own rules.
+// into, uday.prossimatech.com where onboarding recording follows its own rules.
 export const CONSENT_COOKIE_OPTIONS = {
   path: "/",
   maxAge: 183 * 24 * 60 * 60, // 6 months

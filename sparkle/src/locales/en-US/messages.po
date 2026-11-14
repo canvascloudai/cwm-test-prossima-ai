@@ -184,8 +184,8 @@ msgid "Showing {formattedRowCount} of {totalRowCount, plural, one {{formattedTot
 msgstr "Showing {formattedRowCount} of {totalRowCount, plural, one {{formattedTotalRowCount} item} other {{formattedTotalRowCount} items}}"
 
 #: src/components/MessageCard.tsx
-msgid "New on Dust"
-msgstr "New on Dust"
+msgid "New on Uday"
+msgstr "New on Uday"
 
 #: src/components/MessageCard.tsx
 msgid "Learn more"

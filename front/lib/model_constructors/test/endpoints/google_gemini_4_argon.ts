@@ -8,7 +8,7 @@ import type { StreamSetup } from "@app/lib/model_constructors/test/setup";
 // 2026-10-13 with the widest input schema. Low, medium, and high thinking work.
 // Minimal returns INVALID_ARGUMENT. Thinking-off is rejected by Agent Platform
 // and accepted by AI Studio, but undocumented, so the product does not expose it. Temperatures from 0 to 1 are accepted but
-// ignored by the API; the Dust layer strips them.
+// ignored by the API; the Uday layer strips them.
 export const GEMINI_4_ARGON_TESTS = {
   "simple/no-tools/t-default/r-default": null,
   "simple/no-tools/t-default/r-none": [INPUT_CONFIGURATION_ERROR],

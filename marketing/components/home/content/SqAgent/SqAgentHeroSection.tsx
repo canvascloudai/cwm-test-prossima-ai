@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, cn, Users01 } from "@dust-tt/sparkle";
+import { ChevronLeft, ChevronRight, cn, Users01 } from "@uday-tt/sparkle";
 import { P } from "@marketing/components/home/ContentComponents";
 import { LandingEmailSignup } from "@marketing/components/home/content/Landing/LandingEmailSignup";
 import Image from "next/image";

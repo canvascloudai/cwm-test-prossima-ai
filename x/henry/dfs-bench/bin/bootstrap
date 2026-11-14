@@ -3,7 +3,7 @@
 # registry holding implementation images, and the E2B sandbox template.
 # Storage only, no compute. Safe to re-run.
 source "$(dirname "$0")/lib.sh"
-require_dust_dev
+require_uday_dev
 
 if gcloud storage buckets describe "gs://$BUCKET" >/dev/null 2>&1; then
   log "bucket gs://$BUCKET already exists"

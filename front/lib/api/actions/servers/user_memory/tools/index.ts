@@ -6,7 +6,7 @@ import {
   USER_MEMORY_EDIT_TOOL_NAME,
   USER_MEMORY_TOOLS_METADATA,
 } from "@app/lib/api/actions/servers/user_memory/metadata";
-import { DustFileSystem } from "@app/lib/api/file_system/dust_file_system";
+import { UdayFileSystem } from "@app/lib/api/file_system/uday_file_system";
 import { getUpdatedContentAndOccurrences } from "@app/lib/api/files/utils";
 import {
   exceedsUserMemoryLimit,
@@ -21,7 +21,7 @@ import { Err, Ok } from "@app/types/shared/result";
 
 async function resolveUserMemoryFile(
   auth: Authenticator
-): Promise<Result<{ fs: DustFileSystem; path: string }, MCPError>> {
+): Promise<Result<{ fs: UdayFileSystem; path: string }, MCPError>> {
   const user = auth.user();
   if (!user) {
     return new Err(
@@ -31,7 +31,7 @@ async function resolveUserMemoryFile(
     );
   }
 
-  const fsResult = await DustFileSystem.forUser(auth);
+  const fsResult = await UdayFileSystem.forUser(auth);
   if (fsResult.isErr()) {
     return new Err(new MCPError(fsResult.error.message, { tracked: false }));
   }

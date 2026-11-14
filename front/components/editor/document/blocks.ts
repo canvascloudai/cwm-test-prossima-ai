@@ -1,4 +1,9 @@
 import type { DocumentEmbeddableFile } from "@app/components/editor/document/types";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import type { ChainedCommands } from "@tiptap/core";
+import { isTextSelection } from "@tiptap/core";
+import type { EditorState } from "@tiptap/pm/state";
 import {
   ActionFrame,
   Code01,
@@ -9,12 +14,7 @@ import {
   List,
   Minus,
   Type01,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
-import type { ChainedCommands } from "@tiptap/core";
-import { isTextSelection } from "@tiptap/core";
-import type { EditorState } from "@tiptap/pm/state";
+} from "@uday-tt/sparkle";
 import type { ComponentType } from "react";
 
 /**

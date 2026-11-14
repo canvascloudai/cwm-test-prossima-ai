@@ -1,11 +1,11 @@
 import { SpaceLinks } from "@app/components/shared/SpaceLinks";
-import type { SkillBuilderFormData } from "@app/components/skill_builder/skillBuilderFormSchema";
 import type { EditorWithoutSpaceAccess } from "@app/components/skill_builder/SkillSpaceRestrictionsContext";
+import type { SkillBuilderFormData } from "@app/components/skill_builder/skillBuilderFormSchema";
 import { useRemoveSkillSpace } from "@app/components/skill_builder/useRemoveSkillSpace";
 import { getSpaceName } from "@app/lib/spaces";
 import type { LightWorkspaceType } from "@app/types/user";
-import { AlertCircle, Button, ContentMessage } from "@dust-tt/sparkle";
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
+import { AlertCircle, Button, ContentMessage } from "@uday-tt/sparkle";
 import { useController } from "react-hook-form";
 
 interface SkillEditorsAccessWarningProps {

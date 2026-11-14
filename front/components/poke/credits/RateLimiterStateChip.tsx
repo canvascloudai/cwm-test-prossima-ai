@@ -1,5 +1,5 @@
 import type { RateLimiterState } from "@app/lib/api/credits/members_usage";
-import { Chip } from "@dust-tt/sparkle";
+import { Chip } from "@uday-tt/sparkle";
 
 // The rate-limiter's verdict, rendered as a chip. Labels distinguish capped vs
 // near-limit (both warning-toned).

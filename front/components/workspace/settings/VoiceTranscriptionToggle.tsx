@@ -2,8 +2,8 @@ import { GovernanceSettingRowLayout } from "@app/components/pages/workspace/gove
 import { useVoiceTranscriptionToggle } from "@app/hooks/useVoiceTranscriptionToggle";
 import { useAuth } from "@app/lib/auth/AuthContext";
 import type { WorkspaceType } from "@app/types/user";
-import { SliderToggle } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { SliderToggle } from "@uday-tt/sparkle";
 
 interface VoiceTranscriptionToggleProps {
   owner: WorkspaceType;

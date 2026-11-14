@@ -13,7 +13,7 @@ import { usePokePlans } from "@app/lib/swr/poke";
 import { usePokePageMetadata } from "@app/poke/swr/currentPage";
 import type { PlanTypeSchema } from "@app/types/api/poke/plans";
 import type { PlanType } from "@app/types/plan";
-import { Button, Check, Edit04, Spinner, XClose } from "@dust-tt/sparkle";
+import { Button, Check, Edit04, Spinner, XClose } from "@uday-tt/sparkle";
 import React from "react";
 import { useSWRConfig } from "swr";
 import type { z } from "zod";

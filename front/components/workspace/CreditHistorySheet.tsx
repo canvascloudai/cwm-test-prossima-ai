@@ -4,6 +4,7 @@ import {
 } from "@app/components/workspace/CreditsList";
 import type { CreditDisplayData } from "@app/types/credits";
 import { CREDIT_TYPE_SORT_ORDER } from "@app/types/credits";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   DataTable,
@@ -14,8 +15,7 @@ import {
   SheetHeader,
   SheetTitle,
   Spinner,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useMemo, useState } from "react";
 
 function sortCredits(credits: CreditDisplayData[]): CreditDisplayData[] {
@@ -95,7 +95,7 @@ export function CreditHistorySheet({
               <Trans>
                 For older credits,{" "}
                 <LinkWrapper
-                  href="mailto:support@dust.tt"
+                  href="mailto:ashish@prossimatech.com"
                   className="underline"
                 >
                   contact support

@@ -3,15 +3,15 @@ import { updateConversationTitle } from "@app/lib/api/assistant/conversation/tit
 import { parseIntParam } from "@app/lib/api/pagination";
 import { addBackwardCompatibleConversationFields } from "@app/lib/api/v1/backward_compatibility";
 import { ConversationResource } from "@app/lib/resources/conversation_resource";
-import {
-  type GetConversationResponseType,
-  PatchConversationRequestSchema,
-  type PatchConversationResponseSchema,
-} from "@dust-tt/client";
 import { apiErrorForConversation } from "@front-api/lib/api/assistant/conversation/helper";
 import { publicApiApp } from "@front-api/middlewares/ctx";
 import { apiError, type HandlerResult } from "@front-api/middlewares/utils";
 import { validate } from "@front-api/middlewares/validator";
+import {
+  type GetConversationResponseType,
+  PatchConversationRequestSchema,
+  type PatchConversationResponseSchema,
+} from "@uday-tt/client";
 import { z } from "zod";
 
 import actions from "./actions";
@@ -165,7 +165,7 @@ app.get(
     const messagePagination =
       limit !== undefined ? { limit, lastRank: lastValue ?? null } : undefined;
 
-    // oxlint-disable-next-line dust/noExpensiveConversationFetch -- intentional full conversation load
+    // oxlint-disable-next-line uday/noExpensiveConversationFetch -- intentional full conversation load
     const conversationRes = await getConversation(
       auth,
       cId,

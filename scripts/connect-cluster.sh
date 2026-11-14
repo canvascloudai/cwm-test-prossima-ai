@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Point kubectl at a Dust production cell.
+# Point kubectl at a Uday production cell.
 #
-# Switches gcloud and kubectl via dust-cell. Requires setup_infra.sh.
+# Switches gcloud and kubectl via uday-cell. Requires setup_infra.sh.
 #
 # Usage: connect-cluster.sh <eu|us|cell-*>
 
@@ -13,9 +13,9 @@ source "${SCRIPT_DIR}/lib/prodbox.sh"
 
 ALIAS="${1:?Usage: connect-cluster.sh <eu|us|cell-*>}"
 
-require_dust_cell
+require_uday_cell
 
 CELL="$(cell_for_alias "$ALIAS")"
-dust-cell "$CELL"
+uday-cell "$CELL"
 
 echo "✅ kubectl is now pointed at ${CELL}."

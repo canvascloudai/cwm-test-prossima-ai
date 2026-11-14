@@ -1,5 +1,5 @@
-import { Check, Icon, XClose } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { Check, Icon, XClose } from "@uday-tt/sparkle";
 
 interface ModelPickerSelectionIndicatorProps {
   // Passed only when the selection can be reverted (i.e. it differs from the

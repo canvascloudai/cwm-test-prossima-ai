@@ -1,6 +1,6 @@
 import { onChannelCreation } from "@connectors/api/webhooks/slack/created_channel";
 import { ConnectorResource } from "@connectors/resources/connector_resource";
-import { Ok } from "@dust-tt/client";
+import { Ok } from "@uday-tt/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@connectors/api/webhooks/slack/created_channel", () => ({

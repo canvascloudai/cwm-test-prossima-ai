@@ -5,13 +5,13 @@ import { useIsMac } from "@app/hooks/useKeyboardShortcutLabel";
 import { TRACKING_AREAS, withTracking } from "@app/lib/tracking";
 import { getConversationRoute } from "@app/lib/utils/router";
 import type { WorkspaceType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import {
   MessagePlusCircle,
   NavigationList,
   NavigationListItem,
   SearchMd,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useContext } from "react";
 
 interface UnifiedSearchNavProps {

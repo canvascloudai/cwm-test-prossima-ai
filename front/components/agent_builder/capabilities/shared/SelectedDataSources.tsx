@@ -20,6 +20,7 @@ import { getDisplayNameForDataSource } from "@app/lib/data_sources";
 import { getDisplayTitleForDataSourceViewContentNode } from "@app/lib/providers/content_nodes_display";
 import type { DataSourceViewType } from "@app/types/data_source_view";
 import { asDisplayName } from "@app/types/shared/utils/string_utils";
+import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   ContentMessage,
@@ -30,8 +31,7 @@ import {
   Lock01,
   MessageChatSquare,
   Tree,
-} from "@dust-tt/sparkle";
-import { Plural, Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useMemo } from "react";
 import { useWatch } from "react-hook-form";
 
@@ -87,7 +87,7 @@ const groupSourcesByDataSource = (sources: DataSourceBuilderTreeItemType[]) => {
       const dataSourceView = isDataSource
         ? source.dataSourceView
         : source.node.dataSourceView;
-      const dustAPIDataSourceId = dataSourceView.dataSource.dustAPIDataSourceId;
+      const udayAPIDataSourceId = dataSourceView.dataSource.udayAPIDataSourceId;
 
       const sourceItem = isDataSource
         ? ({
@@ -105,11 +105,11 @@ const groupSourcesByDataSource = (sources: DataSourceBuilderTreeItemType[]) => {
             expandable: source.node.expandable,
           } satisfies SourceItem);
 
-      if (!acc[dustAPIDataSourceId]) {
-        acc[dustAPIDataSourceId] = { dataSourceView, selectedSources: [] };
+      if (!acc[udayAPIDataSourceId]) {
+        acc[udayAPIDataSourceId] = { dataSourceView, selectedSources: [] };
       }
 
-      acc[dustAPIDataSourceId].selectedSources.push(sourceItem);
+      acc[udayAPIDataSourceId].selectedSources.push(sourceItem);
       return acc;
     },
     {} as Record<string, DataSourceFilterItem>

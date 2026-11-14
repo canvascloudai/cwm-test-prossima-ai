@@ -166,8 +166,6 @@ export type { EmojiMartData } from "./EmojiPicker";
 export { DataEmojiMart, EmojiPicker } from "./EmojiPicker";
 export { EmptyCTA, EmptyCTAButton } from "./EmptyCTA";
 export { FaviconIcon } from "./FaviconIcon";
-export type { FlagIconProps, FlagSize } from "./FlagIcon";
-export { FLAG_SIZES, FlagIcon } from "./FlagIcon";
 export {
   FILTER_CHIP_VARIANTS,
   FilterChip,
@@ -175,6 +173,8 @@ export {
   FilterChips,
   type FilterChipVariant,
 } from "./FilterChips";
+export type { FlagIconProps, FlagSize } from "./FlagIcon";
+export { FLAG_SIZES, FlagIcon } from "./FlagIcon";
 export { Div3D, Hover3D } from "./Hover3D";
 export { Hoverable } from "./Hoverable";
 export { HoveringBar } from "./HoveringBar";

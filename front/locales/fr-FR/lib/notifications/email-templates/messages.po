@@ -14,12 +14,12 @@ msgstr ""
 "Plural-Forms: \n"
 
 #: front/lib/notifications/email-templates/_layout.tsx
-msgid "An email from Dust about {workspaceName}"
-msgstr "Un e-mail de Dust à propos de {workspaceName}"
+msgid "An email from Uday about {workspaceName}"
+msgstr "Un e-mail de Uday à propos de {workspaceName}"
 
 #: front/lib/notifications/email-templates/_layout.tsx
-msgid "Dust logo"
-msgstr "Logo Dust"
+msgid "Uday logo"
+msgstr "Logo Uday"
 
 #: front/lib/notifications/email-templates/_layout.tsx
 msgid "This is an automated email. Please do not reply."

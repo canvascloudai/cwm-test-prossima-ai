@@ -90,7 +90,7 @@ app.get(
         }
         break;
       case undefined:
-        // oxlint-disable-next-line dust/noDirectRoleCheck -- conditional role check based on filterPermission query param
+        // oxlint-disable-next-line uday/noDirectRoleCheck -- conditional role check based on filterPermission query param
         if (!auth.isAdmin()) {
           return apiError(ctx, {
             status_code: 403,

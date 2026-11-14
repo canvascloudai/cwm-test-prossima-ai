@@ -92,7 +92,7 @@ async function selectRows(
   if (ids.length === 0) {
     return [];
   }
-  // oxlint-disable-next-line dust/noRawSql -- copies full rows, including columns the models omit.
+  // oxlint-disable-next-line uday/noRawSql -- copies full rows, including columns the models omit.
   const rows = await frontSequelize.query<{ row: Record<string, unknown> }>(
     `SELECT row_to_json(t) AS row FROM "${tableName}" t WHERE t."workspaceId" = :workspaceModelId AND t."${column}" IN (:ids) ORDER BY t.id`,
     { replacements: { workspaceModelId, ids }, type: QueryTypes.SELECT }

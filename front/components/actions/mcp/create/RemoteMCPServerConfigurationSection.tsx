@@ -2,6 +2,9 @@ import type { CreateMCPServerDialogFormValues } from "@app/components/actions/mc
 import type { DefaultRemoteMCPServerConfig } from "@app/lib/actions/mcp_internal_actions/remote_servers";
 import type { AuthorizationInfo } from "@app/lib/actions/mcp_metadata_extraction";
 import { useOAuthRedirectUri } from "@app/lib/swr/oauth";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   DropdownMenu,
@@ -14,10 +17,7 @@ import {
   Input,
   Label,
   Tooltip,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useController, useFormContext } from "react-hook-form";
 
 type Translate = (descriptor: MessageDescriptor) => string;
@@ -238,9 +238,9 @@ export function RemoteMCPServerConfigurationSection({
             defaultServerConfig?.authMethod === "oauth-dynamic") && (
             <div className="text-xs text-muted-foreground">
               <Trans>
-                Dust will automatically discover if OAuth authentication is
+                Uday will automatically discover if OAuth authentication is
                 required. If OAuth is not needed, the server will be accessed
-                without authentication. Otherwise, Dust will try to use dynamic
+                without authentication. Otherwise, Uday will try to use dynamic
                 client registration to get the OAuth credentials.
               </Trans>
             </div>

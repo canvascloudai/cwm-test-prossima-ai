@@ -36,19 +36,19 @@ const baseEnrichments: Record<string, IntegrationEnrichment> = {
     ],
     faq: [
       {
-        question: "Can Dust post to private Slack channels?",
+        question: "Can Uday post to private Slack channels?",
         answer:
-          "Yes, Dust can post to private channels once the Dust bot is invited to the channel. Simply invite @Dust to any private channel you want AI agents to access.",
+          "Yes, Uday can post to private channels once the Uday bot is invited to the channel. Simply invite @Uday to any private channel you want AI agents to access.",
       },
       {
-        question: "Does Dust have access to all my Slack messages?",
+        question: "Does Uday have access to all my Slack messages?",
         answer:
-          "Dust only accesses channels and messages that you explicitly connect. You have full control over which channels and data sources are synchronized.",
+          "Uday only accesses channels and messages that you explicitly connect. You have full control over which channels and data sources are synchronized.",
       },
       {
-        question: "Can I trigger Dust agents from Slack messages?",
+        question: "Can I trigger Uday agents from Slack messages?",
         answer:
-          "Yes! You can mention @Dust in any channel where the bot is present, or use Slack workflows to trigger Dust agents based on specific events.",
+          "Yes! You can mention @Uday in any channel where the bot is present, or use Slack workflows to trigger Uday agents based on specific events.",
       },
     ],
     relatedIntegrations: ["microsoft_teams", "gmail", "notion"],
@@ -56,12 +56,12 @@ const baseEnrichments: Record<string, IntegrationEnrichment> = {
 
   slack_bot: {
     tagline:
-      "Enable conversational AI directly in Slack with the Dust bot interface",
+      "Enable conversational AI directly in Slack with the Uday bot interface",
     useCases: [
       {
         title: "Ask Questions Anywhere",
         description:
-          "Get instant answers from your knowledge base by mentioning @Dust in any Slack channel.",
+          "Get instant answers from your knowledge base by mentioning @Uday in any Slack channel.",
         icon: "ActionMagnifyingGlassIcon",
       },
       {
@@ -73,9 +73,9 @@ const baseEnrichments: Record<string, IntegrationEnrichment> = {
     ],
     faq: [
       {
-        question: "How do I add the Dust bot to my Slack workspace?",
+        question: "How do I add the Uday bot to my Slack workspace?",
         answer:
-          "Navigate to your Dust workspace settings and click 'Connect Slack'. Follow the OAuth flow to authorize the bot in your Slack workspace.",
+          "Navigate to your Uday workspace settings and click 'Connect Slack'. Follow the OAuth flow to authorize the bot in your Slack workspace.",
       },
     ],
     relatedIntegrations: ["slack", "microsoft_teams"],
@@ -99,9 +99,9 @@ const baseEnrichments: Record<string, IntegrationEnrichment> = {
     ],
     faq: [
       {
-        question: "Does Dust work with Microsoft 365?",
+        question: "Does Uday work with Microsoft 365?",
         answer:
-          "Yes, Dust integrates with the full Microsoft 365 suite including Teams, OneDrive, Outlook, and Excel.",
+          "Yes, Uday integrates with the full Microsoft 365 suite including Teams, OneDrive, Outlook, and Excel.",
       },
     ],
     relatedIntegrations: ["slack", "outlook", "microsoft_drive"],
@@ -133,14 +133,14 @@ const baseEnrichments: Record<string, IntegrationEnrichment> = {
     ],
     faq: [
       {
-        question: "Can Dust create pages in Notion?",
+        question: "Can Uday create pages in Notion?",
         answer:
-          "Yes, Dust agents can create and update Notion pages, databases, and blocks through the Notion API.",
+          "Yes, Uday agents can create and update Notion pages, databases, and blocks through the Notion API.",
       },
       {
-        question: "How often does Dust sync with Notion?",
+        question: "How often does Uday sync with Notion?",
         answer:
-          "Dust syncs with Notion regularly to keep your knowledge base up to date. The sync frequency depends on your plan.",
+          "Uday syncs with Notion regularly to keep your knowledge base up to date. The sync frequency depends on your plan.",
       },
     ],
     relatedIntegrations: ["google_drive", "confluence", "slab"],
@@ -164,9 +164,9 @@ const baseEnrichments: Record<string, IntegrationEnrichment> = {
     ],
     faq: [
       {
-        question: "Can Dust modify my Google Sheets?",
+        question: "Can Uday modify my Google Sheets?",
         answer:
-          "Yes, with proper permissions, Dust agents can read, write, and update data in your Google Sheets.",
+          "Yes, with proper permissions, Uday agents can read, write, and update data in your Google Sheets.",
       },
     ],
     relatedIntegrations: ["microsoft_excel", "google_drive"],
@@ -190,9 +190,9 @@ const baseEnrichments: Record<string, IntegrationEnrichment> = {
     ],
     faq: [
       {
-        question: "Does Dust work with Excel files in OneDrive?",
+        question: "Does Uday work with Excel files in OneDrive?",
         answer:
-          "Yes, Dust can access and work with Excel files stored in your connected Microsoft OneDrive.",
+          "Yes, Uday can access and work with Excel files stored in your connected Microsoft OneDrive.",
       },
     ],
     relatedIntegrations: ["google_sheets", "microsoft_drive"],
@@ -217,9 +217,9 @@ const baseEnrichments: Record<string, IntegrationEnrichment> = {
     ],
     faq: [
       {
-        question: "Can Dust create items in Monday.com?",
+        question: "Can Uday create items in Monday.com?",
         answer:
-          "Yes, Dust agents can create, update, and manage items across your Monday.com boards.",
+          "Yes, Uday agents can create, update, and manage items across your Monday.com boards.",
       },
     ],
     relatedIntegrations: ["jira", "notion", "slack"],
@@ -237,9 +237,9 @@ const baseEnrichments: Record<string, IntegrationEnrichment> = {
     ],
     faq: [
       {
-        question: "Can Dust access all my Slab content?",
+        question: "Can Uday access all my Slab content?",
         answer:
-          "Dust can access the Slab content you choose to connect, respecting your existing permissions.",
+          "Uday can access the Slab content you choose to connect, respecting your existing permissions.",
       },
     ],
     relatedIntegrations: ["notion", "confluence"],
@@ -269,9 +269,9 @@ const baseEnrichments: Record<string, IntegrationEnrichment> = {
           "Productboard is a product management platform that helps teams understand user needs, prioritize features, and align everyone on the roadmap.",
       },
       {
-        question: "Can Dust help with product decisions?",
+        question: "Can Uday help with product decisions?",
         answer:
-          "Yes, Dust can analyze feedback and feature requests in Productboard to help inform product decisions.",
+          "Yes, Uday can analyze feedback and feature requests in Productboard to help inform product decisions.",
       },
     ],
     relatedIntegrations: ["jira", "slack", "notion"],
@@ -303,14 +303,14 @@ const baseEnrichments: Record<string, IntegrationEnrichment> = {
     ],
     faq: [
       {
-        question: "Can Dust create GitHub issues?",
+        question: "Can Uday create GitHub issues?",
         answer:
-          "Yes, Dust agents can create issues, comment on PRs, and manage labels through the GitHub integration.",
+          "Yes, Uday agents can create issues, comment on PRs, and manage labels through the GitHub integration.",
       },
       {
-        question: "Does Dust have access to my private repositories?",
+        question: "Does Uday have access to my private repositories?",
         answer:
-          "Dust only accesses repositories you explicitly connect. You control which repos are synced.",
+          "Uday only accesses repositories you explicitly connect. You control which repos are synced.",
       },
     ],
     relatedIntegrations: ["jira", "confluence", "slack"],
@@ -334,9 +334,9 @@ const baseEnrichments: Record<string, IntegrationEnrichment> = {
     ],
     faq: [
       {
-        question: "Can Dust update Jira issues?",
+        question: "Can Uday update Jira issues?",
         answer:
-          "Yes, Dust agents can create, update, transition, and comment on Jira issues.",
+          "Yes, Uday agents can create, update, transition, and comment on Jira issues.",
       },
     ],
     relatedIntegrations: ["github", "confluence", "slack"],
@@ -361,9 +361,9 @@ const baseEnrichments: Record<string, IntegrationEnrichment> = {
     ],
     faq: [
       {
-        question: "Can Dust create Confluence pages?",
+        question: "Can Uday create Confluence pages?",
         answer:
-          "Yes, Dust agents can create and update Confluence pages through the API.",
+          "Yes, Uday agents can create and update Confluence pages through the API.",
       },
     ],
     relatedIntegrations: ["jira", "notion", "github"],
@@ -440,14 +440,14 @@ const baseEnrichments: Record<string, IntegrationEnrichment> = {
     ],
     faq: [
       {
-        question: "Can Dust create Salesforce records?",
+        question: "Can Uday create Salesforce records?",
         answer:
-          "Yes, Dust agents can create, update, and query Salesforce records including leads, accounts, contacts, and custom objects.",
+          "Yes, Uday agents can create, update, and query Salesforce records including leads, accounts, contacts, and custom objects.",
       },
       {
-        question: "Is my Salesforce data secure with Dust?",
+        question: "Is my Salesforce data secure with Uday?",
         answer:
-          "Yes, Dust is SOC 2 Type II certified and follows enterprise security best practices for data handling.",
+          "Yes, Uday is SOC 2 Type II certified and follows enterprise security best practices for data handling.",
       },
     ],
     relatedIntegrations: ["hubspot", "gmail", "slack"],
@@ -471,9 +471,9 @@ const baseEnrichments: Record<string, IntegrationEnrichment> = {
     ],
     faq: [
       {
-        question: "Can Dust sync data with HubSpot?",
+        question: "Can Uday sync data with HubSpot?",
         answer:
-          "Yes, Dust can read and write data to HubSpot including contacts, companies, deals, and custom properties.",
+          "Yes, Uday can read and write data to HubSpot including contacts, companies, deals, and custom properties.",
       },
     ],
     relatedIntegrations: ["salesforce", "gmail", "slack"],
@@ -503,9 +503,9 @@ const baseEnrichments: Record<string, IntegrationEnrichment> = {
     ],
     faq: [
       {
-        question: "Can Dust help with candidate screening?",
+        question: "Can Uday help with candidate screening?",
         answer:
-          "Yes, Dust can analyze candidate data in Ashby and help with initial screening based on job requirements.",
+          "Yes, Uday can analyze candidate data in Ashby and help with initial screening based on job requirements.",
       },
       {
         question: "What is Ashby?",
@@ -528,9 +528,9 @@ const baseEnrichments: Record<string, IntegrationEnrichment> = {
     ],
     faq: [
       {
-        question: "Can Dust automate Salesloft tasks?",
+        question: "Can Uday automate Salesloft tasks?",
         answer:
-          "Yes, Dust can interact with Salesloft to help manage tasks, cadences, and contact engagement.",
+          "Yes, Uday can interact with Salesloft to help manage tasks, cadences, and contact engagement.",
       },
     ],
     relatedIntegrations: ["salesforce", "gmail", "hubspot"],
@@ -548,9 +548,9 @@ const baseEnrichments: Record<string, IntegrationEnrichment> = {
     ],
     faq: [
       {
-        question: "Can Dust access my Gong recordings?",
+        question: "Can Uday access my Gong recordings?",
         answer:
-          "Yes, Dust can sync with Gong to access call transcripts and metadata for analysis.",
+          "Yes, Uday can sync with Gong to access call transcripts and metadata for analysis.",
       },
     ],
     relatedIntegrations: ["salesforce", "slack"],
@@ -626,7 +626,7 @@ const baseEnrichments: Record<string, IntegrationEnrichment> = {
         color: "green",
         title: "Turn meeting notes into action",
         description:
-          "Drop your raw notes into Dust and it writes them into Attio, creates follow-up tasks, and updates the deal's fields.",
+          "Drop your raw notes into Uday and it writes them into Attio, creates follow-up tasks, and updates the deal's fields.",
         toolMatches: ["create-note", "create-task", "upsert-record"],
       },
       {
@@ -634,20 +634,20 @@ const baseEnrichments: Record<string, IntegrationEnrichment> = {
         color: "golden",
         title: "Weekly pipeline recap",
         description:
-          "Ask Dust what closed, what's stalled, and what shifted this week — get the recap your team actually reads.",
+          "Ask Uday what closed, what's stalled, and what shifted this week — get the recap your team actually reads.",
         toolMatches: ["search-records", "list-attribute-definitions"],
       },
     ],
     faq: [
       {
-        question: "What can Dust agents do in Attio?",
+        question: "What can Uday agents do in Attio?",
         answer:
-          "Dust agents can read records, notes, meetings, calls, and emails; create records, notes, and tasks; and upsert records. They can pre-brief calls, write up post-call notes, and generate pipeline recaps.",
+          "Uday agents can read records, notes, meetings, calls, and emails; create records, notes, and tasks; and upsert records. They can pre-brief calls, write up post-call notes, and generate pipeline recaps.",
       },
       {
         question: "How does authentication work?",
         answer:
-          "Attio uses OAuth. You'll be prompted to sign in with your Attio account and approve the requested scopes directly from the Dust chat.",
+          "Attio uses OAuth. You'll be prompted to sign in with your Attio account and approve the requested scopes directly from the Uday chat.",
       },
     ],
     relatedIntegrations: ["salesforce", "hubspot", "gong"],
@@ -673,14 +673,14 @@ const baseEnrichments: Record<string, IntegrationEnrichment> = {
     ],
     faq: [
       {
-        question: "Can Dust send emails on my behalf?",
+        question: "Can Uday send emails on my behalf?",
         answer:
-          "Yes, with proper authorization, Dust agents can draft and send emails through your Gmail account.",
+          "Yes, with proper authorization, Uday agents can draft and send emails through your Gmail account.",
       },
       {
-        question: "Does Dust read all my emails?",
+        question: "Does Uday read all my emails?",
         answer:
-          "No, Dust only accesses emails that you explicitly include in your connected data sources.",
+          "No, Uday only accesses emails that you explicitly include in your connected data sources.",
       },
     ],
     relatedIntegrations: ["outlook", "slack", "salesforce"],
@@ -698,9 +698,9 @@ const baseEnrichments: Record<string, IntegrationEnrichment> = {
     ],
     faq: [
       {
-        question: "Does Dust work with Outlook?",
+        question: "Does Uday work with Outlook?",
         answer:
-          "Yes, Dust integrates with Microsoft Outlook for both email and calendar functionality.",
+          "Yes, Uday integrates with Microsoft Outlook for both email and calendar functionality.",
       },
     ],
     relatedIntegrations: ["gmail", "outlook_calendar", "microsoft_teams"],
@@ -725,9 +725,9 @@ const baseEnrichments: Record<string, IntegrationEnrichment> = {
     ],
     faq: [
       {
-        question: "Can Dust create calendar events?",
+        question: "Can Uday create calendar events?",
         answer:
-          "Yes, Dust agents can create, update, and manage events on your Google Calendar.",
+          "Yes, Uday agents can create, update, and manage events on your Google Calendar.",
       },
     ],
     relatedIntegrations: ["outlook_calendar", "gmail", "slack"],
@@ -745,9 +745,9 @@ const baseEnrichments: Record<string, IntegrationEnrichment> = {
     ],
     faq: [
       {
-        question: "Can Dust access my Outlook Calendar?",
+        question: "Can Uday access my Outlook Calendar?",
         answer:
-          "Yes, Dust can read and write to your Outlook Calendar with proper authorization.",
+          "Yes, Uday can read and write to your Outlook Calendar with proper authorization.",
       },
     ],
     relatedIntegrations: ["google_calendar", "outlook", "microsoft_teams"],
@@ -773,14 +773,14 @@ const baseEnrichments: Record<string, IntegrationEnrichment> = {
     ],
     faq: [
       {
-        question: "What file types does Dust support?",
+        question: "What file types does Uday support?",
         answer:
-          "Dust can process Google Docs, Sheets, Slides, PDFs, and many other common file formats.",
+          "Uday can process Google Docs, Sheets, Slides, PDFs, and many other common file formats.",
       },
       {
-        question: "Can Dust access shared drives?",
+        question: "Can Uday access shared drives?",
         answer:
-          "Yes, Dust can access files in shared drives that you connect to your workspace.",
+          "Yes, Uday can access files in shared drives that you connect to your workspace.",
       },
     ],
     relatedIntegrations: ["microsoft_drive", "notion", "slack"],
@@ -797,9 +797,9 @@ const baseEnrichments: Record<string, IntegrationEnrichment> = {
     ],
     faq: [
       {
-        question: "Does Dust work with SharePoint?",
+        question: "Does Uday work with SharePoint?",
         answer:
-          "Yes, Dust can access files stored in SharePoint through the Microsoft integration.",
+          "Yes, Uday can access files stored in SharePoint through the Microsoft integration.",
       },
     ],
     relatedIntegrations: ["google_drive", "microsoft_excel"],
@@ -825,9 +825,9 @@ const baseEnrichments: Record<string, IntegrationEnrichment> = {
     ],
     faq: [
       {
-        question: "Can Dust respond to Zendesk tickets?",
+        question: "Can Uday respond to Zendesk tickets?",
         answer:
-          "Yes, Dust agents can draft responses and update ticket status in Zendesk.",
+          "Yes, Uday agents can draft responses and update ticket status in Zendesk.",
       },
     ],
     relatedIntegrations: ["intercom", "freshservice", "slack"],
@@ -845,9 +845,9 @@ const baseEnrichments: Record<string, IntegrationEnrichment> = {
     ],
     faq: [
       {
-        question: "Can Dust create Freshservice tickets?",
+        question: "Can Uday create Freshservice tickets?",
         answer:
-          "Yes, Dust agents can create, update, and manage tickets in Freshservice.",
+          "Yes, Uday agents can create, update, and manage tickets in Freshservice.",
       },
     ],
     relatedIntegrations: ["zendesk", "slack", "jira"],
@@ -865,9 +865,9 @@ const baseEnrichments: Record<string, IntegrationEnrichment> = {
     ],
     faq: [
       {
-        question: "Can Dust help with Front conversations?",
+        question: "Can Uday help with Front conversations?",
         answer:
-          "Yes, Dust can analyze Front conversations and suggest responses based on context.",
+          "Yes, Uday can analyze Front conversations and suggest responses based on context.",
       },
     ],
     relatedIntegrations: ["zendesk", "gmail", "slack"],
@@ -885,9 +885,9 @@ const baseEnrichments: Record<string, IntegrationEnrichment> = {
     ],
     faq: [
       {
-        question: "Can Dust respond to Intercom conversations?",
+        question: "Can Uday respond to Intercom conversations?",
         answer:
-          "Yes, Dust can help draft responses and manage conversations in Intercom.",
+          "Yes, Uday can help draft responses and manage conversations in Intercom.",
       },
     ],
     relatedIntegrations: ["zendesk", "slack"],
@@ -912,14 +912,14 @@ const baseEnrichments: Record<string, IntegrationEnrichment> = {
     ],
     faq: [
       {
-        question: "Can Dust write to Snowflake?",
+        question: "Can Uday write to Snowflake?",
         answer:
-          "Dust can query Snowflake for read operations. Write permissions depend on your configuration.",
+          "Uday can query Snowflake for read operations. Write permissions depend on your configuration.",
       },
       {
         question: "Is my Snowflake data secure?",
         answer:
-          "Yes, Dust uses secure connections and follows enterprise security practices for data warehouse access.",
+          "Yes, Uday uses secure connections and follows enterprise security practices for data warehouse access.",
       },
     ],
     relatedIntegrations: ["bigquery", "databricks"],
@@ -937,9 +937,9 @@ const baseEnrichments: Record<string, IntegrationEnrichment> = {
     ],
     faq: [
       {
-        question: "Can Dust query BigQuery?",
+        question: "Can Uday query BigQuery?",
         answer:
-          "Yes, Dust can connect to your BigQuery datasets and run queries securely.",
+          "Yes, Uday can connect to your BigQuery datasets and run queries securely.",
       },
     ],
     relatedIntegrations: ["snowflake", "google_drive"],
@@ -956,9 +956,9 @@ const baseEnrichments: Record<string, IntegrationEnrichment> = {
     ],
     faq: [
       {
-        question: "Does Dust work with Databricks notebooks?",
+        question: "Does Uday work with Databricks notebooks?",
         answer:
-          "Dust can interact with Databricks SQL endpoints for data queries.",
+          "Uday can interact with Databricks SQL endpoints for data queries.",
       },
     ],
     relatedIntegrations: ["snowflake", "bigquery"],
@@ -976,9 +976,9 @@ const baseEnrichments: Record<string, IntegrationEnrichment> = {
     ],
     faq: [
       {
-        question: "Can Dust crawl any website?",
+        question: "Can Uday crawl any website?",
         answer:
-          "Dust can crawl publicly accessible websites that allow crawling. You can configure specific domains and pages to index.",
+          "Uday can crawl publicly accessible websites that allow crawling. You can configure specific domains and pages to index.",
       },
     ],
     relatedIntegrations: ["notion", "confluence"],
@@ -997,9 +997,9 @@ const baseEnrichments: Record<string, IntegrationEnrichment> = {
     ],
     faq: [
       {
-        question: "Can Dust help with security compliance?",
+        question: "Can Uday help with security compliance?",
         answer:
-          "Yes, Dust can integrate with Vanta to help track and report on compliance status.",
+          "Yes, Uday can integrate with Vanta to help track and report on compliance status.",
       },
     ],
     relatedIntegrations: ["slack", "jira"],

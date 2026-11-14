@@ -111,7 +111,8 @@ function getConversationFilePath({
 
 // Attributes are marked as read-only to reflect the stateless nature of our Resource.
 // This design will be moved up to BaseResource once we transition away from Sequelize.
-export interface ContentFragmentResource extends ReadonlyAttributesType<ContentFragmentModel> {}
+export interface ContentFragmentResource
+  extends ReadonlyAttributesType<ContentFragmentModel> {}
 export class ContentFragmentResource extends BaseResource<ContentFragmentModel> {
   static model: ModelStatic<ContentFragmentModel> = ContentFragmentModel;
 
@@ -1095,9 +1096,9 @@ export async function getContentFragmentFromAttachmentFile(
     const { dataSource } = dataSourceView;
 
     const documentRes = await coreAPI.getDataSourceDocument({
-      dataSourceId: dataSource.dustAPIDataSourceId,
+      dataSourceId: dataSource.udayAPIDataSourceId,
       documentId: nodeId,
-      projectId: dataSource.dustAPIProjectId,
+      projectId: dataSource.udayAPIProjectId,
     });
 
     if (documentRes.isErr()) {

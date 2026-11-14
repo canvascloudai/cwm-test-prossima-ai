@@ -7,8 +7,8 @@ import {
   TASK_DESKTOP_HOVER_REVEAL_CLASS,
   TASK_TEXTAREA_FIELD_CLASS,
 } from "@app/components/assistant/conversation/space/conversations/project_tasks/utils";
-import { usePodTasksPanel } from "@app/components/pod/tasks/PodTasksPanelContext";
 import { PodTaskStartWorkingDropdown } from "@app/components/pod/tasks/PodTaskStartWorkingDropdown";
+import { usePodTasksPanel } from "@app/components/pod/tasks/PodTasksPanelContext";
 import { TaskOverflowMenu } from "@app/components/pod/tasks/TaskOverflowMenu";
 import {
   TaskMetadataTooltip,
@@ -18,6 +18,7 @@ import { useAppRouter } from "@app/lib/platform";
 import type { ConversationDotStatus } from "@app/lib/utils/conversation_dot_status";
 import { getConversationRoute } from "@app/lib/utils/router";
 import type { PodTaskType } from "@app/types/project_task";
+import { useLingui } from "@lingui/react/macro";
 import {
   AnimatedText,
   Button,
@@ -26,8 +27,7 @@ import {
   MessageChatSquare,
   Tooltip,
   TypingAnimation,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useState } from "react";
 
 interface EditableTaskItemProps {

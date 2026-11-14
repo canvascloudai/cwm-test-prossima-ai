@@ -60,7 +60,7 @@ const disableAnimation = () => {
   const css = document.createElement("style");
   css.appendChild(
     document.createTextNode(
-      // oxlint-disable-next-line dust/noCssImportant -- theme changes intentionally disable transitions for one frame.
+      // oxlint-disable-next-line uday/noCssImportant -- theme changes intentionally disable transitions for one frame.
       `*,*::before,*::after{-webkit-transition:none!important;-moz-transition:none!important;-o-transition:none!important;-ms-transition:none!important;transition:none!important}`
     )
   );

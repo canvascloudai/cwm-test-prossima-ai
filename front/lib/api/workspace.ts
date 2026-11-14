@@ -138,7 +138,7 @@ export async function setInternalWorkspaceSegmentation(
   const owner = auth.workspace();
   const user = auth.user();
 
-  if (!owner || !user || !auth.isDustSuperUser()) {
+  if (!owner || !user || !auth.isUdaySuperUser()) {
     throw new Error("Forbidden update to workspace segmentation.");
   }
 
@@ -610,9 +610,9 @@ export interface WorkspaceMetadata {
   autoCreateSpaceForProvisionedGroups?: boolean;
   disableManualInvitations?: boolean;
   disableExtensionMcpTools?: boolean;
-  dustMcpServerDisabled?: boolean;
-  dustMcpServerAcceptAllRedirectUris?: boolean;
-  dustMcpServerAllowedRedirectUris?: string[];
+  udayMcpServerDisabled?: boolean;
+  udayMcpServerAcceptAllRedirectUris?: boolean;
+  udayMcpServerAllowedRedirectUris?: string[];
   disableAuditLogs?: boolean;
   disableWorkspaceAnalytics?: boolean;
   // Absent means automatic archival is off.
@@ -681,7 +681,7 @@ export async function setWorkspaceBusinessPlanWhitelist(
   workspace: LightWorkspaceType,
   shouldWhitelist: boolean
 ): Promise<Result<void, Error>> {
-  if (!auth.isDustSuperUser()) {
+  if (!auth.isUdaySuperUser()) {
     throw new Error(
       "Cannot update workspace business plan whitelist: not allowed."
     );
@@ -789,7 +789,7 @@ export async function getWorkspaceAdministrationVersionLock(
   const hash = md5(`workspace_administration_${workspace.id}`);
   const lockKey = parseInt(hash, 16) % 9999999999;
   // OK because we need to setup a lock
-  // oxlint-disable-next-line dust/noRawSql -- advisory lock requires raw SQL
+  // oxlint-disable-next-line uday/noRawSql -- advisory lock requires raw SQL
   await frontSequelize.query("SELECT pg_advisory_xact_lock(:key)", {
     transaction: t,
     replacements: { key: lockKey },

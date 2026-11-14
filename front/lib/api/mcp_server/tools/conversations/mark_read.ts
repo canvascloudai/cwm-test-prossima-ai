@@ -1,5 +1,5 @@
 import { clearActionRequiredIfNoBlockedActions } from "@app/lib/api/assistant/conversation/blocked_actions";
-import { registerDustMcpTool } from "@app/lib/api/mcp_server/tools/register";
+import { registerUdayMcpTool } from "@app/lib/api/mcp_server/tools/register";
 import { ConversationResource } from "@app/lib/resources/conversation_resource";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
@@ -15,7 +15,7 @@ const inputSchema = {
 };
 
 export function registerConversationsMarkReadTool(server: McpServer) {
-  registerDustMcpTool(
+  registerUdayMcpTool(
     server,
     "mark_conversation_read",
     {
@@ -27,7 +27,7 @@ export function registerConversationsMarkReadTool(server: McpServer) {
     },
     async (auth, { conversationId, read }) => {
       const conversationRes =
-        // oxlint-disable-next-line dust/noExpensiveConversationFetch -- need unread + actionRequired
+        // oxlint-disable-next-line uday/noExpensiveConversationFetch -- need unread + actionRequired
         await ConversationResource.fetchConversationWithParticipantState(
           auth,
           conversationId

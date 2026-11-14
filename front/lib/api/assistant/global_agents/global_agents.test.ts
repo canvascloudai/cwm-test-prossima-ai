@@ -55,7 +55,7 @@ vi.mock("@app/types/assistant/models/custom_models.generated", async () => {
     },
   };
 
-  // Mirrors the infra config layout: index 0 is bound to the dust-next agents,
+  // Mirrors the infra config layout: index 0 is bound to the uday-next agents,
   // index 1 is unbound.
   mockCustomModels.configs = [
     {
@@ -94,7 +94,7 @@ describe("listDefaultGlobalAgentIds", () => {
   it("excludes retired, sidekick, reinforcement and model-only agents", () => {
     const agentIds = listDefaultGlobalAgentIds();
 
-    expect(agentIds).toContain(GLOBAL_AGENTS_SID.DUST);
+    expect(agentIds).toContain(GLOBAL_AGENTS_SID.UDAY);
     expect(agentIds).toContain(GLOBAL_AGENTS_SID.DEEP_DIVE);
     expect(agentIds.filter(isRetiredGlobalAgent)).toEqual([]);
     expect(agentIds).not.toContain(GLOBAL_AGENTS_SID.SIDEKICK);
@@ -105,12 +105,12 @@ describe("listDefaultGlobalAgentIds", () => {
 });
 
 describe("getGlobalAgents custom model agents", () => {
-  it("makes the Dust Support skill available", async () => {
+  it("makes the Uday Support skill available", async () => {
     const auth = await createAuthenticatorWithFlags([]);
 
     const agents = await getGlobalAgents(
       auth,
-      [GLOBAL_AGENTS_SID.DUST],
+      [GLOBAL_AGENTS_SID.UDAY],
       "full"
     );
 
@@ -124,7 +124,7 @@ describe("getGlobalAgents custom model agents", () => {
 
     const agents = await getGlobalAgents(
       auth,
-      [GLOBAL_AGENTS_SID.DUST],
+      [GLOBAL_AGENTS_SID.UDAY],
       "full"
     );
 
@@ -139,34 +139,34 @@ describe("getGlobalAgents custom model agents", () => {
     expect(agents[0].instructions).not.toContain("3+ steps of tool use");
   });
 
-  it("hides custom Dust agents without the custom model feature flag", async () => {
+  it("hides custom Uday agents without the custom model feature flag", async () => {
     const auth = await createAuthenticatorWithFlags([
-      "dust_internal_global_agents",
+      "uday_internal_global_agents",
     ]);
 
     const agents = await getGlobalAgents(
       auth,
-      [GLOBAL_AGENTS_SID.DUST_NEXT],
+      [GLOBAL_AGENTS_SID.UDAY_NEXT],
       "light"
     );
 
     expect(agents).toEqual([]);
   });
 
-  it("resolves custom Dust agent variants to the generated custom model", async () => {
+  it("resolves custom Uday agent variants to the generated custom model", async () => {
     const auth = await createAuthenticatorWithFlags([
-      "dust_internal_global_agents",
+      "uday_internal_global_agents",
       "custom_model_feature",
     ]);
 
     const agents = await getGlobalAgents(
       auth,
       [
-        GLOBAL_AGENTS_SID.DUST_NEXT,
-        GLOBAL_AGENTS_SID.DUST_NEXT_MEDIUM,
-        GLOBAL_AGENTS_SID.DUST_NEXT_HIGH,
-        GLOBAL_AGENTS_SID.DUST_NEXT_NONE,
-        GLOBAL_AGENTS_SID.DUST_NEXT_XHIGH,
+        GLOBAL_AGENTS_SID.UDAY_NEXT,
+        GLOBAL_AGENTS_SID.UDAY_NEXT_MEDIUM,
+        GLOBAL_AGENTS_SID.UDAY_NEXT_HIGH,
+        GLOBAL_AGENTS_SID.UDAY_NEXT_NONE,
+        GLOBAL_AGENTS_SID.UDAY_NEXT_XHIGH,
       ],
       "light"
     );
@@ -180,31 +180,31 @@ describe("getGlobalAgents custom model agents", () => {
       }))
     ).toEqual([
       {
-        sId: GLOBAL_AGENTS_SID.DUST_NEXT,
+        sId: GLOBAL_AGENTS_SID.UDAY_NEXT,
         providerId: "openai",
         modelId: CUSTOM_MODEL_ID,
         reasoningEffort: "low",
       },
       {
-        sId: GLOBAL_AGENTS_SID.DUST_NEXT_MEDIUM,
+        sId: GLOBAL_AGENTS_SID.UDAY_NEXT_MEDIUM,
         providerId: "openai",
         modelId: CUSTOM_MODEL_ID,
         reasoningEffort: "medium",
       },
       {
-        sId: GLOBAL_AGENTS_SID.DUST_NEXT_HIGH,
+        sId: GLOBAL_AGENTS_SID.UDAY_NEXT_HIGH,
         providerId: "openai",
         modelId: CUSTOM_MODEL_ID,
         reasoningEffort: "high",
       },
       {
-        sId: GLOBAL_AGENTS_SID.DUST_NEXT_NONE,
+        sId: GLOBAL_AGENTS_SID.UDAY_NEXT_NONE,
         providerId: "openai",
         modelId: CUSTOM_MODEL_ID,
         reasoningEffort: "none",
       },
       {
-        sId: GLOBAL_AGENTS_SID.DUST_NEXT_XHIGH,
+        sId: GLOBAL_AGENTS_SID.UDAY_NEXT_XHIGH,
         providerId: "openai",
         modelId: CUSTOM_MODEL_ID,
         reasoningEffort: "xhigh",
@@ -212,16 +212,16 @@ describe("getGlobalAgents custom model agents", () => {
     ]);
   });
 
-  it("hides a custom Dust agent variant whose effort the custom model does not support", async () => {
+  it("hides a custom Uday agent variant whose effort the custom model does not support", async () => {
     const auth = await createAuthenticatorWithFlags([
-      "dust_internal_global_agents",
+      "uday_internal_global_agents",
       "custom_model_feature",
     ]);
 
     // The mocked custom model (GPT-5.5) has no "maximal" effort.
     const agents = await getGlobalAgents(
       auth,
-      [GLOBAL_AGENTS_SID.DUST_NEXT_MAX],
+      [GLOBAL_AGENTS_SID.UDAY_NEXT_MAX],
       "light"
     );
 
@@ -230,15 +230,15 @@ describe("getGlobalAgents custom model agents", () => {
 
   it("resolves retired chawi agent variants to the GPT-5.5 fallback", async () => {
     const auth = await createAuthenticatorWithFlags([
-      "dust_internal_global_agents",
+      "uday_internal_global_agents",
     ]);
 
     const agents = await getGlobalAgents(
       auth,
       [
-        GLOBAL_AGENTS_SID.DUST_CHAWI,
-        GLOBAL_AGENTS_SID.DUST_CHAWI_MEDIUM,
-        GLOBAL_AGENTS_SID.DUST_CHAWI_HIGH,
+        GLOBAL_AGENTS_SID.UDAY_CHAWI,
+        GLOBAL_AGENTS_SID.UDAY_CHAWI_MEDIUM,
+        GLOBAL_AGENTS_SID.UDAY_CHAWI_HIGH,
       ],
       "light"
     );
@@ -251,17 +251,17 @@ describe("getGlobalAgents custom model agents", () => {
       }))
     ).toEqual([
       {
-        sId: GLOBAL_AGENTS_SID.DUST_CHAWI,
+        sId: GLOBAL_AGENTS_SID.UDAY_CHAWI,
         modelId: GPT_5_5_MODEL_ID,
         reasoningEffort: "low",
       },
       {
-        sId: GLOBAL_AGENTS_SID.DUST_CHAWI_MEDIUM,
+        sId: GLOBAL_AGENTS_SID.UDAY_CHAWI_MEDIUM,
         modelId: GPT_5_5_MODEL_ID,
         reasoningEffort: "medium",
       },
       {
-        sId: GLOBAL_AGENTS_SID.DUST_CHAWI_HIGH,
+        sId: GLOBAL_AGENTS_SID.UDAY_CHAWI_HIGH,
         modelId: GPT_5_5_MODEL_ID,
         reasoningEffort: "high",
       },
@@ -270,16 +270,16 @@ describe("getGlobalAgents custom model agents", () => {
 
   it("resolves retired soupinou agent variants to the GPT-5.5 fallback", async () => {
     const auth = await createAuthenticatorWithFlags([
-      "dust_internal_global_agents",
+      "uday_internal_global_agents",
     ]);
 
     const agents = await getGlobalAgents(
       auth,
       [
-        GLOBAL_AGENTS_SID.DUST_SOUPINOU,
-        GLOBAL_AGENTS_SID.DUST_SOUPINOU_MEDIUM,
-        GLOBAL_AGENTS_SID.DUST_SOUPINOU_HIGH,
-        GLOBAL_AGENTS_SID.DUST_SOUPINOU_NONE,
+        GLOBAL_AGENTS_SID.UDAY_SOUPINOU,
+        GLOBAL_AGENTS_SID.UDAY_SOUPINOU_MEDIUM,
+        GLOBAL_AGENTS_SID.UDAY_SOUPINOU_HIGH,
+        GLOBAL_AGENTS_SID.UDAY_SOUPINOU_NONE,
       ],
       "light"
     );
@@ -292,54 +292,54 @@ describe("getGlobalAgents custom model agents", () => {
       }))
     ).toEqual([
       {
-        sId: GLOBAL_AGENTS_SID.DUST_SOUPINOU,
+        sId: GLOBAL_AGENTS_SID.UDAY_SOUPINOU,
         modelId: GPT_5_5_MODEL_ID,
         reasoningEffort: "low",
       },
       {
-        sId: GLOBAL_AGENTS_SID.DUST_SOUPINOU_MEDIUM,
+        sId: GLOBAL_AGENTS_SID.UDAY_SOUPINOU_MEDIUM,
         modelId: GPT_5_5_MODEL_ID,
         reasoningEffort: "medium",
       },
       {
-        sId: GLOBAL_AGENTS_SID.DUST_SOUPINOU_HIGH,
+        sId: GLOBAL_AGENTS_SID.UDAY_SOUPINOU_HIGH,
         modelId: GPT_5_5_MODEL_ID,
         reasoningEffort: "high",
       },
       {
-        sId: GLOBAL_AGENTS_SID.DUST_SOUPINOU_NONE,
+        sId: GLOBAL_AGENTS_SID.UDAY_SOUPINOU_NONE,
         modelId: GPT_5_5_MODEL_ID,
         reasoningEffort: "none",
       },
     ]);
   });
 
-  it("keeps custom Dust agents invocable rather than retired", () => {
+  it("keeps custom Uday agents invocable rather than retired", () => {
     expect(
       [
-        GLOBAL_AGENTS_SID.DUST_NEXT,
-        GLOBAL_AGENTS_SID.DUST_NEXT_MEDIUM,
-        GLOBAL_AGENTS_SID.DUST_NEXT_HIGH,
+        GLOBAL_AGENTS_SID.UDAY_NEXT,
+        GLOBAL_AGENTS_SID.UDAY_NEXT_MEDIUM,
+        GLOBAL_AGENTS_SID.UDAY_NEXT_HIGH,
       ].filter(isRetiredGlobalAgent)
     ).toEqual([]);
   });
 
   it("hides agents whose model index is missing from the generated config", async () => {
     const auth = await createAuthenticatorWithFlags([
-      "dust_internal_global_agents",
+      "uday_internal_global_agents",
       "custom_model_feature",
     ]);
 
     // The hiding comes from the sId filter in getGlobalAgents, not from the
-    // dust-next getter, which falls back to a concrete model on its own.
+    // uday-next getter, which falls back to a concrete model on its own.
     const removed = mockCustomModels.configs.splice(0);
     try {
       const agents = await getGlobalAgents(
         auth,
         [
-          GLOBAL_AGENTS_SID.DUST_NEXT,
-          GLOBAL_AGENTS_SID.DUST_NEXT_MEDIUM,
-          GLOBAL_AGENTS_SID.DUST_NEXT_HIGH,
+          GLOBAL_AGENTS_SID.UDAY_NEXT,
+          GLOBAL_AGENTS_SID.UDAY_NEXT_MEDIUM,
+          GLOBAL_AGENTS_SID.UDAY_NEXT_HIGH,
         ],
         "light"
       );
@@ -351,13 +351,13 @@ describe("getGlobalAgents custom model agents", () => {
   });
 });
 
-describe("getGlobalAgents OpenAI Dust agents", () => {
-  it("uses the member's Auto stream as the Dust default", async () => {
+describe("getGlobalAgents OpenAI Uday agents", () => {
+  it("uses the member's Auto stream as the Uday default", async () => {
     const auth = await createAuthenticatorWithFlags([]);
 
     const agents = await getGlobalAgents(
       auth,
-      [GLOBAL_AGENTS_SID.DUST],
+      [GLOBAL_AGENTS_SID.UDAY],
       "light"
     );
 
@@ -371,12 +371,12 @@ describe("getGlobalAgents OpenAI Dust agents", () => {
 
   it("keeps the Auto stream default over the Sonnet 5 default flag", async () => {
     const auth = await createAuthenticatorWithFlags([
-      "dust_agent_sonnet_5_default",
+      "uday_agent_sonnet_5_default",
     ]);
 
     const agents = await getGlobalAgents(
       auth,
-      [GLOBAL_AGENTS_SID.DUST],
+      [GLOBAL_AGENTS_SID.UDAY],
       "light"
     );
 
@@ -394,9 +394,9 @@ describe("getGlobalAgents OpenAI Dust agents", () => {
     const agents = await getGlobalAgents(
       auth,
       [
-        GLOBAL_AGENTS_SID.DUST_OAI_LUNA,
-        GLOBAL_AGENTS_SID.DUST_OAI_LUNA_MEDIUM,
-        GLOBAL_AGENTS_SID.DUST_OAI_LUNA_HIGH,
+        GLOBAL_AGENTS_SID.UDAY_OAI_LUNA,
+        GLOBAL_AGENTS_SID.UDAY_OAI_LUNA_MEDIUM,
+        GLOBAL_AGENTS_SID.UDAY_OAI_LUNA_HIGH,
       ],
       "light"
     );
@@ -406,7 +406,7 @@ describe("getGlobalAgents OpenAI Dust agents", () => {
 
   it("resolves Sol and Luna variants with low, medium, and high reasoning", async () => {
     const auth = await createAuthenticatorWithFlags(
-      ["dust_internal_global_agents"],
+      ["uday_internal_global_agents"],
       // Sol is premium: entitlement now comes from the plan.
       { plan: "creditPriced" }
     );
@@ -414,12 +414,12 @@ describe("getGlobalAgents OpenAI Dust agents", () => {
     const agents = await getGlobalAgents(
       auth,
       [
-        GLOBAL_AGENTS_SID.DUST_OAI,
-        GLOBAL_AGENTS_SID.DUST_OAI_MEDIUM,
-        GLOBAL_AGENTS_SID.DUST_OAI_HIGH,
-        GLOBAL_AGENTS_SID.DUST_OAI_LUNA,
-        GLOBAL_AGENTS_SID.DUST_OAI_LUNA_MEDIUM,
-        GLOBAL_AGENTS_SID.DUST_OAI_LUNA_HIGH,
+        GLOBAL_AGENTS_SID.UDAY_OAI,
+        GLOBAL_AGENTS_SID.UDAY_OAI_MEDIUM,
+        GLOBAL_AGENTS_SID.UDAY_OAI_HIGH,
+        GLOBAL_AGENTS_SID.UDAY_OAI_LUNA,
+        GLOBAL_AGENTS_SID.UDAY_OAI_LUNA_MEDIUM,
+        GLOBAL_AGENTS_SID.UDAY_OAI_LUNA_HIGH,
       ],
       "light"
     );
@@ -432,32 +432,32 @@ describe("getGlobalAgents OpenAI Dust agents", () => {
       }))
     ).toEqual([
       {
-        sId: GLOBAL_AGENTS_SID.DUST_OAI,
+        sId: GLOBAL_AGENTS_SID.UDAY_OAI,
         modelId: GPT_5_6_SOL_MODEL_ID,
         reasoningEffort: "low",
       },
       {
-        sId: GLOBAL_AGENTS_SID.DUST_OAI_MEDIUM,
+        sId: GLOBAL_AGENTS_SID.UDAY_OAI_MEDIUM,
         modelId: GPT_5_6_SOL_MODEL_ID,
         reasoningEffort: "medium",
       },
       {
-        sId: GLOBAL_AGENTS_SID.DUST_OAI_HIGH,
+        sId: GLOBAL_AGENTS_SID.UDAY_OAI_HIGH,
         modelId: GPT_5_6_SOL_MODEL_ID,
         reasoningEffort: "high",
       },
       {
-        sId: GLOBAL_AGENTS_SID.DUST_OAI_LUNA,
+        sId: GLOBAL_AGENTS_SID.UDAY_OAI_LUNA,
         modelId: GPT_5_6_LUNA_MODEL_ID,
         reasoningEffort: "low",
       },
       {
-        sId: GLOBAL_AGENTS_SID.DUST_OAI_LUNA_MEDIUM,
+        sId: GLOBAL_AGENTS_SID.UDAY_OAI_LUNA_MEDIUM,
         modelId: GPT_5_6_LUNA_MODEL_ID,
         reasoningEffort: "medium",
       },
       {
-        sId: GLOBAL_AGENTS_SID.DUST_OAI_LUNA_HIGH,
+        sId: GLOBAL_AGENTS_SID.UDAY_OAI_LUNA_HIGH,
         modelId: GPT_5_6_LUNA_MODEL_ID,
         reasoningEffort: "high",
       },
@@ -495,8 +495,8 @@ describe("getGlobalAgents Deep Dive model routing", () => {
       auth,
       [
         GLOBAL_AGENTS_SID.DEEP_DIVE,
-        GLOBAL_AGENTS_SID.DUST_TASK,
-        GLOBAL_AGENTS_SID.DUST_PLANNING,
+        GLOBAL_AGENTS_SID.UDAY_TASK,
+        GLOBAL_AGENTS_SID.UDAY_PLANNING,
       ],
       "light"
     );
@@ -514,12 +514,12 @@ describe("getGlobalAgents Deep Dive model routing", () => {
         reasoningEffort: "medium",
       },
       {
-        sId: GLOBAL_AGENTS_SID.DUST_TASK,
+        sId: GLOBAL_AGENTS_SID.UDAY_TASK,
         modelId: GPT_5_6_LUNA_MODEL_ID,
         reasoningEffort: "high",
       },
       {
-        sId: GLOBAL_AGENTS_SID.DUST_PLANNING,
+        sId: GLOBAL_AGENTS_SID.UDAY_PLANNING,
         modelId: GPT_5_6_SOL_MODEL_ID,
         reasoningEffort: "high",
       },
@@ -536,8 +536,8 @@ describe("getGlobalAgents Deep Dive model routing", () => {
       auth,
       [
         GLOBAL_AGENTS_SID.DEEP_DIVE,
-        GLOBAL_AGENTS_SID.DUST_TASK,
-        GLOBAL_AGENTS_SID.DUST_PLANNING,
+        GLOBAL_AGENTS_SID.UDAY_TASK,
+        GLOBAL_AGENTS_SID.UDAY_PLANNING,
       ],
       "light"
     );
@@ -555,12 +555,12 @@ describe("getGlobalAgents Deep Dive model routing", () => {
         reasoningEffort: "low",
       },
       {
-        sId: GLOBAL_AGENTS_SID.DUST_TASK,
+        sId: GLOBAL_AGENTS_SID.UDAY_TASK,
         modelId: CLAUDE_SONNET_5_MODEL_ID,
         reasoningEffort: "low",
       },
       {
-        sId: GLOBAL_AGENTS_SID.DUST_PLANNING,
+        sId: GLOBAL_AGENTS_SID.UDAY_PLANNING,
         modelId: CLAUDE_OPUS_5_MODEL_ID,
         reasoningEffort: "high",
       },
@@ -606,45 +606,42 @@ describe("getGlobalAgents Deep Dive model routing", () => {
   });
 });
 
-// @dust is not editable by members, so a Basic-capped member defaulted to the
+// @Uday is not editable by members, so a Basic-capped member defaulted to the
 // Standard stream would get an agent that only ever fails the tier check.
-describe("getGlobalAgents Dust Auto default", () => {
+describe("getGlobalAgents Uday Auto default", () => {
   it.each([
     ["premium", AUTO_MODEL_ID],
     ["cost_efficient", AUTO_FAST_MODEL_ID],
-  ] as const)(
-    "defaults @dust to %s member's highest allowed stream",
-    async (tierName, expectedModelId) => {
-      const workspace = await WorkspaceFactory.basic();
-      const adminAuth = await Authenticator.internalAdminForWorkspace(
-        workspace.sId
-      );
+  ] as const)("defaults @Uday to %s member's highest allowed stream", async (tierName, expectedModelId) => {
+    const workspace = await WorkspaceFactory.basic();
+    const adminAuth = await Authenticator.internalAdminForWorkspace(
+      workspace.sId
+    );
 
-      const user = await UserFactory.basic();
-      await MembershipFactory.associate(workspace, user, { role: "user" });
-      await setUserMaxAllowedTier(adminAuth, {
-        userId: user.sId,
-        tierName,
-      });
+    const user = await UserFactory.basic();
+    await MembershipFactory.associate(workspace, user, { role: "user" });
+    await setUserMaxAllowedTier(adminAuth, {
+      userId: user.sId,
+      tierName,
+    });
 
-      const auth = await Authenticator.fromUserIdAndWorkspaceId(
-        user.sId,
-        workspace.sId
-      );
-      const agents = await getGlobalAgents(
-        auth,
-        [GLOBAL_AGENTS_SID.DUST],
-        "light"
-      );
+    const auth = await Authenticator.fromUserIdAndWorkspaceId(
+      user.sId,
+      workspace.sId
+    );
+    const agents = await getGlobalAgents(
+      auth,
+      [GLOBAL_AGENTS_SID.UDAY],
+      "light"
+    );
 
-      expect(agents).toHaveLength(1);
-      expect(agents[0].model).toMatchObject({ modelId: expectedModelId });
-    }
-  );
+    expect(agents).toHaveLength(1);
+    expect(agents[0].model).toMatchObject({ modelId: expectedModelId });
+  });
 });
 
 describe("getGlobalAgents light instructions", () => {
-  it("gives dust the same instructions in the light and full variants", async () => {
+  it("gives uday the same instructions in the light and full variants", async () => {
     const { authenticator } = await createResourceTest({ role: "user" });
     await SpaceFactory.defaults(
       await Authenticator.internalAdminForWorkspace(
@@ -655,12 +652,12 @@ describe("getGlobalAgents light instructions", () => {
     // The full build ensures the workspace's auto tool views (including `agent_memory`) exist.
     const [full] = await getGlobalAgents(
       authenticator,
-      [GLOBAL_AGENTS_SID.DUST],
+      [GLOBAL_AGENTS_SID.UDAY],
       "full"
     );
     const [light] = await getGlobalAgents(
       authenticator,
-      [GLOBAL_AGENTS_SID.DUST],
+      [GLOBAL_AGENTS_SID.UDAY],
       "light"
     );
 

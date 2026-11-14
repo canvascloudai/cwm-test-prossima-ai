@@ -2,10 +2,10 @@ import { getSlackClient } from "@connectors/connectors/slack/lib/slack_client";
 import logger from "@connectors/logger/logger";
 import { ConnectorResource } from "@connectors/resources/connector_resource";
 import { SlackConfigurationResource } from "@connectors/resources/slack_configuration_resource";
-import type { Result } from "@dust-tt/client";
-import { Err, Ok } from "@dust-tt/client";
 import type { I18n } from "@lingui/core";
 import type { WebClient } from "@slack/web-api";
+import type { Result } from "@uday-tt/client";
+import { Err, Ok } from "@uday-tt/client";
 
 export const FEEDBACK_MODAL_SUBMIT = "feedback_modal_submit";
 

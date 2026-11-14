@@ -9,7 +9,7 @@
     "correctness": "off"
   },
   "jsPlugins": [
-    "./oxlint-plugins/dust.mjs"
+    "./oxlint-plugins/uday.mjs"
   ],
   "ignorePatterns": [
     "**/.next/**",
@@ -23,7 +23,7 @@
     "**/.yalc/**",
     "extension/shared/lib/swr.ts",
     "extension/packages/**",
-    "cli/dust-sandbox/functions-runner/runner.js",
+    "cli/uday-sandbox/functions-runner/runner.js",
     "front/migrations/**",
     "front/mailing/**",
     "connectors/migrations/**",
@@ -70,7 +70,7 @@
         "**/*.{jsx,tsx}"
       ],
       "rules": {
-        "dust/noUnusedReactImport": "error"
+        "uday/noUnusedReactImport": "error"
       }
     },
     {
@@ -78,12 +78,12 @@
         "front/**/*.{js,jsx,ts,tsx}",
         "front-api/**/*.{js,jsx,ts,tsx}",
         "connectors/src/**/*.{js,jsx,ts,tsx}",
-        "cli/dust-cli/**/*.{js,jsx,ts,tsx}",
+        "cli/uday-cli/**/*.{js,jsx,ts,tsx}",
         "extension/**/*.{js,jsx,ts,tsx}"
       ],
       "rules": {
-        "dust/noBulkLodash": "error",
-        "dust/noDirectSparkleNotification": "error"
+        "uday/noBulkLodash": "error",
+        "uday/noDirectSparkleNotification": "error"
       }
     },
     {
@@ -92,8 +92,8 @@
         "front-api/**/*.{js,jsx,ts,tsx}"
       ],
       "rules": {
-        "dust/enforceClientTypesInPublicApi": "error",
-        "dust/noClientDeepImports": "error"
+        "uday/enforceClientTypesInPublicApi": "error",
+        "uday/noClientDeepImports": "error"
       }
     },
     {
@@ -107,7 +107,7 @@
         "front/tests/**"
       ],
       "rules": {
-        "dust/noExpensiveConversationFetch": "error"
+        "uday/noExpensiveConversationFetch": "error"
       }
     },
     {
@@ -118,8 +118,8 @@
         "**/*.{test,spec}.{js,jsx,ts,tsx}"
       ],
       "rules": {
-        "dust/noLocaleLessDateTimeFormat": "error",
-        "dust/noLocaleLessToLocaleString": "error"
+        "uday/noLocaleLessDateTimeFormat": "error",
+        "uday/noLocaleLessToLocaleString": "error"
       }
     },
     {
@@ -132,7 +132,7 @@
         "**/*.{test,spec}.{js,jsx,ts,tsx}"
       ],
       "rules": {
-        "dust/noBareLocaleCompare": "error"
+        "uday/noBareLocaleCompare": "error"
       }
     },
     {
@@ -146,7 +146,7 @@
         "**/*.{test,spec}.{js,jsx,ts,tsx}"
       ],
       "rules": {
-        "dust/noHardcodedEnUsLocale": "error"
+        "uday/noHardcodedEnUsLocale": "error"
       }
     },
     {
@@ -157,7 +157,7 @@
         "front-api/routes/types.ts"
       ],
       "rules": {
-        "dust/noInlineSuccessResponseBody": "error"
+        "uday/noInlineSuccessResponseBody": "error"
       }
     },
     {
@@ -172,7 +172,7 @@
         "**/*.{test,spec}.{ts,tsx}"
       ],
       "rules": {
-        "dust/noClientImportsInServer": "error"
+        "uday/noClientImportsInServer": "error"
       }
     },
     {
@@ -189,7 +189,7 @@
         "sparkle/playground/**"
       ],
       "rules": {
-        "dust/noCssImportant": "error"
+        "uday/noCssImportant": "error"
       }
     },
     {
@@ -199,8 +199,8 @@
         "connectors/src/**/*.{js,jsx,ts,tsx}"
       ],
       "rules": {
-        "dust/noRawSql": "error",
-        "dust/noUnverifiedWorkspaceBypass": "error"
+        "uday/noRawSql": "error",
+        "uday/noUnverifiedWorkspaceBypass": "error"
       }
     },
     {
@@ -217,7 +217,7 @@
         "sparkle/playground/**"
       ],
       "rules": {
-        "dust/noNextImports": "error"
+        "uday/noNextImports": "error"
       }
     },
     {
@@ -226,7 +226,7 @@
         "front-spa/**/*.tsx"
       ],
       "rules": {
-        "dust/noSparkleClassInFront": "error"
+        "uday/noSparkleClassInFront": "error"
       }
     },
     {
@@ -234,7 +234,7 @@
         "front/**/*.tsx"
       ],
       "rules": {
-        "dust/noStringConcatInJsx": "error"
+        "uday/noStringConcatInJsx": "error"
       }
     },
     {
@@ -244,7 +244,7 @@
         "front/lib/swr/**/*.{ts,tsx}"
       ],
       "rules": {
-        "dust/noRawErrorMessageInUi": "error"
+        "uday/noRawErrorMessageInUi": "error"
       }
     },
     {
@@ -255,7 +255,7 @@
         "front/**/*.stories.tsx"
       ],
       "rules": {
-        "dust/noRawErrorMessageInUi": "off"
+        "uday/noRawErrorMessageInUi": "off"
       }
     },
     {
@@ -263,7 +263,7 @@
         "front/components/pages/onboarding/VerifyPage.tsx"
       ],
       "rules": {
-        "dust/noRawErrorMessageInUi": "off"
+        "uday/noRawErrorMessageInUi": "off"
       }
     },
     {
@@ -271,7 +271,7 @@
         "marketing/pages/**/*.{js,jsx,ts,tsx}"
       ],
       "rules": {
-        "dust/nextjsPageComponentNaming": "error"
+        "uday/nextjsPageComponentNaming": "error"
       }
     },
     {
@@ -279,7 +279,7 @@
         "front-api/routes/**/*.ts"
       ],
       "rules": {
-        "dust/noDirectRoleCheck": "error"
+        "uday/noDirectRoleCheck": "error"
       }
     },
     {
@@ -295,8 +295,8 @@
         "connectors/src/resources/storage/data_types.ts"
       ],
       "rules": {
-        "dust/tooLongIndexName": "warn",
-        "dust/noSequelizeDataTypesImport": "error"
+        "uday/tooLongIndexName": "warn",
+        "uday/noSequelizeDataTypesImport": "error"
       }
     },
     {
@@ -392,7 +392,7 @@
             "message": "Format with the functions of @sparkle/lib/i18n/format and useFormatLocale() instead of Intl (see sparkle/src/CONTRACTS)."
           }
         ],
-        "dust/noSparkleToLocaleFormat": "error",
+        "uday/noSparkleToLocaleFormat": "error",
         "no-restricted-imports": [
           "error",
           {
@@ -419,7 +419,7 @@
     },
     {
       "files": [
-        "cli/dust-cli/**",
+        "cli/uday-cli/**",
         "sparkle/**"
       ],
       "rules": {

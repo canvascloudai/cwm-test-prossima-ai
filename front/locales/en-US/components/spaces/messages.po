@@ -45,8 +45,8 @@ msgid "Coming soon!"
 msgstr "Coming soon!"
 
 #: front/components/spaces/AddConnectionMenu.tsx
-msgid "Please email us at support@dust.tt for early access."
-msgstr "Please email us at support@dust.tt for early access."
+msgid "Please email us at ashish@prossimatech.com for early access."
+msgstr "Please email us at ashish@prossimatech.com for early access."
 
 #: front/components/spaces/AddConnectionMenu.tsx
 msgid "Contact us"
@@ -153,8 +153,8 @@ msgid "Check Notion URL status"
 msgstr "Check Notion URL status"
 
 #: front/components/spaces/AdvancedNotionManagement.tsx
-msgid "Check if a URL exists in Notion and whether it's synced to Dust"
-msgstr "Check if a URL exists in Notion and whether it's synced to Dust"
+msgid "Check if a URL exists in Notion and whether it's synced to Uday"
+msgstr "Check if a URL exists in Notion and whether it's synced to Uday"
 
 #: front/components/spaces/AdvancedNotionManagement.tsx
 msgid "Check status"
@@ -173,8 +173,8 @@ msgid "Not found"
 msgstr "Not found"
 
 #: front/components/spaces/AdvancedNotionManagement.tsx
-msgid "Dust:"
-msgstr "Dust:"
+msgid "Uday:"
+msgstr "Uday:"
 
 #: front/components/spaces/AdvancedNotionManagement.tsx
 msgid "Synced"
@@ -624,8 +624,8 @@ msgid "Scrape a website"
 msgstr "Scrape a website"
 
 #: front/components/spaces/SpaceCategoriesList.tsx
-msgid "Create a Dust App"
-msgstr "Create a Dust App"
+msgid "Create a Uday App"
+msgstr "Create a Uday App"
 
 #: front/components/spaces/SpaceCreateAppModal.tsx
 msgid "Name must be only contain letters, numbers, and the characters `_-` and be less than 64 characters."
@@ -767,8 +767,8 @@ msgid "We're going to make changes to data permissions spaces soon and are limit
 msgstr "We're going to make changes to data permissions spaces soon and are limiting the creation of spaces for that reason. Reach out to us to learn more."
 
 #: front/components/spaces/SpaceLayout.tsx
-msgid "The maximum number of spaces for this workspace has been reached. Please reach out at support@dust.tt to learn more."
-msgstr "The maximum number of spaces for this workspace has been reached. Please reach out at support@dust.tt to learn more."
+msgid "The maximum number of spaces for this workspace has been reached. Please reach out at ashish@prossimatech.com to learn more."
+msgstr "The maximum number of spaces for this workspace has been reached. Please reach out at ashish@prossimatech.com to learn more."
 
 #: front/components/spaces/SpaceManagedActionsViewsModal.tsx
 msgid "Add tools"
@@ -787,8 +787,8 @@ msgid "Add connected data to space \"{spaceName}\""
 msgstr "Add connected data to space \"{spaceName}\""
 
 #: front/components/spaces/SpacePageHeaders.tsx
-msgid "Here you can authorize Connections and control what data Dust can access. Once connected, data can be distributed to Open Spaces (accessible to all workspace members) or Restricted Spaces (limited access)."
-msgstr "Here you can authorize Connections and control what data Dust can access. Once connected, data can be distributed to Open Spaces (accessible to all workspace members) or Restricted Spaces (limited access)."
+msgid "Here you can authorize Connections and control what data Uday can access. Once connected, data can be distributed to Open Spaces (accessible to all workspace members) or Restricted Spaces (limited access)."
+msgstr "Here you can authorize Connections and control what data Uday can access. Once connected, data can be distributed to Open Spaces (accessible to all workspace members) or Restricted Spaces (limited access)."
 
 #: front/components/spaces/SpacePageHeaders.tsx
 msgid "Need help? Check out our <0>guide</0>."

@@ -1,6 +1,6 @@
 # v4 implementation
 
-Local implementation, followed by evaluation on the existing dust-dev nodes.
+Local implementation, followed by evaluation on the existing uday-dev nodes.
 Preserve v1–v3; commit and push each verified milestone.
 
 ## 1. Direct FDB server
@@ -77,7 +77,7 @@ regressions. Validate concurrent clients, same-name collisions, moves, revocatio
 - [x] Repeat the full local suite after directory-cache changes: 6.626s untar + 0.437s drain;
   all 24 timed checks passed, final cleanup still failed with `EIO`. New full table in
   [bench/RESULTS.md](bench/RESULTS.md), preserving prior measurements and noting the larger FDB limit.
-- [x] Existing dust-dev nodes: latest 10k untar and full filesystem benchmark, with durable drain.
+- [x] Existing uday-dev nodes: latest 10k untar and full filesystem benchmark, with durable drain.
   12.869s untar + 0.479s drain; all 24 timed checks passed, final cleanup failed with `EIO`.
   Full table and profiling: [gcp/RESULTS.md](gcp/RESULTS.md).
 - [x] Fix recursive scratch cleanup `EIO`: stabilize directory publication after a raced listing,

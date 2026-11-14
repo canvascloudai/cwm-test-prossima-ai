@@ -22,9 +22,9 @@ import {
 import { TRACKING_AREAS, withTracking } from "@app/lib/tracking";
 import type { BillingPeriod } from "@app/types/plan";
 import { isDevelopment } from "@app/types/shared/env";
-import { BarHeader, Button, Page, Spinner } from "@dust-tt/sparkle";
 import { CreditCardIcon } from "@heroicons/react/20/solid";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { BarHeader, Button, Page, Spinner } from "@uday-tt/sparkle";
 import React, { useEffect } from "react";
 
 function CPSubscribePage() {
@@ -75,7 +75,7 @@ function CPSubscribePage() {
     return (
       <>
         <BarHeader
-          title={t`Joining Dust`}
+          title={t`Joining Uday`}
           className="ml-10 lg:ml-0"
           rightActions={
             user && (
@@ -244,7 +244,7 @@ function LegacySubscribePage() {
   return (
     <>
       <BarHeader
-        title={t`Joining Dust`}
+        title={t`Joining Uday`}
         className="ml-10 lg:ml-0"
         rightActions={
           <>
@@ -276,7 +276,7 @@ function LegacySubscribePage() {
                     </Page.P>
                     <Page.P>
                       <Trans>
-                        To continue using Dust after your trial ends, subscribe
+                        To continue using Uday after your trial ends, subscribe
                         to a paid plan. Select your preferred billing option to
                         get started.
                       </Trans>

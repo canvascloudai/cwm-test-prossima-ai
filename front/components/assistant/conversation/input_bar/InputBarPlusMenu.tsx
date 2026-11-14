@@ -19,9 +19,9 @@ import {
 } from "@app/components/editor/extensions/shared/slash_suggestion/slashMenuNavigation";
 import type { Selection } from "@app/components/model_picker/modelPickerUtils";
 import type { LightWorkspaceType } from "@app/types/user";
-import { Button, cn, DropdownMenuSearchbar, Plus } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
 import type { Editor } from "@tiptap/core";
+import { Button, cn, DropdownMenuSearchbar, Plus } from "@uday-tt/sparkle";
 import type React from "react";
 import type { RefObject } from "react";
 import { useCallback, useRef, useState } from "react";

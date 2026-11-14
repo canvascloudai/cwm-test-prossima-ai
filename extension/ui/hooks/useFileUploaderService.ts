@@ -1,12 +1,12 @@
 import { useFileUploaderService as useFrontFileUploaderService } from "@app/hooks/useFileUploaderService";
 import { useAuth } from "@app/lib/auth/AuthContext";
-// oxlint-disable-next-line dust/noDirectSparkleNotification -- existing usage
-import { useSendNotification } from "@dust-tt/sparkle";
 import type {
   CaptureOptions,
   CaptureService,
 } from "@extension/shared/services/capture";
 import { useLingui } from "@lingui/react/macro";
+// oxlint-disable-next-line uday/noDirectSparkleNotification -- existing usage
+import { useSendNotification } from "@uday-tt/sparkle";
 import { useCallback, useMemo, useState } from "react";
 
 export function useFileUploaderService(

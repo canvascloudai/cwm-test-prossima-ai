@@ -14,24 +14,24 @@ msgstr ""
 "Plural-Forms: \n"
 
 #: front/components/pages/email/ValidationPage.tsx
-msgid "Processing... - Dust"
-msgstr "Processing... - Dust"
+msgid "Processing... - Uday"
+msgstr "Processing... - Uday"
 
 #: front/components/pages/email/ValidationPage.tsx
 msgid "Processing..."
 msgstr "Processing..."
 
 #: front/components/pages/email/ValidationPage.tsx
-msgid "Approved - Dust"
-msgstr "Approved - Dust"
+msgid "Approved - Uday"
+msgstr "Approved - Uday"
 
 #: front/components/pages/email/ValidationPage.tsx
-msgid "Rejected - Dust"
-msgstr "Rejected - Dust"
+msgid "Rejected - Uday"
+msgstr "Rejected - Uday"
 
 #: front/components/pages/email/ValidationPage.tsx
-msgid "Validation - Dust"
-msgstr "Validation - Dust"
+msgid "Validation - Uday"
+msgstr "Validation - Uday"
 
 #: front/components/pages/email/ValidationPage.tsx
 msgid "This page will close in {countdown}s."
@@ -46,20 +46,20 @@ msgid "Close"
 msgstr "Close"
 
 #: front/components/pages/email/ValidationPage.tsx
-msgid "Validation error - Dust"
-msgstr "Validation error - Dust"
+msgid "Validation error - Uday"
+msgstr "Validation error - Uday"
 
 #: front/components/pages/email/ValidationPage.tsx
-msgid "Back to Dust"
-msgstr "Back to Dust"
+msgid "Back to Uday"
+msgstr "Back to Uday"
 
 #: front/components/pages/email/ValidationPage.tsx
 msgid "Link expired"
 msgstr "Link expired"
 
 #: front/components/pages/email/ValidationPage.tsx
-msgid "This approval link has expired. Please request a new validation email or approve the tool directly in Dust."
-msgstr "This approval link has expired. Please request a new validation email or approve the tool directly in Dust."
+msgid "This approval link has expired. Please request a new validation email or approve the tool directly in Uday."
+msgstr "This approval link has expired. Please request a new validation email or approve the tool directly in Uday."
 
 #: front/components/pages/email/ValidationPage.tsx
 msgid "Invalid link"

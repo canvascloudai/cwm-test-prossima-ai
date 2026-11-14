@@ -1,10 +1,9 @@
 import type { AgentLoopBlockedToolExecution } from "@app/lib/actions/mcp";
+import { LightWorkspaceFactory } from "@app/tests/utils/LightWorkspaceFactory";
 import type { ConversationListItemType } from "@app/types/assistant/conversation";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
-import { LightWorkspaceFactory } from "@app/tests/utils/LightWorkspaceFactory";
 import {
   BlockedActionsProvider,
   useBlockedActionsContext,

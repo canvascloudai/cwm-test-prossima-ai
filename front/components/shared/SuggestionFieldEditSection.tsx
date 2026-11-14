@@ -1,5 +1,5 @@
 import { SUGGESTION_DIFF_CLASSES } from "@app/components/editor/extensions/agent_builder/InstructionSuggestionExtension";
-import { DiffBlock } from "@dust-tt/sparkle";
+import { DiffBlock } from "@uday-tt/sparkle";
 import { diffWords } from "diff";
 
 // "boxed" shows the diff in its own collapsible box. "inline" is for cards that already frame

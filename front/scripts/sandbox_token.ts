@@ -27,11 +27,11 @@ import type { ModelId } from "@app/types/shared/model_id";
 
 // Operator-only escape hatch for manual `dsbx` debugging: sandbox tokens are minted per
 // `SandboxResource.exec()` (or per function invocation), so a shell attached with
-// scripts/sandbox_exec.ts has no DUST_SANDBOX_TOKEN. This mints one out-of-band (JWT +
+// scripts/sandbox_exec.ts has no UDAY_SANDBOX_TOKEN. This mints one out-of-band (JWT +
 // the Redis registration `verifySandboxExecToken` requires) and prints the two env vars
 // `dsbx` reads. Runtime app code must keep minting tokens on the exec paths.
 //
-//   npx tsx scripts/sandbox_token.ts -s <sandbox-id> [--userEmail me@dust.tt] --execute
+//   npx tsx scripts/sandbox_token.ts -s <sandbox-id> [--userEmail me@prossimatech.com] --execute
 //
 // Caveats, by token kind:
 // - Conversation sandbox (exec token): listing (`dsbx tools`) only needs the agent
@@ -44,7 +44,7 @@ import type { ModelId } from "@app/types/shared/model_id";
 
 const DEFAULT_EXPIRY_MINUTES = 60;
 
-function dustAPIBaseUrlForSandbox(): string {
+function udayAPIBaseUrlForSandbox(): string {
   return isDevelopment() && config.getSandboxDevFrontHostName()
     ? `https://${config.getSandboxDevFrontHostName()}`
     : config.getApiBaseUrl();
@@ -57,14 +57,14 @@ function printEnv({
   token: string;
   workspaceId: string;
 }): void {
-  const apiUrl = `${dustAPIBaseUrlForSandbox()}/api/v1/w/${workspaceId}`;
+  const apiUrl = `${udayAPIBaseUrlForSandbox()}/api/v1/w/${workspaceId}`;
   process.stdout.write(
-    `\nexport DUST_SANDBOX_TOKEN='${token}'\nexport DUST_API_URL='${apiUrl}'\n\n`
+    `\nexport UDAY_SANDBOX_TOKEN='${token}'\nexport UDAY_API_URL='${apiUrl}'\n\n`
   );
 }
 
 /**
- * Resolve the sandbox from either its Dust sId or its provider (E2B) id — the latter is
+ * Resolve the sandbox from either its Uday sId or its provider (E2B) id — the latter is
  * what scripts/sandbox_exec.ts takes, and is usually all the operator has.
  */
 async function fetchSandbox(
@@ -81,7 +81,7 @@ async function fetchSandbox(
         : { providerId: sandboxId },
     // WORKSPACE_ISOLATION_BYPASS: a provider sandbox id does not carry a workspace, and the
     // operator debugging a sandbox only has that id.
-    // oxlint-disable-next-line dust/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
+    // oxlint-disable-next-line uday/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
     dangerouslyBypassWorkspaceIsolationSecurity: true,
   });
 
@@ -188,7 +188,7 @@ async function mintExecToken(
 
   // The token claims need the last agent message and its sandbox action, which only the
   // full fetch renders.
-  // oxlint-disable-next-line dust/noExpensiveConversationFetch -- intentional full conversation load
+  // oxlint-disable-next-line uday/noExpensiveConversationFetch -- intentional full conversation load
   const conversationResult = await getConversation(
     auth,
     conversationResource.sId
@@ -290,7 +290,7 @@ makeScript(
       alias: "s",
       demandOption: true,
       description:
-        "Provider (E2B) sandbox id — same value as scripts/sandbox_exec.ts -s — or the Dust sandbox sId",
+        "Provider (E2B) sandbox id — same value as scripts/sandbox_exec.ts -s — or the Uday sandbox sId",
     },
     userEmail: {
       type: "string",

@@ -285,7 +285,8 @@ async function seedAgent({
       description: "Test agent",
       instructions: "Test instructions",
       instructionsHtml: null,
-      pictureUrl: "https://dust.tt/static/systemavatar/test_avatar_1.png",
+      pictureUrl:
+        "https://uday.prossimatech.com/static/systemavatar/test_avatar_1.png",
       providerId,
       modelId: version.modelId,
       temperature: 0.7,

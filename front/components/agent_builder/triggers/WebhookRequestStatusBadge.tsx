@@ -1,6 +1,6 @@
 import type { WebhookRequestTriggerStatus } from "@app/types/assistant/triggers";
-import { Chip } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { Chip } from "@uday-tt/sparkle";
 import type { ComponentProps } from "react";
 
 interface WebhookRequestStatusBadgeProps {

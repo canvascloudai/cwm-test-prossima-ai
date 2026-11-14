@@ -20,8 +20,8 @@ project = subprocess.check_output([
     "curl", "--connect-timeout", "3", "--max-time", "5", "-fsS", "-H", "Metadata-Flavor: Google",
     "http://metadata.google.internal/computeMetadata/v1/project/project-id",
 ], text=True).strip()
-if project != "dust-dev":
-    raise SystemExit("campaign requires a dust-dev VM")
+if project != "uday-dev":
+    raise SystemExit("campaign requires a uday-dev VM")
 checks = json.loads(args.checks.read_text())
 if checks["status"] != "passed":
     raise SystemExit("successful compiler/test/contract checks required")

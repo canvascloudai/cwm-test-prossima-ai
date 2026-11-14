@@ -5,7 +5,10 @@ import { ONE_DAY_MS } from "@app/types/shared/utils/date_utils";
 export function makeBillingCycle({
   elapsedDays = 10,
   remainingDays = 20,
-}: { elapsedDays?: number; remainingDays?: number } = {}): BillingCycle {
+}: {
+  elapsedDays?: number;
+  remainingDays?: number;
+} = {}): BillingCycle {
   const nowMs = Date.now();
   return {
     cycleStart: new Date(nowMs - elapsedDays * ONE_DAY_MS),

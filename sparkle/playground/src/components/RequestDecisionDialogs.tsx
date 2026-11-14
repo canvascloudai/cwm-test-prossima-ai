@@ -7,7 +7,7 @@ import {
   DialogTitle,
   Input,
   TextArea,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import { useState } from "react";
 
 import type { RequestDocument } from "../data/types";
@@ -34,7 +34,7 @@ export function ApproveDialog({
           <DialogTitle>Approve "{title}"?</DialogTitle>
         </DialogHeader>
         <DialogContainer>
-          This applies the change in Dust and records you as the decision maker.
+          This applies the change in Uday and records you as the decision maker.
         </DialogContainer>
         <DialogFooter
           leftButtonProps={{

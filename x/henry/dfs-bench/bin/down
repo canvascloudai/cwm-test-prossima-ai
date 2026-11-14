@@ -2,7 +2,7 @@
 # Usage: bin/down [run_id]. Tears a run down and exits non-zero if anything billable survives.
 # Order matters: deleting the GKE cluster alone leaks the PDs and load balancers it created.
 source "$(dirname "$0")/lib.sh"
-require_dust_dev
+require_uday_dev
 
 RUN_ID="${1:-$(current_run)}"
 log "tearing down run $RUN_ID"

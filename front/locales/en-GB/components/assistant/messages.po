@@ -390,7 +390,7 @@ msgid "Welcome to the <0>{workspaceName}</0> workspace."
 msgstr ""
 
 #: front/components/assistant/WelcomeTourGuide.tsx
-msgid "{stepCount, plural, one {Discover the basics of Dust in # step.} other {Discover the basics of Dust in # steps.}}"
+msgid "{stepCount, plural, one {Discover the basics of Uday in # step.} other {Discover the basics of Uday in # steps.}}"
 msgstr ""
 
 #: front/components/assistant/WelcomeTourGuide.tsx

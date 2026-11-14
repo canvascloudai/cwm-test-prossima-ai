@@ -12,7 +12,7 @@ import { z } from "zod";
 // Opus 4.6 differs on two (no `xhigh`, and it accepts a real temperature), so
 // it has its own config in `claude_opus_four_dot_six.ts` rather than sharing
 // this one.
-// Real model spec. The Dust product cap (250k) is applied in the llms layer.
+// Real model spec. The Uday product cap (250k) is applied in the llms layer.
 const OPUS_CONTEXT_SIZE = 1_000_000;
 const OPUS_MAX_OUTPUT_TOKENS = 128_000;
 
@@ -29,7 +29,7 @@ const DEFAULT_REASONING_EFFORT = "high";
 //     "`temperature` may only be set to 1 when thinking is enabled or in
 //     adaptive mode" with thinking on — and anything above 1 fails the
 //     `range: 0..1` check. Hence `z.literal(1)`, defaulted so callers can omit
-//     it. The Dust layer strips it anyway via the `dropTemperature` config
+//     it. The Uday layer strips it anyway via the `dropTemperature` config
 //     parser, but the endpoint schema mirrors the API rather than that policy.
 //   - Effort "minimal" has no Anthropic equivalent and `assertNever`s in the
 //     converter, so it is excluded from the effort enum.
@@ -58,7 +58,9 @@ export type AnthropicOpusInputConfig = z.infer<typeof opusConfigSchema>;
 // identical, so each model file is a one-line binding of this factory.
 export function withAnthropicOpusConfig<const M extends Model>(modelId: M) {
   return function WithAnthropicOpusConfig<
-    TBase extends abstract new (...args: any[]) => object,
+    TBase extends abstract new (
+      ...args: any[]
+    ) => object,
   >(Base: TBase) {
     abstract class AnthropicClaudeOpus extends Base {
       // Narrow `Client`'s `["constructor"]` to this model's precise config so
@@ -73,9 +75,9 @@ export function withAnthropicOpusConfig<const M extends Model>(modelId: M) {
         unknown
       > = opusConfigSchema;
 
-      // Typed as `number` (not the literal) so the Dust layer can cap it.
+      // Typed as `number` (not the literal) so the Uday layer can cap it.
       static readonly contextSize: number = OPUS_CONTEXT_SIZE;
-      // Typed as `number` (not the literal) so the Dust layer can cap it.
+      // Typed as `number` (not the literal) so the Uday layer can cap it.
       static readonly maxOutputTokens: number = OPUS_MAX_OUTPUT_TOKENS;
     }
 

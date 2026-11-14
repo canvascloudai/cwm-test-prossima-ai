@@ -175,7 +175,7 @@ export function InputBarContextProvider({
     null
   );
 
-  // Skip new-conversation default agent (@dust / personal default), e.g. after ?user=.
+  // Skip new-conversation default agent (@Uday / personal default), e.g. after ?user=.
   const [suppressDefaultAgent, setSuppressDefaultAgent] = useState(false);
 
   // Persistent agent selection for single-agent input mode (displayed in the agent picker button).

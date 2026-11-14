@@ -23,7 +23,7 @@ describe("getTransition", () => {
   });
 });
 
-const repo = { owner: "dust-tt", repo: "dust" };
+const repo = { owner: "uday-tt", repo: "uday" };
 const run = {
   id: 42,
   run_number: 7,
@@ -32,7 +32,8 @@ const run = {
   name: "Lint & Build & Test (front)",
   conclusion: "failure",
   head_sha: "abcdef1234567890",
-  html_url: "https://github.com/dust-tt/dust/actions/runs/42",
+  html_url:
+    "https://github.com/prossima-ai/Beta-App-ProssimaAI/actions/runs/42",
   head_commit: { message: "Break <main> & more\n\nBody" },
   actor: { login: "pusher" },
   triggering_actor: { login: "pusher" },
@@ -47,16 +48,19 @@ describe("formatBreakageMessage", () => {
       run,
       repo,
       failedJobs: ["Test Shard <5>"],
-      pr: { number: 12, html_url: "https://github.com/dust-tt/dust/pull/12" },
+      pr: {
+        number: 12,
+        html_url: "https://github.com/prossima-ai/Beta-App-ProssimaAI/pull/12",
+      },
       merger: "someone",
       mention: "<@U123>",
     });
     assert.equal(
       text,
       ":rotating_light: *main is broken*: Lint &amp; Build &amp; Test (front) failed on " +
-        "<https://github.com/dust-tt/dust/commit/abcdef1234567890|abcdef1 Break &lt;main&gt; &amp; more> " +
-        "(<https://github.com/dust-tt/dust/pull/12|#12>) merged by <@U123>. " +
-        "Failed jobs: Test Shard &lt;5&gt;. <https://github.com/dust-tt/dust/actions/runs/42|See the run>."
+        "<https://github.com/prossima-ai/Beta-App-ProssimaAI/commit/abcdef1234567890|abcdef1 Break &lt;main&gt; &amp; more> " +
+        "(<https://github.com/prossima-ai/Beta-App-ProssimaAI/pull/12|#12>) merged by <@U123>. " +
+        "Failed jobs: Test Shard &lt;5&gt;. <https://github.com/prossima-ai/Beta-App-ProssimaAI/actions/runs/42|See the run>."
     );
   });
 
@@ -351,7 +355,8 @@ describe("buildBreakageNotification", () => {
         pulls: [
           {
             number: 12,
-            html_url: "https://github.com/dust-tt/dust/pull/12",
+            html_url:
+              "https://github.com/prossima-ai/Beta-App-ProssimaAI/pull/12",
             merged_at: "2026-09-28T00:00:00Z",
           },
         ],
@@ -359,7 +364,7 @@ describe("buildBreakageNotification", () => {
       }),
       context: { repo, payload: { workflow_run: run } },
       core,
-      authors: "merger: merger@dust.tt\n",
+      authors: "merger: merger@prossimatech.com\n",
       slackToken: "token",
     });
     assert.notEqual(text, null);
@@ -528,7 +533,8 @@ describe("buildBreakageNotification", () => {
         pulls: [
           {
             number: 12,
-            html_url: "https://github.com/dust-tt/dust/pull/12",
+            html_url:
+              "https://github.com/prossima-ai/Beta-App-ProssimaAI/pull/12",
             merged_at: "2026-09-28T00:00:00Z",
           },
         ],
@@ -536,7 +542,7 @@ describe("buildBreakageNotification", () => {
       }),
       context: { repo, payload: { workflow_run: run } },
       core,
-      authors: "merger: merger@dust.tt\n",
+      authors: "merger: merger@prossimatech.com\n",
       slackToken: "token",
     });
     assert.match(text ?? "", /merged by <@U42>\./);

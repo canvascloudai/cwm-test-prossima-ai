@@ -4,6 +4,7 @@ import { useWorkspacePermissions } from "@app/lib/swr/permissions";
 import { TRACKING_AREAS, withTracking } from "@app/lib/tracking";
 import { getAgentBuilderRoute } from "@app/lib/utils/router";
 import type { LightWorkspaceType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import {
   Brackets,
   Button,
@@ -17,13 +18,11 @@ import {
   MessageChatCircle,
   Plus,
   Spinner,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import type { ComponentProps } from "react";
 
-interface CreateAgentDropdownContentProps extends ComponentProps<
-  typeof DropdownMenuContent
-> {
+interface CreateAgentDropdownContentProps
+  extends ComponentProps<typeof DropdownMenuContent> {
   owner: LightWorkspaceType;
   dataGtmLocation: string;
   // Called when an item navigates away (e.g. to close the sidebar).

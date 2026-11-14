@@ -1,6 +1,7 @@
 import { useUpdateTag } from "@app/lib/swr/tags";
 import type { TagType } from "@app/types/tag";
 import type { WorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Dialog,
   DialogContainer,
@@ -10,8 +11,7 @@ import {
   DialogTitle,
   Input,
   Label,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useState } from "react";
 
 import { MAX_TAG_LENGTH } from "./TagCreationDialog";

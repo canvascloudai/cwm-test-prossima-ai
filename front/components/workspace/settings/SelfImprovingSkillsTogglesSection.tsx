@@ -5,8 +5,8 @@ import {
   useSelfImprovingToggle,
 } from "@app/lib/swr/useSelfImprovingSkillsSettings";
 import type { LightWorkspaceType } from "@app/types/user";
-import { SettingsList, SliderToggle } from "@dust-tt/sparkle";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { SettingsList, SliderToggle } from "@uday-tt/sparkle";
 
 interface SelfImprovingSkillsTogglesSectionProps {
   owner: LightWorkspaceType;
@@ -36,7 +36,7 @@ export function SelfImprovingSkillsTogglesSection({
       <SettingsList title={<Trans>Self-improving skills</Trans>}>
         <SettingsList.Row
           title={t`Allow self-improving skills`}
-          description={t`Allow Dust to analyze conversations to improve your workspace's skills. Dust does not use conversations to train models.`}
+          description={t`Allow Uday to analyze conversations to improve your workspace's skills. Uday does not use conversations to train models.`}
           action={
             <SliderToggle
               selected={isEnabled}
@@ -48,7 +48,6 @@ export function SelfImprovingSkillsTogglesSection({
         <SettingsList.Row
           title={t`Enable batch processing`}
           description={t`Conversations are sent in batches to reduce costs. Data may remain on LLM provider servers for up to several hours before processing. Disable to ensure immediate data deletion (ZDR-compatible). This will increase your plan's pricing.`}
-
           action={
             <SliderToggle
               selected={isBatchModeEnabled}

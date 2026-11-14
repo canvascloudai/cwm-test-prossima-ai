@@ -9,9 +9,9 @@ export const VALIDATION_MESSAGES = {
     required: msg`Child agent selection is required`,
     invalid: msg`Please select a valid child agent`,
   },
-  dustApp: {
-    required: msg`Please select a Dust app`,
-    invalid: msg`Selected Dust app is not valid`,
+  udayApp: {
+    required: msg`Please select a Uday app`,
+    invalid: msg`Selected Uday app is not valid`,
   },
   name: {
     empty: msg`The name cannot be empty.`,
@@ -25,7 +25,7 @@ export const VALIDATION_MESSAGES = {
     required: msg`Secret selection is required`,
     invalid: msg`Please select a valid secret`,
   },
-  dustProject: {
+  udayProject: {
     required: msg`Please select one Pod`,
     invalid: msg`Selected Pod is not valid`,
   },

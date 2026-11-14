@@ -3,7 +3,7 @@ import {
   LegacyButton as Button,
   Div3D,
   Hover3D,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import {
   Grid,
   H1,
@@ -86,15 +86,15 @@ const MainVisualUsers = () => (
   </Hover3D>
 );
 
-// oxlint-disable-next-line dust/nextjsPageComponentNaming -- pre-existing
+// oxlint-disable-next-line uday/nextjsPageComponentNaming -- pre-existing
 export default function Security() {
   const router = useRouter();
 
   return (
     <>
       <PageMetadata
-        title="Dust Security: Enterprise-Grade Data Protection"
-        description="GDPR compliant, SOC2 Type II certified, HIPAA-ready. Dust prioritizes your data security with encryption, regional hosting, role-based access, and zero model training."
+        title="Uday Security: Enterprise-Grade Data Protection"
+        description="GDPR compliant, SOC2 Type II certified, HIPAA-ready. Uday prioritizes your data security with encryption, regional hosting, role-based access, and zero model training."
         pathname={router.asPath}
       />
       <div className="container flex w-full flex-col gap-4 px-6 pb-24 md:gap-0">
@@ -130,7 +130,7 @@ export default function Security() {
                 />
               </div>
               <Button
-                href="https://trust.dust.com"
+                href="https://trust.uday.com"
                 variant="highlight"
                 size="md"
                 icon={ArrowRight}
@@ -156,7 +156,7 @@ export default function Security() {
             <P size="md" dotCSS="text-brand-orange-golden" shape="triangle">
               <Strong>Granular Data Selection</Strong>
               <br />
-              Fully control which data Dust ingests from each source.
+              Fully control which data Uday ingests from each source.
             </P>
             <P size="md" dotCSS="text-brand-red-rose" shape="rectangle">
               <Strong>End-to-End Encryption</Strong>
@@ -205,7 +205,7 @@ export default function Security() {
           <div className="col-span-12 flex flex-col justify-center py-4 sm:max-w-[100%] md:max-w-[90%]">
             <H2>Maintain rigorous access control at all levels</H2>
             <P size="lg" className="pb-6 text-muted-foreground">
-              Tailor Dust's features to each user according to specified access
+              Tailor Uday's features to each user according to specified access
               rights.
             </P>
           </div>
@@ -245,7 +245,7 @@ export default function Security() {
               label="Contact us"
             />
             <Button
-              href="https://trust.dust.com"
+              href="https://trust.uday.com"
               variant="highlight"
               size="md"
               icon={ArrowRight}

@@ -3,14 +3,14 @@ import {
   CapabilitiesPicker,
   CapabilitySetupDialog,
 } from "@app/components/assistant/CapabilitiesPicker";
-import type { InputBarAction } from "@app/components/assistant/conversation/input_bar/inputBarActions";
 import { InputBarModelPicker } from "@app/components/assistant/conversation/input_bar/InputBarModelPicker";
+import type { InputBarPlusMenuSlashMenu } from "@app/components/assistant/conversation/input_bar/InputBarPlusMenu";
+import { InputBarPlusMenu } from "@app/components/assistant/conversation/input_bar/InputBarPlusMenu";
+import type { InputBarAction } from "@app/components/assistant/conversation/input_bar/inputBarActions";
 import {
   INPUT_BAR_PILL_HOVER_CLASSNAME,
   INPUT_BAR_PILL_SURFACE_CLASSNAME,
 } from "@app/components/assistant/conversation/input_bar/inputBarPillStyles";
-import type { InputBarPlusMenuSlashMenu } from "@app/components/assistant/conversation/input_bar/InputBarPlusMenu";
-import { InputBarPlusMenu } from "@app/components/assistant/conversation/input_bar/InputBarPlusMenu";
 import { getInputBarSlashMenuMode } from "@app/components/editor/extensions/input_bar/InputBarSlashSuggestionTypes";
 import type useCustomEditor from "@app/components/editor/input_bar/useCustomEditor";
 import type { Selection } from "@app/components/model_picker/modelPickerUtils";
@@ -21,7 +21,7 @@ import { useIsMobile, useIsWidthConstrained } from "@app/lib/swr/useIsMobile";
 import { setQueryParam } from "@app/lib/utils/router";
 import type { LightAgentConfigurationType } from "@app/types/assistant/agent";
 import { GLOBAL_AGENTS_SID } from "@app/types/assistant/assistant";
-import { DUST_AVATAR_URL } from "@app/types/assistant/avatar";
+import { UDAY_AVATAR_URL } from "@app/types/assistant/avatar";
 import type { ConversationWithoutContentType } from "@app/types/assistant/conversation";
 import type {
   RichAgentMention,
@@ -33,6 +33,7 @@ import type { SkillListItemType } from "@app/types/assistant/skill_configuration
 import type { SpaceType } from "@app/types/space";
 import { isProjectType } from "@app/types/space";
 import type { UserType, WorkspaceType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import {
   Avatar,
   Button,
@@ -41,8 +42,7 @@ import {
   InfoCircle,
   Robot,
   Tooltip,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import React from "react";
 
 interface InputBarButtonsProps {
@@ -58,10 +58,10 @@ interface InputBarButtonsProps {
   handleSingleAgentSelect: (mention: RichMention) => void;
   hideCapabilities: boolean;
   // When true, the pod's configured default agent isn't available to the
-  // current member (unpublished/deleted), so @dust is shown instead. Surfaces
+  // current member (unpublished/deleted), so @Uday is shown instead. Surfaces
   // a notice on the agent pill.
   isDefaultAgentUnavailable: boolean;
-  // When true, `selectedAgent` is still being resolved and the @dust pill stands in for it.
+  // When true, `selectedAgent` is still being resolved and the @Uday pill stands in for it.
   isSelectedAgentPending: boolean;
   lastRequestedModel: ModelSelectionType | null;
   onAgentRemove: () => void;
@@ -85,12 +85,12 @@ interface InputBarButtonsProps {
   slashMenu: InputBarPlusMenuSlashMenu;
 }
 
-// @dust is the default agent, so showing it while loading avoids a layout shift.
+// @Uday is the default agent, so showing it while loading avoids a layout shift.
 const LOADING_AGENT_PLACEHOLDER: RichAgentMention = {
-  id: GLOBAL_AGENTS_SID.DUST,
+  id: GLOBAL_AGENTS_SID.UDAY,
   type: "agent",
-  label: "Dust",
-  pictureUrl: DUST_AVATAR_URL,
+  label: "Uday",
+  pictureUrl: UDAY_AVATAR_URL,
   description: "",
 };
 
@@ -109,8 +109,8 @@ function SelectedAgentPill({
   const isWidthConstrained = useIsWidthConstrained();
   const isPod = space ? isProjectType(space) : false;
   const defaultAgentUnavailableLabel = isPod
-    ? t`This Pod's default agent isn't available to you, so Dust is used instead. Discuss with your Pod editors if you think this is an error.`
-    : t`This conversation's default agent isn't available to you, so Dust is used instead. Discuss with your workspace admin if you think this is an error.`;
+    ? t`This Pod's default agent isn't available to you, so Uday is used instead. Discuss with your Pod editors if you think this is an error.`
+    : t`This conversation's default agent isn't available to you, so Uday is used instead. Discuss with your workspace admin if you think this is an error.`;
   const selectedAgentName = selectedAgent.label;
 
   return (

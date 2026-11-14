@@ -5,7 +5,7 @@ Elasticsearch; see [benchmark results](bench/RESULTS.md) and [PLAN.md](PLAN.md) 
 Reuse v1's protocol/client/FUSE, including the larger inode cap and xattr filtering/cache.
 Start with local Docker; no GCS credentials.
 
-For the manually provisioned three-zone `dust-dev` FDB fixture, see [gcp/README.md](gcp/README.md).
+For the manually provisioned three-zone `uday-dev` FDB fixture, see [gcp/README.md](gcp/README.md).
 
 From `v2/`:
 

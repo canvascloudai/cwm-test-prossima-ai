@@ -14,6 +14,9 @@ import type { AgentConfigurationType } from "@app/types/assistant/agent";
 import type { AgentSuggestionType } from "@app/types/suggestions/agent_suggestion";
 import type { SkillSuggestionType } from "@app/types/suggestions/skill_suggestion";
 import type { LightWorkspaceType } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import {
   Button,
   ChevronDown,
@@ -26,10 +29,7 @@ import {
   Icon,
   LinkExternal01,
   LoadingBlock,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import groupBy from "lodash/groupBy";
 import type { ReactElement, ReactNode } from "react";
 import { useCallback } from "react";

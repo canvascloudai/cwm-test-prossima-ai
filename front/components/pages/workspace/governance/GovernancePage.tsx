@@ -46,6 +46,7 @@ import {
 import { MANAGEABLE_GROUP_KINDS } from "@app/types/groups";
 import { removeNulls } from "@app/types/shared/utils/general";
 import type { WorkspaceSharingPolicy } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   ContentMessage,
   InfoCircle,
@@ -53,8 +54,7 @@ import {
   TabsContent,
   TabsList,
   TabsTrigger,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 
 const GOVERNANCE_TABS = ["agents", "pods", "features"] as const;
 type GovernanceTab = (typeof GOVERNANCE_TABS)[number];

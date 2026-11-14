@@ -263,9 +263,9 @@ export async function isFileStorageTransferComplete({
 function makeCoreTableDestPath(
   dataSourceCoreIds: CreateDataSourceProjectResult | DataSourceCoreIds
 ): string {
-  const { dustAPIProjectId, dustAPIDataSourceId } = dataSourceCoreIds;
+  const { udayAPIProjectId, udayAPIDataSourceId } = dataSourceCoreIds;
 
-  return `project-${dustAPIProjectId}/${dustAPIDataSourceId}/`;
+  return `project-${udayAPIProjectId}/${udayAPIDataSourceId}/`;
 }
 
 /**
@@ -288,7 +288,7 @@ export async function startTransferCoreTableFiles({
   sourceCell: CellType;
   workspaceId: string;
 }): Promise<string | null> {
-  const sourceBucket = fileStorageConfig.getDustTablesBucket();
+  const sourceBucket = fileStorageConfig.getUdayTablesBucket();
   const sourcePath = makeCoreTableDestPath(dataSourceCoreIds);
 
   const localLogger = logger.child({

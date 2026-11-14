@@ -26,7 +26,7 @@ import { checkProgrammaticUsageLimits } from "@app/lib/api/programmatic_usage/tr
 import { getLlmCredentials } from "@app/lib/api/provider_credentials";
 import type { Authenticator } from "@app/lib/auth";
 import { hasFeatureFlag } from "@app/lib/auth";
-import type { DustStreamEndpointConstructor } from "@app/lib/llms/stream/dust_stream_endpoint";
+import type { UdayStreamEndpointConstructor } from "@app/lib/llms/stream/uday_stream_endpoint";
 import { intelligenceAwuFromRunUsages } from "@app/lib/metronome/events";
 import { getWorkspacePoolAwuBalance } from "@app/lib/metronome/pool_balance";
 import { getRemainingProgrammaticUsageFromMetronome } from "@app/lib/metronome/programmatic_awu_usage";
@@ -121,14 +121,14 @@ async function reportSelfImprovingSkillsStepUsage({
   conversationTitle,
   agentMessageId,
   userMessageId,
-  dustRunIds,
+  udayRunIds,
 }: {
   auth: Authenticator;
   reinforcementConversationId: string;
   conversationTitle: string | null;
   agentMessageId: string;
   userMessageId: string;
-  dustRunIds?: string[];
+  udayRunIds?: string[];
 }): Promise<void> {
   if (await hasFeatureFlag(auth, "self_improvement_beta_tester")) {
     return;
@@ -144,7 +144,7 @@ async function reportSelfImprovingSkillsStepUsage({
     userMessageId,
     userMessageVersion: 0,
     userMessageOrigin: "reinforcement",
-    dustRunIds,
+    udayRunIds,
   };
 
   try {
@@ -254,7 +254,7 @@ async function runReinforcedSkillsStep({
     };
   }
 
-  const llmParameters: LLMParameters<DustStreamEndpointConstructor> = {
+  const llmParameters: LLMParameters<UdayStreamEndpointConstructor> = {
     credentials,
     modelInfo: { endpoint },
     context: {
@@ -293,7 +293,7 @@ async function runReinforcedSkillsStep({
     };
   }
 
-  // oxlint-disable-next-line dust/noExpensiveConversationFetch -- intentional full conversation load
+  // oxlint-disable-next-line uday/noExpensiveConversationFetch -- intentional full conversation load
   const conversationRes = await getConversation(
     auth,
     reinforcementConversationId
@@ -347,13 +347,13 @@ async function runReinforcedSkillsStep({
     );
   }
 
-  const dustRunIds = [llm.getTraceId()];
+  const udayRunIds = [llm.getTraceId()];
   const storedResult = await storeLlmResult(
     auth,
     reinforcementConv,
     events,
     REINFORCEMENT_SKILLS_AGENT_ID,
-    { runIds: dustRunIds }
+    { runIds: udayRunIds }
   );
 
   // Report usage to billing channels (fire-and-forget, gated by flag).
@@ -363,7 +363,7 @@ async function runReinforcedSkillsStep({
     conversationTitle: reinforcementConv.title,
     agentMessageId: storedResult.agentMessageId,
     userMessageId: storedResult.userMessageId,
-    dustRunIds,
+    udayRunIds,
   });
 
   const { exploratoryToolCalls, terminalToolCalls } =
@@ -557,29 +557,29 @@ export async function recordSelfImprovingSkillsUsageActivity({
     );
   }
 
-  const allDustRunIds = [
+  const allUdayRunIds = [
     ...new Set(
       [...runIdsByConversationModelId.values()].flatMap((runIds) => [...runIds])
     ),
   ];
 
-  const runUsagesByDustRunId = new Map<string, RunUsageType[]>();
-  if (allDustRunIds.length > 0) {
-    const runs = await RunResource.listByDustRunIds(auth, {
-      dustRunIds: allDustRunIds,
+  const runUsagesByUdayRunId = new Map<string, RunUsageType[]>();
+  if (allUdayRunIds.length > 0) {
+    const runs = await RunResource.listByUdayRunIds(auth, {
+      udayRunIds: allUdayRunIds,
     });
     const runByModelId = new Map(runs.map((run) => [run.id, run]));
     const runUsages = await RunResource.listRunUsagesForRuns(auth, { runs });
 
     for (const usage of runUsages) {
-      const dustRunId = runByModelId.get(usage.runModelId)?.dustRunId;
-      if (!dustRunId) {
+      const udayRunId = runByModelId.get(usage.runModelId)?.udayRunId;
+      if (!udayRunId) {
         continue;
       }
 
-      const usagesForRun = runUsagesByDustRunId.get(dustRunId) ?? [];
+      const usagesForRun = runUsagesByUdayRunId.get(udayRunId) ?? [];
       usagesForRun.push(usage);
-      runUsagesByDustRunId.set(dustRunId, usagesForRun);
+      runUsagesByUdayRunId.set(udayRunId, usagesForRun);
     }
   }
 
@@ -598,10 +598,10 @@ export async function recordSelfImprovingSkillsUsageActivity({
   let totalPriceAwuCredits = 0;
 
   for (const { conversation, skillIds } of conversationsWithSkills) {
-    const dustRunIds =
+    const udayRunIds =
       runIdsByConversationModelId.get(conversation.id) ?? new Set<string>();
-    const conversationRunUsages = [...dustRunIds].flatMap(
-      (dustRunId) => runUsagesByDustRunId.get(dustRunId) ?? []
+    const conversationRunUsages = [...udayRunIds].flatMap(
+      (udayRunId) => runUsagesByUdayRunId.get(udayRunId) ?? []
     );
     const conversationPriceMicroUsd = conversationRunUsages.reduce(
       (sum, usage) => sum + usage.costMicroUsd,

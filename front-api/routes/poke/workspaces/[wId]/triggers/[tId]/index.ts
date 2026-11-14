@@ -45,7 +45,7 @@ app.patch(
         api_error: {
           type: "invalid_request_error",
           message:
-            "This trigger's status is managed by Dust and cannot be changed.",
+            "This trigger's status is managed by Uday and cannot be changed.",
         },
       });
     }

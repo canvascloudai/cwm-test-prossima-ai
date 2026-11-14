@@ -1,8 +1,8 @@
 import type { TriggerStatus } from "@app/types/assistant/triggers";
-import { Chip } from "@dust-tt/sparkle";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import { Chip } from "@uday-tt/sparkle";
 import type React from "react";
 
 type ChipColor = React.ComponentProps<typeof Chip>["color"];

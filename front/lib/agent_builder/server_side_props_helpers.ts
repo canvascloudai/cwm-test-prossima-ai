@@ -128,7 +128,7 @@ async function getMCPServerActionConfiguration(
             dataSourceViews
           )
         : null,
-      dustAppConfiguration: action.dustAppConfiguration,
+      udayAppConfiguration: action.udayAppConfiguration,
       childAgentId: action.childAgentId,
       timeFrame: action.timeFrame,
       jsonSchema: action.jsonSchema,
@@ -137,7 +137,7 @@ async function getMCPServerActionConfiguration(
         : null,
       additionalConfiguration: action.additionalConfiguration,
       secretName: action.secretName,
-      dustProject: action.dustProject,
+      udayProject: action.udayProject,
     },
   };
 }

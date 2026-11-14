@@ -21,13 +21,13 @@ import {
   getZendeskSyncWorkflowId,
   normalizeError,
 } from "@connectors/types";
-import type { Result } from "@dust-tt/client";
-import { Err, Ok } from "@dust-tt/client";
 import type { WorkflowHandle } from "@temporalio/client";
 import {
   WorkflowExecutionAlreadyStartedError,
   WorkflowNotFoundError,
 } from "@temporalio/client";
+import type { Result } from "@uday-tt/client";
+import { Err, Ok } from "@uday-tt/client";
 
 export async function launchZendeskSyncWorkflow(
   connector: ConnectorResource,
@@ -48,21 +48,27 @@ export async function launchZendeskSyncWorkflow(
   const client = await getTemporalClient();
 
   const signals: (ZendeskUpdateSignal | ZendeskCategoryUpdateSignal)[] = [
-    ...brandIds.map((brandId): ZendeskUpdateSignal => ({
-      type: "brand",
-      zendeskId: brandId,
-      forceResync,
-    })),
-    ...helpCenterBrandIds.map((brandId): ZendeskUpdateSignal => ({
-      type: "help-center",
-      zendeskId: brandId,
-      forceResync,
-    })),
-    ...ticketsBrandIds.map((brandId): ZendeskUpdateSignal => ({
-      type: "tickets",
-      zendeskId: brandId,
-      forceResync,
-    })),
+    ...brandIds.map(
+      (brandId): ZendeskUpdateSignal => ({
+        type: "brand",
+        zendeskId: brandId,
+        forceResync,
+      })
+    ),
+    ...helpCenterBrandIds.map(
+      (brandId): ZendeskUpdateSignal => ({
+        type: "help-center",
+        zendeskId: brandId,
+        forceResync,
+      })
+    ),
+    ...ticketsBrandIds.map(
+      (brandId): ZendeskUpdateSignal => ({
+        type: "tickets",
+        zendeskId: brandId,
+        forceResync,
+      })
+    ),
     ...categoryIds.map(
       ({ brandId, categoryId }): ZendeskCategoryUpdateSignal => ({
         type: "category",

@@ -242,22 +242,26 @@ export function getSearchFilterOptions(
         );
     case "model":
       return (facets?.models ?? [])
-        .map(({ modelId }): SearchFilterOption => ({
-          category: "model",
-          id: modelId,
-          name: getModelFilterDisplayName(modelId, t),
-          disabled: false,
-        }))
+        .map(
+          ({ modelId }): SearchFilterOption => ({
+            category: "model",
+            id: modelId,
+            name: getModelFilterDisplayName(modelId, t),
+            disabled: false,
+          })
+        )
         .toSorted((a, b) => compareStrings(a.name, b.name));
     case "skill":
       return (facets?.skills ?? [])
-        .map((skill): SearchFilterOption => ({
-          category: "skill",
-          id: skill.sId,
-          name: skill.name,
-          icon: skill.icon,
-          disabled: false,
-        }))
+        .map(
+          (skill): SearchFilterOption => ({
+            category: "skill",
+            id: skill.sId,
+            name: skill.name,
+            icon: skill.icon,
+            disabled: false,
+          })
+        )
         .toSorted((a, b) => compareStrings(a.name, b.name));
     case "space":
       return (facets?.spaces ?? []).map((space) => ({

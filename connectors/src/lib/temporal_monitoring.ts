@@ -5,7 +5,6 @@ import { statsDClient } from "@connectors/logger/withlogging";
 import { ConnectorResource } from "@connectors/resources/connector_resource";
 import type { ConnectorErrorType } from "@connectors/types";
 import { normalizeError, WithRetriesError } from "@connectors/types";
-import type { ConnectorProvider } from "@dust-tt/client";
 import type { Context } from "@temporalio/activity";
 import { ApplicationFailure } from "@temporalio/activity";
 import type {
@@ -13,15 +12,16 @@ import type {
   ActivityInboundCallsInterceptor,
   Next,
 } from "@temporalio/worker";
+import type { ConnectorProvider } from "@uday-tt/client";
 import { AxiosError } from "axios";
 import tracer from "dd-trace";
 
 import {
-  DustConnectorWorkflowError,
   ExternalOAuthTokenError,
   ProviderTransientError,
   RemoteDatabaseConnectionNotReadonlyError,
   ThirdPartyConfigurationError,
+  UdayConnectorWorkflowError,
   WorkspaceQuotaExceededError,
 } from "./error";
 import { syncFailed } from "./sync_status";
@@ -30,7 +30,7 @@ import { getConnectorId } from "./temporal";
 const TRACK_SUCCESSFUL_ACTIVITIES_FOR_CONNECTOR_IDS = [145];
 const TRANSIENT_ERROR_PRE_BACKOFF_RETRY_ATTEMPTS = 19;
 
-// Dust API errors reach the interceptor as opaque errors whose message embeds
+// Uday API errors reach the interceptor as opaque errors whose message embeds
 // the serialized API response, so we match on the error type in the message.
 function isWorkspacePlanNoApiAccessError(err: unknown): err is Error {
   return (
@@ -52,7 +52,7 @@ function isApiErrorLike(value: unknown): value is ApiErrorLike {
   );
 }
 
-// Finds the Dust API error carried by an activity failure through the
+// Finds the Uday API error carried by an activity failure through the
 // wrappers it may have gone through: retries, axios, or an Error cause.
 function findApiError(err: unknown): ApiErrorLike | null {
   if (err instanceof WithRetriesError) {
@@ -186,7 +186,9 @@ export interface ContextWithLogger extends Context {
   logger: typeof logger;
 }
 
-export class ActivityInboundLogInterceptor implements ActivityInboundCallsInterceptor {
+export class ActivityInboundLogInterceptor
+  implements ActivityInboundCallsInterceptor
+{
   public readonly logger: Logger;
   private readonly context: Context;
   private readonly provider: ConnectorProvider;
@@ -242,7 +244,7 @@ export class ActivityInboundLogInterceptor implements ActivityInboundCallsInterc
     let startToCloseTimeoutLogged = false;
     const startToCloseTimer = setTimeout(() => {
       startToCloseTimeoutLogged = true;
-      const error = new DustConnectorWorkflowError(
+      const error = new UdayConnectorWorkflowError(
         "Activity execution exceeded startToClose timeout (note: the activity might still be running)",
         "workflow_timeout_failure"
       );
@@ -250,7 +252,7 @@ export class ActivityInboundLogInterceptor implements ActivityInboundCallsInterc
       this.logger.error(
         {
           error,
-          dustError: error,
+          udayError: error,
           errorType: error.type,
           durationMs: this.context.info.startToCloseTimeoutMs,
           attempt: this.context.info.attempt,
@@ -394,15 +396,15 @@ export class ActivityInboundLogInterceptor implements ActivityInboundCallsInterc
       const durationMs = new Date().getTime() - startTime.getTime();
       if (error && !startToCloseTimeoutLogged) {
         let errorType = "unhandled_internal_activity_error";
-        const isDustError = error instanceof DustConnectorWorkflowError;
-        if (isDustError) {
+        const isUdayError = error instanceof UdayConnectorWorkflowError;
+        if (isUdayError) {
           errorType = error.type;
         }
 
         this.logger.error(
           {
-            error: isDustError ? error : redactErrorForLogs(error),
-            dustError: isDustError ? error : undefined,
+            error: isUdayError ? error : redactErrorForLogs(error),
+            udayError: isUdayError ? error : undefined,
             error_stack: error?.stack,
             errorType,
             durationMs,

@@ -2,14 +2,14 @@ import { useNodePath } from "@app/hooks/useNodePath";
 import { CONNECTOR_CONFIGURATIONS } from "@app/lib/connector_providers";
 import type { DataSourceViewContentNode } from "@app/types/data_source_view";
 import type { LightWorkspaceType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import {
   Spinner,
   TooltipContent,
   TooltipProvider,
   TooltipRoot,
   TooltipTrigger,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import React, { useEffect, useState } from "react";
 
 interface NodePathTooltipProps {

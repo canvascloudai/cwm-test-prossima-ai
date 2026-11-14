@@ -87,7 +87,7 @@ describe("discovery trending candidates", () => {
             "agent-lower-current",
             "small-workspace-adoption",
             "high-volume-decline",
-            "dust",
+            "uday",
           ],
           skills: [
             "skill-alpha",
@@ -107,7 +107,7 @@ describe("discovery trending candidates", () => {
             bucket("agent-lower-current", 4, 0),
             bucket("small-workspace-adoption", 2, 0),
             bucket("high-volume-decline", 7, 8),
-            bucket("dust", 108, 1),
+            bucket("uday", 108, 1),
           ],
           skills: [
             bucket("skill-alpha", 5, 1),
@@ -262,7 +262,7 @@ describe("discovery trending candidates", () => {
                       "agent-lower-current",
                       "small-workspace-adoption",
                       "high-volume-decline",
-                      "dust",
+                      "uday",
                     ],
                   },
                 },
@@ -408,27 +408,27 @@ describe("discovery trending candidates", () => {
     expect(search).toHaveBeenCalledTimes(1);
   });
 
-  it.each(["selection", "metrics"] as const)(
-    "propagates an Elasticsearch failure from %s",
-    async (stage) => {
-      const { authenticator: auth } = await createResourceTest({
-        role: "admin",
-      });
-      const error = new ElasticsearchError("connection_error", "Search failed");
-      if (stage === "selection") {
-        search.mockResolvedValue(new Err(error));
-      } else {
-        search
-          .mockResolvedValueOnce(
-            selectionResponse({ agents: ["candidate"], skills: [] })
-          )
-          .mockResolvedValueOnce(new Err(error));
-      }
-
-      const result = await fetchDiscoveryTrendingCandidates(auth);
-
-      expect(result).toEqual(new Err(error));
-      expect(search).toHaveBeenCalledTimes(stage === "selection" ? 1 : 2);
+  it.each([
+    "selection",
+    "metrics",
+  ] as const)("propagates an Elasticsearch failure from %s", async (stage) => {
+    const { authenticator: auth } = await createResourceTest({
+      role: "admin",
+    });
+    const error = new ElasticsearchError("connection_error", "Search failed");
+    if (stage === "selection") {
+      search.mockResolvedValue(new Err(error));
+    } else {
+      search
+        .mockResolvedValueOnce(
+          selectionResponse({ agents: ["candidate"], skills: [] })
+        )
+        .mockResolvedValueOnce(new Err(error));
     }
-  );
+
+    const result = await fetchDiscoveryTrendingCandidates(auth);
+
+    expect(result).toEqual(new Err(error));
+    expect(search).toHaveBeenCalledTimes(stage === "selection" ? 1 : 2);
+  });
 });

@@ -17,6 +17,8 @@ import {
 import type { ActionGeneratedFileType } from "@app/lib/actions/types";
 import { getDocumentIcon } from "@app/lib/content_nodes";
 import { removeNulls } from "@app/types/shared/utils/general";
+import { Trans, useLingui } from "@lingui/react/macro";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import {
   Chip,
   CodeBlock,
@@ -27,9 +29,7 @@ import {
   Markdown,
   PaginatedCitationsGrid,
   Tooltip,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
-import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+} from "@uday-tt/sparkle";
 
 interface ThinkingBlockProps {
   resource: ThinkingOutputType;

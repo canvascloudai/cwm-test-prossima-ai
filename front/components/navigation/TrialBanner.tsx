@@ -6,9 +6,9 @@ import { useAppRouter } from "@app/lib/platform";
 import type { SubscriptionType } from "@app/types/plan";
 import { isCreditPricedPlan } from "@app/types/plan";
 import { ONE_DAY_MS } from "@app/types/shared/utils/date_utils";
-import { Button, cn } from "@dust-tt/sparkle";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import { Button, cn } from "@uday-tt/sparkle";
 import { useMemo, useRef } from "react";
 
 const SUBSCRIPTION_BANNER_DISPLAY_THRESHOLD_DAYS = 30;
@@ -116,7 +116,7 @@ export function SubscriptionEndBanner({
       {isAdmin && !isEnterprise && (
         <Button
           href={ctaHref}
-          label={isTrial ? t`Subscribe to Dust` : t`Resume subscription`}
+          label={isTrial ? t`Subscribe to Uday` : t`Resume subscription`}
           className="hover:opacity-90 hover:bg-transparent"
           variant="ghost-secondary"
           size="sm"

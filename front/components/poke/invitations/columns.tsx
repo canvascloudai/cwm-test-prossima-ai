@@ -2,8 +2,8 @@ import { PokeColumnSortableHeader } from "@app/components/poke/PokeColumnSortabl
 import { formatTimestampToFriendlyDate } from "@app/lib/client/friendly_date";
 import { formatDateTime } from "@app/lib/i18n/format";
 import type { MembershipInvitationTypeWithLink } from "@app/types/membership_invitation";
-import { Button, Clipboard, Mail01, Tooltip, Trash01 } from "@dust-tt/sparkle";
 import type { ColumnDef } from "@tanstack/react-table";
+import { Button, Clipboard, Mail01, Tooltip, Trash01 } from "@uday-tt/sparkle";
 
 function formatExpiresIn(expiresAtMs: number): {
   label: string;

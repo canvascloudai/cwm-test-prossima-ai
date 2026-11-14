@@ -9,6 +9,7 @@ import {
 import { isDataSourceNameValid } from "@app/types/data_source";
 import type { SpaceType } from "@app/types/space";
 import type { LightWorkspaceType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import {
   Button,
   Input,
@@ -21,8 +22,7 @@ import {
   SheetTitle,
   Spinner,
   TextArea,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useEffect, useState } from "react";
 
 interface SpaceFolderModalProps {

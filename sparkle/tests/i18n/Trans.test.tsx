@@ -1,5 +1,5 @@
 import { setupI18n } from "@lingui/core";
-import { I18nProvider, Trans as ConsumerTrans } from "@lingui/react";
+import { Trans as ConsumerTrans, I18nProvider } from "@lingui/react";
 import { Plural, Trans } from "@lingui/react/macro";
 import { SparkleI18nContext } from "@sparkle/lib/i18n/useLingui";
 import React from "react";

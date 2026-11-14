@@ -4,9 +4,9 @@ import type { ConsumptionPeriodSelection } from "@app/lib/analytics/consumption_
 import { formatCredits } from "@app/lib/client/credits";
 import { formatNumber } from "@app/lib/i18n/format";
 import type { LightWorkspaceType } from "@app/types/user";
-import { LoadingBlock } from "@dust-tt/sparkle";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import { LoadingBlock } from "@uday-tt/sparkle";
 
 interface AutomationsOverviewProps {
   owner: LightWorkspaceType;

@@ -1,7 +1,7 @@
 import { AddTaskComposer } from "@app/components/pod/tasks/AddTaskComposer";
 import { usePodTasksPanel } from "@app/components/pod/tasks/PodTasksPanelContext";
-import { Spinner } from "@dust-tt/sparkle";
 import { Trans } from "@lingui/react/macro";
+import { Spinner } from "@uday-tt/sparkle";
 
 export function PodTaskCreateBar() {
   const {

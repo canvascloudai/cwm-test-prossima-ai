@@ -23,6 +23,8 @@ import {
   sortPodFileTabs,
 } from "@app/types/pod_file_tab";
 import { assertNever } from "@app/types/shared/utils/assert_never";
+import { msg } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   CheckCircle,
   cn,
@@ -33,9 +35,7 @@ import {
   NavTabPillTrigger,
   Settings01,
   Spinner,
-} from "@dust-tt/sparkle";
-import { msg } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useEffect, useMemo } from "react";
 
 const SYSTEM_TAB_TRIGGERS = {

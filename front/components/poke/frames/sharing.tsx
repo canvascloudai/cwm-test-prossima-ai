@@ -9,7 +9,7 @@ import {
 import type { PokeFrameSharing } from "@app/lib/api/poke/frames";
 import { formatDateTime } from "@app/lib/i18n/format";
 import type { SharingGrantType } from "@app/types/files";
-import { Chip } from "@dust-tt/sparkle";
+import { Chip } from "@uday-tt/sparkle";
 
 interface FrameSharingSectionProps {
   sharing: PokeFrameSharing;

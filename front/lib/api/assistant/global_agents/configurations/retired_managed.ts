@@ -138,10 +138,10 @@ function _getManagedDataSourceAgent(
       childAgentId: null,
       additionalConfiguration: {},
       timeFrame: null,
-      dustAppConfiguration: null,
+      udayAppConfiguration: null,
       jsonSchema: null,
       secretName: null,
-      dustProject: null,
+      udayProject: null,
     });
   }
 

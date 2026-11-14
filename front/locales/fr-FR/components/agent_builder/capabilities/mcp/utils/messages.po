@@ -34,12 +34,12 @@ msgid "Please select a valid child agent"
 msgstr "Sélectionnez un agent enfant valide."
 
 #: front/components/agent_builder/capabilities/mcp/utils/validationMessages.ts
-msgid "Please select a Dust app"
-msgstr "Sélectionnez une app Dust."
+msgid "Please select a Uday app"
+msgstr "Sélectionnez une app Uday."
 
 #: front/components/agent_builder/capabilities/mcp/utils/validationMessages.ts
-msgid "Selected Dust app is not valid"
-msgstr "L’app Dust sélectionnée n’est pas valide"
+msgid "Selected Uday app is not valid"
+msgstr "L’app Uday sélectionnée n’est pas valide"
 
 #: front/components/agent_builder/capabilities/mcp/utils/validationMessages.ts
 msgid "The name cannot be empty."

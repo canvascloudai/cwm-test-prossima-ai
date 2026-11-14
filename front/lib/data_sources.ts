@@ -46,7 +46,7 @@ export function getDisplayNameForDataSource(
   aggregate: boolean = false
 ) {
   if (ds.connectorProvider) {
-    if (ds.connectorProvider === "dust_project") {
+    if (ds.connectorProvider === "uday_project") {
       return aggregate ? "Pods" : ds.name;
     }
     if (ds.connectorProvider === "webcrawler") {
@@ -79,12 +79,12 @@ export function isWebsite(
   return ds.connectorProvider === "webcrawler";
 }
 
-// A pod's own files live behind the `dust_project` connector, which is Dust itself rather than an
+// A pod's own files live behind the `uday_project` connector, which is Uday itself rather than an
 // external source, so UIs show them with the plain node icon and no provider logo.
 export function isPodFilesDataSource(
   ds: DataSource
-): ds is DataSource & WithConnector & { connectorProvider: "dust_project" } {
-  return ds.connectorProvider === "dust_project";
+): ds is DataSource & WithConnector & { connectorProvider: "uday_project" } {
+  return ds.connectorProvider === "uday_project";
 }
 
 export function isManagedConnectorProvider(
@@ -101,22 +101,22 @@ export function isManaged(ds: DataSource): ds is DataSource & WithConnector {
 }
 
 /** Pod-owned connector for files/conversations; must not be edited via connected-data selection. */
-export function isDustProjectDataSource(ds: {
+export function isUdayProjectDataSource(ds: {
   connectorProvider: ConnectorProvider | null;
 }): boolean {
-  return ds.connectorProvider === "dust_project";
+  return ds.connectorProvider === "uday_project";
 }
 
 // Counts toward the plan's connected data sources limit (limits.connections.count):
 // managed content connectors the user explicitly adds. Excludes bot integrations,
-// the web crawler, and the system-created project connector (dust_project).
+// the web crawler, and the system-created project connector (uday_project).
 export function doesConnectorProviderCountTowardConnectionsLimit(
   connectorProvider: ConnectorProvider
 ): boolean {
   return (
     isManagedConnectorProvider(connectorProvider) &&
     !isBotIntegration(connectorProvider) &&
-    connectorProvider !== "dust_project"
+    connectorProvider !== "uday_project"
   );
 }
 
@@ -163,9 +163,9 @@ export function supportsDocumentsData(
 export function supportsStructuredData(ds: DataSource): boolean {
   return Boolean(
     isFolder(ds) ||
-    isRemoteDatabase(ds) ||
-    (ds.connectorProvider &&
-      STRUCTURED_DATA_SOURCES.includes(ds.connectorProvider))
+      isRemoteDatabase(ds) ||
+      (ds.connectorProvider &&
+        STRUCTURED_DATA_SOURCES.includes(ds.connectorProvider))
   );
 }
 

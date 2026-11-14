@@ -13,7 +13,7 @@ import type {
 import type { ModelId } from "@app/types/shared/model_id";
 
 interface LLMRunLifecycleParameters {
-  dustRunId: string;
+  udayRunId: string;
   inferenceProvider: string;
   modelId: ModelIdType;
   providerId: ModelProviderIdType;
@@ -43,7 +43,7 @@ export class LLMRunLifecycle {
     const { run, runUsageModelId } = await RunResource.makeNewWithPendingUsage(
       {
         appId: null,
-        dustRunId: parameters.dustRunId,
+        udayRunId: parameters.udayRunId,
         runType: "deploy",
         useWorkspaceCredentials: false,
         workspaceId: auth.getNonNullableWorkspace().id,

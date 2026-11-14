@@ -22,13 +22,13 @@ export async function getStaticProps() {
   };
 }
 
-// oxlint-disable-next-line dust/nextjsPageComponentNaming -- pre-existing
+// oxlint-disable-next-line uday/nextjsPageComponentNaming -- pre-existing
 export default function SkipLandingPage() {
   return (
     <>
       <PageMetadata
-        title="Welcome Skip Listeners | Dust"
-        description="Build AI agents in minutes, not months. Dust lets you create custom AI teammates that work across all your tools—no code required."
+        title="Welcome Skip Listeners | Uday"
+        description="Build AI agents in minutes, not months. Uday lets you create custom AI teammates that work across all your tools—no code required."
         pathname="/landing/skip"
       />
 

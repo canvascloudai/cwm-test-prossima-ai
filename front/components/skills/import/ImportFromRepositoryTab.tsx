@@ -7,8 +7,8 @@ import { useWorkspaceGitHubConnection } from "@app/lib/swr/github_connection";
 import { useDetectSkillsFromRepo } from "@app/lib/swr/skill_configurations";
 import type { LightWorkspaceType } from "@app/types/user";
 import { isAdmin } from "@app/types/user";
-import { ContentMessage, cn, InfoCircle, Input } from "@dust-tt/sparkle";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { ContentMessage, cn, InfoCircle, Input } from "@uday-tt/sparkle";
 import { useEffect } from "react";
 import { useController, useFormContext } from "react-hook-form";
 

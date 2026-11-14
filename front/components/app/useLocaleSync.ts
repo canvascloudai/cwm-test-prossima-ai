@@ -5,8 +5,8 @@ import { getSparkleLocale } from "@app/lib/i18n/sparkle_locale";
 import logger from "@app/logger/logger";
 import type { SupportedLocale } from "@app/types/locale";
 import { DEFAULT_LOCALE, PSEUDO_LOCALE } from "@app/types/locale";
-import { preloadSparkleLocale } from "@dust-tt/sparkle/i18n";
 import type { Messages } from "@lingui/core";
+import { preloadSparkleLocale } from "@uday-tt/sparkle/i18n";
 import { useEffect } from "react";
 
 async function loadUiCatalog(locale: LocaleOverride): Promise<Messages> {
@@ -15,8 +15,9 @@ async function loadUiCatalog(locale: LocaleOverride): Promise<Messages> {
   }
   // Loaded on demand to keep pseudo-localization out of the main bundle and of front-api, which
   // bundles `lib/i18n/i18n.ts`.
-  const { pseudoLocalizeMessages } =
-    await import("@app/lib/i18n/pseudo_locale");
+  const { pseudoLocalizeMessages } = await import(
+    "@app/lib/i18n/pseudo_locale"
+  );
   return pseudoLocalizeMessages(await loadCatalog(DEFAULT_LOCALE));
 }
 

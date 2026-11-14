@@ -16,8 +16,9 @@ import type {
 import type { SnowflakeCredentials } from "@app/types/oauth/lib";
 import { isValidSnowflakeAccount } from "@app/types/oauth/lib";
 import type { WorkspaceType } from "@app/types/user";
-// oxlint-disable-next-line dust/enforceClientTypesInPublicApi -- existing usage
-import { isConnectorsAPIError } from "@dust-tt/client";
+import { Trans, useLingui } from "@lingui/react/macro";
+// oxlint-disable-next-line uday/enforceClientTypesInPublicApi -- existing usage
+import { isConnectorsAPIError } from "@uday-tt/client";
 import {
   BookOpen01,
   Button,
@@ -33,8 +34,7 @@ import {
   SheetHeader,
   SheetTitle,
   TextArea,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useState } from "react";
 
 type CreateOrUpdateConnectionSnowflakeModalProps = {

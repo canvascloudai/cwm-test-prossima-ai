@@ -1,7 +1,7 @@
 import type { ActionDetailsDisplayContext } from "@app/components/actions/mcp/details/types";
 import { formatList, formatNumber } from "@app/lib/i18n/format";
-import { cn, Icon, Spinner } from "@dust-tt/sparkle";
 import { Trans } from "@lingui/react/macro";
+import { cn, Icon, Spinner } from "@uday-tt/sparkle";
 import type { ComponentType } from "react";
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 

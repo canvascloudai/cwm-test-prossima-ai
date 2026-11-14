@@ -1,6 +1,6 @@
 # Sparkle
 
-Dust's design system, published as `@dust-tt/sparkle` and documented through Storybook.
+Uday's design system, published as `@uday-tt/sparkle` and documented through Storybook.
 
 ## Build icons
 

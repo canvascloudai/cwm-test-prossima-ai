@@ -16,6 +16,8 @@ import {
 } from "@app/types/pod_file_tab";
 import { isCustomResourceIconType } from "@app/types/resources_icon_names";
 import type { LightWorkspaceType } from "@app/types/user";
+import { plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   ActionIcons,
   Button,
@@ -33,13 +35,11 @@ import {
   PopoverRoot,
   PopoverTrigger,
   XClose,
-} from "@dust-tt/sparkle";
-import { plural } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import type { DragEvent } from "react";
 import { useMemo, useState } from "react";
 
-const POD_TAB_DRAG_MIME = "application/x-dust-pod-tab-path";
+const POD_TAB_DRAG_MIME = "application/x-uday-pod-tab-path";
 
 interface PodTabsCustomizationSectionProps {
   owner: LightWorkspaceType;

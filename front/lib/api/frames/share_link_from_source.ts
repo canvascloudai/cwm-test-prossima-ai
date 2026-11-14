@@ -1,11 +1,11 @@
 import path from "node:path";
 
-import { DustFileSystem } from "@app/lib/api/file_system";
+import { UdayFileSystem } from "@app/lib/api/file_system";
 import type { Authenticator } from "@app/lib/auth";
 import { FileResource } from "@app/lib/resources/file_resource";
 import { FRAME_MANIFEST_FILE } from "@app/types/api/frame_manifest";
 import type { ConversationWithoutContentType } from "@app/types/assistant/conversation";
-import type { DustFileSystemError } from "@app/types/file_system";
+import type { UdayFileSystemError } from "@app/types/file_system";
 import type { FileShareScope } from "@app/types/files";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
@@ -25,7 +25,7 @@ export class FrameShareLinkError extends Error {
 }
 
 export type GetFrameShareLinkFromSourceError =
-  | DustFileSystemError
+  | UdayFileSystemError
   | FrameShareLinkError;
 
 function shareLinkError(
@@ -71,7 +71,7 @@ export async function getFrameShareLinkFromSource(
     );
   }
 
-  const sourcePath = DustFileSystem.normalizeScopedPath(sourceDirectoryPath);
+  const sourcePath = UdayFileSystem.normalizeScopedPath(sourceDirectoryPath);
   if (
     !sourcePath ||
     !sourcePath.includes("/") ||
@@ -84,12 +84,12 @@ export async function getFrameShareLinkFromSource(
   }
   const manifestPath = path.posix.join(sourcePath, FRAME_MANIFEST_FILE);
 
-  const fsResult = await DustFileSystem.forConversation(auth, conversation);
+  const fsResult = await UdayFileSystem.forConversation(auth, conversation);
   if (fsResult.isErr()) {
     return new Err(fsResult.error);
   }
-  const dustFs = fsResult.value;
-  const mount = dustFs
+  const udayFs = fsResult.value;
+  const mount = udayFs
     .getMounts()
     .find(
       (candidate) =>
@@ -103,8 +103,8 @@ export async function getFrameShareLinkFromSource(
     );
   }
 
-  const sourceMountFilePath = dustFs.toMountFilePath(sourcePath);
-  const manifestMountFilePath = dustFs.toMountFilePath(manifestPath);
+  const sourceMountFilePath = udayFs.toMountFilePath(sourcePath);
+  const manifestMountFilePath = udayFs.toMountFilePath(manifestPath);
   if (!sourceMountFilePath || !manifestMountFilePath) {
     return shareLinkError("invalid_source", "Invalid Frame source path.");
   }
@@ -129,7 +129,7 @@ export async function getFrameShareLinkFromSource(
   if (!shareInfo) {
     return shareLinkError(
       "not_shared",
-      `No existing share link found for the Frame at ${sourcePath}. Configure sharing in the Dust UI.`
+      `No existing share link found for the Frame at ${sourcePath}. Configure sharing in the Uday UI.`
     );
   }
 

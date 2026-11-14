@@ -19,7 +19,7 @@ import {
   DialogTitle,
   DialogTrigger,
   Label,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import { useEffect, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 

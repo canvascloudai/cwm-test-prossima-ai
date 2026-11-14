@@ -10,7 +10,7 @@ import {
   InfoCircle,
   LinkExternal01,
   Popover,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import { useCallback } from "react";
 
 const getUseResourceHook =

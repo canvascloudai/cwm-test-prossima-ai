@@ -48,7 +48,7 @@ export type CustomModelEndpointType = z.infer<typeof CustomModelEndpointSchema>;
 /**
  * @cc [owner:pmilliotte,label:security;product] custom-models-are-flag-gated
  * Every custom model is parsed with `availableIfOneOf` gated on `CUSTOM_MODEL_FEATURE_FLAG`, which
- * keeps it away from unflagged workspaces. It may run on the Dust-managed key or, with
+ * keeps it away from unflagged workspaces. It may run on the Uday-managed key or, with
  * `useEapKey`, on the dedicated one: BYOK exclusion does not depend on the key (see
  * `custom-models-are-never-byok-reachable`).
  */

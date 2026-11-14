@@ -59,7 +59,7 @@ msgid "Some requests were not processed for this trigger."
 msgstr ""
 
 #: front/components/agent_builder/triggers/RecentWebhookRequests.tsx
-msgid "Contact <0>support@dust.tt</0> to increase the rate limit for this trigger."
+msgid "Contact <0>ashish@prossimatech.com</0> to increase the rate limit for this trigger."
 msgstr ""
 
 #: front/components/agent_builder/triggers/RecentWebhookRequests.tsx
@@ -221,7 +221,7 @@ msgid "Status"
 msgstr ""
 
 #: front/components/agent_builder/triggers/TriggerStatusToggle.tsx
-msgid "This trigger's status is managed by Dust."
+msgid "This trigger's status is managed by Uday."
 msgstr ""
 
 #: front/components/agent_builder/triggers/TriggerStatusToggle.tsx

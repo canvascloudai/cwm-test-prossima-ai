@@ -5,6 +5,7 @@ import { useSpaces } from "@app/lib/swr/spaces";
 import { isManualPodFilesManagementAllowed } from "@app/lib/workspace_policies";
 import { isProjectType, type PodType } from "@app/types/space";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Dialog,
@@ -18,8 +19,7 @@ import {
   ListItem,
   SearchInput,
   Spinner,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 type RefreshPodFiles = () => Promise<void>;

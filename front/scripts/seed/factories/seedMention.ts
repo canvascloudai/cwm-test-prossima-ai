@@ -79,7 +79,7 @@ export async function seedMentions(
       userContextUsername: user.username ?? "dev-user",
       userContextTimezone: "UTC",
       userContextFullName: user.fullName() ?? "Dev User",
-      userContextEmail: user.email ?? "dev@dust.tt",
+      userContextEmail: user.email ?? "dev@prossimatech.com",
       userContextProfilePictureUrl: null,
       userContextOrigin: "web",
       clientSideMCPServerIds: [],

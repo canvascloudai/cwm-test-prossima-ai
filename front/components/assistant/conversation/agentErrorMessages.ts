@@ -103,7 +103,7 @@ const BLOCKED_REASON_DESCRIPTIONS: Record<
   { admin: MessageDescriptor; member: MessageDescriptor }
 > = {
   credits_exhausted: {
-    admin: msg`Your workspace has run out of credits. Purchase more credits to continue using Dust.`,
+    admin: msg`Your workspace has run out of credits. Purchase more credits to continue using Uday.`,
     member: msg`Your workspace has run out of credits. Contact your administrator to purchase more credits.`,
   },
   user_cap_reached: {

@@ -1,6 +1,6 @@
 import type { MCPOAuthUseCase, OAuthProvider } from "@app/types/oauth/lib";
-import { Icon, InfoCircle } from "@dust-tt/sparkle";
 import { Trans } from "@lingui/react/macro";
+import { Icon, InfoCircle } from "@uday-tt/sparkle";
 
 import { NetSuiteSetupInstructions } from "./NetSuiteSetupInstructions";
 import { PowerBiSetupInstructions } from "./PowerBiSetupInstructions";

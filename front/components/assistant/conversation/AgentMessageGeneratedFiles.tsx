@@ -4,6 +4,8 @@ import {
   frameSlideshowContentType,
   isFrameContentType,
 } from "@app/types/files";
+import { msg } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import {
   ActionFrame,
   Avatar,
@@ -12,9 +14,7 @@ import {
   CitationGrid,
   cn,
   Icon,
-} from "@dust-tt/sparkle";
-import { msg } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useVirtuosoMethods } from "@virtuoso.dev/message-list";
 import uniqBy from "lodash/uniqBy";
 import { useMemo } from "react";

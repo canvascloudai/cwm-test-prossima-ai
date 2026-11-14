@@ -3,8 +3,8 @@ import { useAuth } from "@app/lib/auth/AuthContext";
 import { getActiveLocale } from "@app/lib/i18n/active_locale";
 import { formatList } from "@app/lib/i18n/format";
 import {
-  isDustCompanyPlan,
   isEnterprisePlanPrefix,
+  isUdayCompanyPlan,
 } from "@app/lib/plans/plan_codes";
 import { useProgrammaticUsageLimit } from "@app/lib/swr/usage_settings";
 import { useAppStatus } from "@app/lib/swr/useAppStatus";
@@ -15,8 +15,8 @@ import type { ByokModelProviderIdType } from "@app/types/assistant/models/types"
 import { PRETTIFIED_PROVIDER_NAMES } from "@app/types/provider_selection";
 import type { LightWorkspaceType, WorkspaceType } from "@app/types/user";
 import { isAdmin } from "@app/types/user";
-import { cn, LinkWrapper } from "@dust-tt/sparkle";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { cn, LinkWrapper } from "@uday-tt/sparkle";
 import type { VariantProps } from "class-variance-authority";
 import { cva } from "class-variance-authority";
 
@@ -71,20 +71,20 @@ interface AppStatusBannerProps {
 }
 
 function AppStatusBanner({ appStatus }: AppStatusBannerProps) {
-  const { providersStatus, dustStatus } = appStatus;
+  const { providersStatus, udayStatus } = appStatus;
 
-  if (dustStatus) {
+  if (udayStatus) {
     return (
       <StatusBanner
         variant="orange"
-        title={dustStatus.name}
-        description={dustStatus.description}
+        title={udayStatus.name}
+        description={udayStatus.description}
         footer={
           <>
             <Trans>
               Check our{" "}
               <LinkWrapper
-                href={dustStatus.link}
+                href={udayStatus.link}
                 target="_blank"
                 className="underline"
               >
@@ -190,7 +190,7 @@ function SubscriptionPastDueBanner() {
             plan. Connections will be deleted and members will be revoked.
             Details{" "}
             <LinkWrapper
-              href="https://docs.dust.tt/docs/subscriptions#what-happens-when-we-cancel-our-dust-subscription"
+              href="https://uday.prossimatech.com/docs/subscriptions#what-happens-when-we-cancel-our-uday-subscription"
               target="_blank"
               className="underline"
             >
@@ -338,7 +338,7 @@ export function StatusBanners() {
       {appStatus && <AppStatusBanner appStatus={appStatus} />}
       {subscription.paymentFailingSince &&
         isAdmin(owner) &&
-        !isDustCompanyPlan(subscription.plan.code) &&
+        !isUdayCompanyPlan(subscription.plan.code) &&
         !isEnterprisePlanPrefix(subscription.plan.code) && (
           <SubscriptionPastDueBanner />
         )}

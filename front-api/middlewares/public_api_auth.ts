@@ -103,7 +103,7 @@ function applyClientIp(auth: Authenticator, headers: HeaderRecord): void {
  * @cc [owner:avervaet,label:security] user-email-impersonation-fails-closed
  * A system-key request carrying `x-api-user-email` MUST NOT run with the system key's default
  * `admin` role or its workspace-wide groups. When the email resolves to no active member, the
- * request MUST be rejected with a 401, unless it names groups in `X-Dust-Group-Ids`: it then runs
+ * request MUST be rejected with a 401, unless it names groups in `X-Uday-Group-Ids`: it then runs
  * with only those groups and the `user` role.
  */
 export const publicApiAuth = createMiddleware<PublicApiCtx>(
@@ -243,7 +243,7 @@ export const publicApiAuth = createMiddleware<PublicApiCtx>(
       }
     }
 
-    // x-dust-api-key-name: system-key-only usage attribution, see
+    // x-uday-api-key-name: system-key-only usage attribution, see
     // `Authenticator.keyForUsageAttribution`. Must stay after the
     // x-api-user-email exchange above, which rebuilds the Authenticator without
     // carrying the attribution key over.

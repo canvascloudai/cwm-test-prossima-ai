@@ -14,7 +14,7 @@ vi.mock("@app/lib/swr/assistants", () => ({
 
 const owner = { sId: "w_1" } as LightWorkspaceType;
 const USER = { kind: "user", id: "usr_daph", name: "Daph" } as const;
-const AGENT = { kind: "agent", id: "dust", name: "@dust" } as const;
+const AGENT = { kind: "agent", id: "uday", name: "@Uday" } as const;
 
 const avatar = (container: HTMLElement) => {
   const element = container.firstElementChild;
@@ -75,7 +75,7 @@ describe("CommentAuthorAvatar", () => {
   it("shows the picture of an agent the viewer can list", () => {
     vi.mocked(useUnifiedAgentConfigurations).mockReturnValue({
       agentConfigurations: [
-        { sId: "dust", pictureUrl: "https://example.com/dust.png" },
+        { sId: "uday", pictureUrl: "https://example.com/uday.png" },
       ],
       isLoading: false,
     } as unknown as ReturnType<typeof useUnifiedAgentConfigurations>);
@@ -85,7 +85,7 @@ describe("CommentAuthorAvatar", () => {
     );
 
     expect(container.querySelector("img")?.getAttribute("src")).toBe(
-      "https://example.com/dust.png"
+      "https://example.com/uday.png"
     );
   });
 

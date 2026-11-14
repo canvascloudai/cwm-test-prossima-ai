@@ -3,8 +3,8 @@ import { formatCredits } from "@app/lib/client/credits";
 import { formatTimestampToFriendlyDate } from "@app/lib/client/friendly_date";
 import { usePokeTopUpsHistory } from "@app/poke/swr/credits";
 import type { WorkspaceType } from "@app/types/user";
-import { AlertCircle, ContentMessage } from "@dust-tt/sparkle";
 import type { ColumnDef } from "@tanstack/react-table";
+import { AlertCircle, ContentMessage } from "@uday-tt/sparkle";
 import { useMemo } from "react";
 
 interface PokeTopUpsHistoryTableProps {

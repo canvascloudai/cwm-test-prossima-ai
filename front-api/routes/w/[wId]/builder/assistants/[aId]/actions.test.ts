@@ -68,7 +68,7 @@ describe("GET /api/w/:wId/builder/assistants/:aId/actions", () => {
   it("returns not found for a global agent", async () => {
     const { workspace } = await createPrivateApiMockRequest({ role: "user" });
 
-    const response = await getActions(workspace, GLOBAL_AGENTS_SID.DUST);
+    const response = await getActions(workspace, GLOBAL_AGENTS_SID.UDAY);
 
     expect(response.status).toBe(404);
   });

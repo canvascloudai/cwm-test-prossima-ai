@@ -1,4 +1,4 @@
-Sparkle is Dust's design system: a published npm package (`@dust-tt/sparkle`) of React
+Sparkle is Uday's design system: a published npm package (`@uday-tt/sparkle`) of React
 components, icons, and logos, documented and tested through Storybook.
 
 # Layout
@@ -29,7 +29,7 @@ those two pages — so any export, sync or audit tooling must be scoped to them.
 
 Always ignore the `WIP` page. It holds drafts and explorations, and nine of its component names
 deliberately duplicate icons already published on `Custom Icons` / `Shelve Icons` (`list-select`,
-`shapes`, `tag-block`, `dot`, `fire`, `list-add`, `shapes-plus`, `intersect-dust`, `folder-table`),
+`shapes`, `tag-block`, `dot`, `fire`, `list-add`, `shapes-plus`, `intersect-uday`, `folder-table`),
 so including it yields duplicate names and draft artwork. Several of its names are also still
 off-convention (`actionStore`, `RobotIcon`, `folderOpen`). `Playground`, `OldIcons` and `Cover` hold
 no components at all.
@@ -80,7 +80,7 @@ exception lives in `svgr-v2-stroke-icon-template.js`.
 
 ## Regenerating
 
-`./build_icons.sh` deletes `src/icons/v2-stroke` and `src/logo/dust` outright, clears the
+`./build_icons.sh` deletes `src/icons/v2-stroke` and `src/logo/uday` outright, clears the
 generated files in `src/logo/platforms` individually so hand-authored `registry.ts` survives,
 then regenerates each from its SVG source directory and runs `oxlint --fix` and `oxfmt` on them. Any generated
 module without a matching SVG source is therefore destroyed by a build. Before running it, confirm
@@ -155,7 +155,7 @@ than patching the output, and keep the Figma name, the SVG filename and the expo
 
 Platform logos are brand marks: a fixed ink colour on a coloured or light chip. They must never
 resolve to `currentColor`. `svgr.config.js` rewrites black to `currentColor`, which is right for
-stroke icons and the two Dust mono logos but would leave these marks invisible against their own
+stroke icons and the two Uday mono logos but would leave these marks invisible against their own
 chip in dark mode, so the platforms line in `build_icons.sh` passes `--no-runtime-config` and
 repeats that config's other options explicitly. Do not drop the flag, and do not add a
 `replaceAttrValues` entry covering platforms.

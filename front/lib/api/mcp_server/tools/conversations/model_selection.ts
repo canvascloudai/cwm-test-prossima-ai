@@ -1,7 +1,7 @@
 import { ModelSelectionSchema } from "@app/types/assistant/models/types";
 
 /**
- * Optional per-message model + reasoning-effort override for Dust MCP tools that
+ * Optional per-message model + reasoning-effort override for Uday MCP tools that
  * post a user message. Same shape as the public API `modelSelection` field.
  */
 export const mcpModelSelectionInputSchema = ModelSelectionSchema.describe(

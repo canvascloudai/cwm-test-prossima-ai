@@ -1,6 +1,6 @@
 import {
-  isCollabSessionWriteError,
   type CollabSessionWriteError,
+  isCollabSessionWriteError,
 } from "@app/lib/api/collab/write_through_session";
 import config from "@app/lib/api/config";
 import {
@@ -8,7 +8,7 @@ import {
   validateMarkdownCommentsForWrite,
 } from "@app/lib/api/documents/comment_signatures";
 import { writeFileContentThroughCollabSession } from "@app/lib/api/documents/file_api_write";
-import { DustFileSystem } from "@app/lib/api/file_system/dust_file_system";
+import { UdayFileSystem } from "@app/lib/api/file_system/uday_file_system";
 import {
   convertCanonicalFileToPdf,
   deleteCanonicalFile,
@@ -33,16 +33,16 @@ import {
   isFolderExtractError,
   MAX_ARCHIVE_UPLOAD_SIZE_BYTES,
 } from "@app/lib/api/files/folder_extract";
-import { requestDustProjectIncrementalSyncForScopedPath } from "@app/lib/api/projects/request_incremental_sync";
+import { requestUdayProjectIncrementalSyncForScopedPath } from "@app/lib/api/projects/request_incremental_sync";
 import type { PostExtractArchiveResponseBody } from "@app/types/api/file_system/types";
 import type { APIErrorWithContentfulStatusCode } from "@app/types/error";
-import type { DustFileSystemError } from "@app/types/file_system";
+import type { UdayFileSystemError } from "@app/types/file_system";
 import {
-  DUST_FILE_CAN_WRITE_HEADER,
-  DUST_FILE_CONTENT_TYPE_HEADER,
-  DUST_FILE_ID_HEADER,
-  DUST_FILE_REVISION_HEADER,
   FileRevisionSchema,
+  UDAY_FILE_CAN_WRITE_HEADER,
+  UDAY_FILE_CONTENT_TYPE_HEADER,
+  UDAY_FILE_ID_HEADER,
+  UDAY_FILE_REVISION_HEADER,
 } from "@app/types/files";
 import { assertNever } from "@app/types/shared/utils/assert_never";
 import { readableToReadableStream } from "@app/types/shared/utils/streams";
@@ -61,7 +61,7 @@ import { z } from "zod";
 import { fromError } from "zod-validation-error";
 
 const RevisionHeaderSchema = z.object({
-  "x-dust-if-revision-match": FileRevisionSchema.optional(),
+  "x-uday-if-revision-match": FileRevisionSchema.optional(),
 });
 
 const ParamsSchema = z.object({
@@ -78,18 +78,18 @@ const ParamsSchema = z.object({
  *   PATCH  /api/w/:wId/files/path/{...canonicalPath}  { action:"rename", fileName }
  *   PATCH  /api/w/:wId/files/path/{...canonicalPath}  { action:"move",   dest }
  *   POST   /api/w/:wId/files/path/{...canonicalPath}?action=extract    expand a ZIP into the folder
- *   PUT    /api/w/:wId/files/path/{...canonicalPath}                    replace text or JSON content, optional X-Dust-If-Revision-Match
+ *   PUT    /api/w/:wId/files/path/{...canonicalPath}                    replace text or JSON content, optional X-Uday-If-Revision-Match
  *   DELETE /api/w/:wId/files/path/{...canonicalPath}
  *
- * Raw GCS reads return X-Dust-File-Revision for exactly the streamed bytes. PUT accepts
- * that revision in X-Dust-If-Revision-Match and returns 412 on a revision mismatch.
- * Successful GCS writes return their new X-Dust-File-Revision. Revisions are unquoted
+ * Raw GCS reads return X-Uday-File-Revision for exactly the streamed bytes. PUT accepts
+ * that revision in X-Uday-If-Revision-Match and returns 412 on a revision mismatch.
+ * Successful GCS writes return their new X-Uday-File-Revision. Revisions are unquoted
  * positive generation strings, independent of HTTP ETags. Backends without revision
  * support reject conditional writes.
- * GET and HEAD expose current mount write permission in X-Dust-File-Can-Write.
+ * GET and HEAD expose current mount write permission in X-Uday-File-Can-Write.
  * A PUT of a Markdown file bringing a comment the server did not sign for the caller is refused.
  * While a live session holds a Markdown file, a PUT goes through the session instead of the file
- * and returns no revision; one with X-Dust-If-Revision-Match returns 412.
+ * and returns no revision; one with X-Uday-If-Revision-Match returns 412.
  */
 const app = workspaceApp();
 
@@ -153,9 +153,9 @@ async function resolveFs(
   }
 
   const auth = ctx.get("auth");
-  const fsResult = await DustFileSystem.fromScopedPath(auth, canonicalPath);
+  const fsResult = await UdayFileSystem.fromScopedPath(auth, canonicalPath);
   if (fsResult.isErr()) {
-    return { fs: null, err: apiError(ctx, mapDustFsError(fsResult.error)) };
+    return { fs: null, err: apiError(ctx, mapUdayFsError(fsResult.error)) };
   }
 
   return { fs: fsResult.value, err: null };
@@ -165,7 +165,7 @@ function mapFolderArchiveError(
   error: FolderArchivePlanError
 ): APIErrorWithContentfulStatusCode {
   if (!isFolderArchiveError(error)) {
-    return mapDustFsError(error);
+    return mapUdayFsError(error);
   }
 
   const { code } = error;
@@ -208,14 +208,14 @@ async function handleFolderArchiveRequest(
   canonicalPath: string,
   { headOnly }: { headOnly: boolean }
 ) {
-  const { fs: dustFs, err } = await resolveFs(ctx, canonicalPath, {
+  const { fs: udayFs, err } = await resolveFs(ctx, canonicalPath, {
     allowMountRoot: true,
   });
   if (err) {
     return err;
   }
 
-  const planResult = await planFolderArchive(dustFs, canonicalPath);
+  const planResult = await planFolderArchive(udayFs, canonicalPath);
   if (planResult.isErr()) {
     return apiError(ctx, mapFolderArchiveError(planResult.error));
   }
@@ -233,7 +233,7 @@ async function handleFolderArchiveRequest(
     return new Response(null, { status: 200, headers });
   }
 
-  return new Response(streamFolderArchive(dustFs, planResult.value), {
+  return new Response(streamFolderArchive(udayFs, planResult.value), {
     status: 200,
     headers,
   });
@@ -244,14 +244,14 @@ async function handleHeadRequest(
   canonicalPath: string
 ) {
   const auth = ctx.get("auth");
-  const { fs: dustFs, err } = await resolveFs(ctx, canonicalPath);
+  const { fs: udayFs, err } = await resolveFs(ctx, canonicalPath);
   if (err) {
     return err;
   }
 
-  const statResult = await dustFs.stat(canonicalPath);
+  const statResult = await udayFs.stat(canonicalPath);
   if (statResult.isErr()) {
-    return apiError(ctx, mapDustFsError(statResult.error));
+    return apiError(ctx, mapUdayFsError(statResult.error));
   }
   if (!statResult.value) {
     return apiError(ctx, {
@@ -262,20 +262,20 @@ async function handleHeadRequest(
 
   const linkedFileResource = await fetchLinkedFileResource(
     auth,
-    dustFs,
+    udayFs,
     canonicalPath
   );
   const headers: Record<string, string> = {
     "Content-Type": statResult.value.contentType,
     "Content-Length": String(statResult.value.sizeBytes),
-    [DUST_FILE_CAN_WRITE_HEADER]: String(
-      dustFs.checkWriteAccess(canonicalPath).isOk()
+    [UDAY_FILE_CAN_WRITE_HEADER]: String(
+      udayFs.checkWriteAccess(canonicalPath).isOk()
     ),
     "X-Content-Type-Options": "nosniff",
   };
   if (linkedFileResource) {
-    headers[DUST_FILE_ID_HEADER] = linkedFileResource.sId;
-    headers[DUST_FILE_CONTENT_TYPE_HEADER] = linkedFileResource.contentType;
+    headers[UDAY_FILE_ID_HEADER] = linkedFileResource.sId;
+    headers[UDAY_FILE_CONTENT_TYPE_HEADER] = linkedFileResource.contentType;
   }
 
   return new Response(null, {
@@ -301,7 +301,7 @@ app.get("/:canonicalPath{.+}", validate("param", ParamsSchema), async (ctx) => {
   }
 
   const auth = ctx.get("auth");
-  const { fs: dustFs, err } = await resolveFs(ctx, canonicalPath);
+  const { fs: udayFs, err } = await resolveFs(ctx, canonicalPath);
   if (err) {
     return err;
   }
@@ -324,7 +324,7 @@ app.get("/:canonicalPath{.+}", validate("param", ParamsSchema), async (ctx) => {
     }
 
     const conversionResult = await convertCanonicalFileToPdf(
-      dustFs,
+      udayFs,
       canonicalPath,
       rendererUrl
     );
@@ -381,7 +381,7 @@ app.get("/:canonicalPath{.+}", validate("param", ParamsSchema), async (ctx) => {
 
   // ?thumbnail=1 serves the resized/processed version (images only).
   if (thumbnail && thumbnail !== "0") {
-    const thumbResult = await streamThumbnail(auth, dustFs, canonicalPath);
+    const thumbResult = await streamThumbnail(auth, udayFs, canonicalPath);
     if (thumbResult.isErr()) {
       const e = thumbResult.error;
       switch (e.code) {
@@ -423,9 +423,9 @@ app.get("/:canonicalPath{.+}", validate("param", ParamsSchema), async (ctx) => {
   }
 
   // Normal inline or attachment stream.
-  const readResult = await readCanonicalFileContent(dustFs, canonicalPath);
+  const readResult = await readCanonicalFileContent(udayFs, canonicalPath);
   if (readResult.isErr()) {
-    return apiError(ctx, mapDustFsError(readResult.error));
+    return apiError(ctx, mapUdayFsError(readResult.error));
   }
   if (!readResult.value) {
     return apiError(ctx, {
@@ -438,12 +438,12 @@ app.get("/:canonicalPath{.+}", validate("param", ParamsSchema), async (ctx) => {
   const headers: Record<string, string> = {
     "Content-Type": contentType,
     "X-Content-Type-Options": "nosniff",
-    [DUST_FILE_CAN_WRITE_HEADER]: String(
-      dustFs.checkWriteAccess(canonicalPath).isOk()
+    [UDAY_FILE_CAN_WRITE_HEADER]: String(
+      udayFs.checkWriteAccess(canonicalPath).isOk()
     ),
   };
   if (revision !== undefined) {
-    headers[DUST_FILE_REVISION_HEADER] = revision;
+    headers[UDAY_FILE_REVISION_HEADER] = revision;
     headers["Cache-Control"] = "private, no-cache";
   }
 
@@ -468,7 +468,7 @@ app.patch(
   async (ctx) => {
     const auth = ctx.get("auth");
     const { canonicalPath } = ctx.req.valid("param");
-    const { fs: dustFs, err } = await resolveFs(ctx, canonicalPath);
+    const { fs: udayFs, err } = await resolveFs(ctx, canonicalPath);
     if (err) {
       return err;
     }
@@ -503,12 +503,12 @@ app.patch(
       case "rename": {
         const renameResult = await renameCanonicalFile(
           auth,
-          dustFs,
+          udayFs,
           canonicalPath,
           data.fileName
         );
         if (renameResult.isErr()) {
-          return apiError(ctx, mapDustFsError(renameResult.error));
+          return apiError(ctx, mapUdayFsError(renameResult.error));
         }
         break;
       }
@@ -519,12 +519,12 @@ app.patch(
         }
         const moveResult = await moveCanonicalFile(
           auth,
-          dustFs,
+          udayFs,
           canonicalPath,
           data.dest
         );
         if (moveResult.isErr()) {
-          return apiError(ctx, mapDustFsError(moveResult.error));
+          return apiError(ctx, mapUdayFsError(moveResult.error));
         }
         break;
       }
@@ -694,7 +694,7 @@ app.post(
     }
 
     // The destination is a folder, so a bare mount root is a valid target.
-    const { fs: dustFs, err } = await resolveFs(ctx, canonicalPath, {
+    const { fs: udayFs, err } = await resolveFs(ctx, canonicalPath, {
       allowMountRoot: true,
     });
     if (err) {
@@ -718,7 +718,7 @@ app.post(
     }
 
     const extractResult = await extractArchiveToFolder(
-      dustFs,
+      udayFs,
       canonicalPath,
       Buffer.from(archiveBuffer)
     );
@@ -728,11 +728,11 @@ app.post(
         ctx,
         isFolderExtractError(error)
           ? mapFolderExtractError(error)
-          : mapDustFsError(error)
+          : mapUdayFsError(error)
       );
     }
 
-    requestDustProjectIncrementalSyncForScopedPath(auth, canonicalPath);
+    requestUdayProjectIncrementalSyncForScopedPath(auth, canonicalPath);
 
     const body: PostExtractArchiveResponseBody = extractResult.value;
 
@@ -749,7 +749,7 @@ app.put(
   async (ctx) => {
     const auth = ctx.get("auth");
     const { canonicalPath } = ctx.req.valid("param");
-    const { fs: dustFs, err } = await resolveFs(ctx, canonicalPath);
+    const { fs: udayFs, err } = await resolveFs(ctx, canonicalPath);
     if (err) {
       return err;
     }
@@ -786,11 +786,11 @@ app.put(
     }
 
     const content = new Uint8Array(contentBuffer);
-    const ifRevisionMatch = ctx.req.valid("header")["x-dust-if-revision-match"];
+    const ifRevisionMatch = ctx.req.valid("header")["x-uday-if-revision-match"];
 
     const live = await writeFileContentThroughCollabSession(
       auth,
-      dustFs,
+      udayFs,
       canonicalPath,
       {
         content,
@@ -814,7 +814,7 @@ app.put(
     // gets a revision binding it to what was checked.
     const markdownCheck = await validateMarkdownCommentsForWrite(
       auth,
-      dustFs,
+      udayFs,
       canonicalPath,
       content,
       ctx.req.header("content-type") ?? undefined
@@ -827,7 +827,7 @@ app.put(
     // A Markdown write is conditional on the revision its comments were validated against.
     const writeResult = await writeCanonicalFileContent(
       auth,
-      dustFs,
+      udayFs,
       canonicalPath,
       content,
       ctx.req.header("content-type") ?? undefined,
@@ -875,14 +875,14 @@ app.put(
             return assertNever(code);
         }
       }
-      return apiError(ctx, mapDustFsError(error));
+      return apiError(ctx, mapUdayFsError(error));
     }
 
     return new Response(null, {
       status: writeResult.value.created ? 201 : 200,
       headers:
         writeResult.value.revision !== undefined
-          ? { [DUST_FILE_REVISION_HEADER]: writeResult.value.revision }
+          ? { [UDAY_FILE_REVISION_HEADER]: writeResult.value.revision }
           : undefined,
     });
   }
@@ -894,24 +894,24 @@ app.delete(
   async (ctx) => {
     const auth = ctx.get("auth");
     const { canonicalPath } = ctx.req.valid("param");
-    const { fs: dustFs, err } = await resolveFs(ctx, canonicalPath);
+    const { fs: udayFs, err } = await resolveFs(ctx, canonicalPath);
     if (err) {
       return err;
     }
 
-    const deleteResult = await deleteCanonicalFile(auth, dustFs, canonicalPath);
+    const deleteResult = await deleteCanonicalFile(auth, udayFs, canonicalPath);
     if (deleteResult.isErr()) {
-      return apiError(ctx, mapDustFsError(deleteResult.error));
+      return apiError(ctx, mapUdayFsError(deleteResult.error));
     }
 
-    requestDustProjectIncrementalSyncForScopedPath(auth, canonicalPath);
+    requestUdayProjectIncrementalSyncForScopedPath(auth, canonicalPath);
 
     return new Response(null, { status: 204 });
   }
 );
 
-function mapDustFsError(
-  err: DustFileSystemError
+function mapUdayFsError(
+  err: UdayFileSystemError
 ): APIErrorWithContentfulStatusCode {
   switch (err.code) {
     case "not_found":

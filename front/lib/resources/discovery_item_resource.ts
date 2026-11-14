@@ -1,5 +1,5 @@
 import type { Authenticator } from "@app/lib/auth";
-import { DustError } from "@app/lib/error";
+import { UdayError } from "@app/lib/error";
 import { AgentResource } from "@app/lib/resources/agent_resource";
 import { enrichWithRecentAuthors } from "@app/lib/resources/agent_resource_serialization";
 import { BaseResource } from "@app/lib/resources/base_resource";
@@ -150,7 +150,8 @@ function resolvedDiscoveryItem(
   }
 }
 
-export interface DiscoveryItemResource extends ReadonlyAttributesType<GroupPinnedItemModel> {}
+export interface DiscoveryItemResource
+  extends ReadonlyAttributesType<GroupPinnedItemModel> {}
 
 export class DiscoveryItemResource extends BaseResource<GroupPinnedItemModel> {
   static model: ModelStaticWorkspaceAware<GroupPinnedItemModel> =
@@ -433,7 +434,7 @@ export class DiscoveryItemResource extends BaseResource<GroupPinnedItemModel> {
   ): Promise<
     Result<
       ResolvedDiscoveryItem,
-      DustError<
+      UdayError<
         // The pinned item itself is malformed: position, type or id.
         | "invalid_request_error"
         | "discovery_pin_target_not_found"
@@ -472,7 +473,7 @@ export class DiscoveryItemResource extends BaseResource<GroupPinnedItemModel> {
       !hasReadableDiscoveryTarget(auth, item, agentsById, skillsById)
     ) {
       return new Err(
-        new DustError(
+        new UdayError(
           "discovery_pin_target_not_found",
           "Pinned discovery items must reference an active visible agent or an active skill in this workspace."
         )
@@ -483,7 +484,7 @@ export class DiscoveryItemResource extends BaseResource<GroupPinnedItemModel> {
     ]);
     if (!groupCanReadTarget) {
       return new Err(
-        new DustError(
+        new UdayError(
           "discovery_pin_target_not_readable_by_group",
           "This group can't open this agent or skill. In Space settings, add the group to each restricted space it uses, or pin it for a group that already has access."
         )
@@ -500,12 +501,12 @@ export class DiscoveryItemResource extends BaseResource<GroupPinnedItemModel> {
       });
       if (!group) {
         return new Err(
-          new DustError("group_not_found", "Group not found in this workspace.")
+          new UdayError("group_not_found", "Group not found in this workspace.")
         );
       }
       if (group.kind === "regular_auto") {
         return new Err(
-          new DustError(
+          new UdayError(
             "discovery_pin_group_not_supported",
             "Pinned discovery items cannot target regular_auto groups."
           )
@@ -540,7 +541,7 @@ export class DiscoveryItemResource extends BaseResource<GroupPinnedItemModel> {
       );
       if (!resolved) {
         return new Err(
-          new DustError(
+          new UdayError(
             "discovery_pin_target_not_found",
             "Pinned discovery items must reference an active visible agent or an active skill in this workspace."
           )
@@ -562,7 +563,7 @@ export class DiscoveryItemResource extends BaseResource<GroupPinnedItemModel> {
       transaction?: Transaction;
     }
   ): Promise<
-    Result<number, DustError<"invalid_request_error" | "unauthorized">>
+    Result<number, UdayError<"invalid_request_error" | "unauthorized">>
   > {
     if (!isPinnedPosition(position)) {
       return invalidPositionError();
@@ -690,14 +691,14 @@ function requestedSpaceModelIdsForTarget(
 
 function validatePinnedItem(
   item: PinnedDiscoveryItemInput
-): Result<undefined, DustError<"invalid_request_error">> {
+): Result<undefined, UdayError<"invalid_request_error">> {
   if (!isPinnedPosition(item.position)) {
     return invalidPositionError();
   }
 
   if (!GROUP_PINNED_ITEM_TYPES.includes(item.type)) {
     return new Err(
-      new DustError(
+      new UdayError(
         "invalid_request_error",
         "Discovery item type must be agent or skill."
       )
@@ -706,16 +707,16 @@ function validatePinnedItem(
 
   if (item.itemId.length === 0) {
     return new Err(
-      new DustError("invalid_request_error", "Discovery item ID is required.")
+      new UdayError("invalid_request_error", "Discovery item ID is required.")
     );
   }
 
   return new Ok(undefined);
 }
 
-function invalidPositionError(): Err<DustError<"invalid_request_error">> {
+function invalidPositionError(): Err<UdayError<"invalid_request_error">> {
   return new Err(
-    new DustError(
+    new UdayError(
       "invalid_request_error",
       `Pinned discovery item positions must be integers between 0 and ${
         MAX_GROUP_PINNED_ITEMS - 1
@@ -737,9 +738,9 @@ async function canManagePinsForGroup(
   return (await auth.listPrincipalGroupModelIds()).includes(groupModelId);
 }
 
-function unauthorizedPinMutation(): Err<DustError<"unauthorized">> {
+function unauthorizedPinMutation(): Err<UdayError<"unauthorized">> {
   return new Err(
-    new DustError(
+    new UdayError(
       "unauthorized",
       "Only workspace admins, or managers who belong to the group, can manage pinned discovery items."
     )

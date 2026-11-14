@@ -15,7 +15,6 @@ import {
   ConversationalSuggestionCard,
   RestrictedSuggestionCard,
 } from "@app/components/markdown/suggestion/ConversationalSuggestionCard";
-import { makeDirective } from "@app/components/markdown/suggestion/suggestionDirective";
 import {
   AgentTargetPill,
   SkillTargetPill,
@@ -25,6 +24,7 @@ import {
   AgentSuggestionsDiff,
   SkillSuggestionsDiff,
 } from "@app/components/markdown/suggestion/SuggestionTargetSection";
+import { makeDirective } from "@app/components/markdown/suggestion/suggestionDirective";
 import {
   trackSuggestionCardDecision,
   trackSuggestionDetailsOpen,
@@ -39,10 +39,10 @@ import type { SuggestionBatchReviewState } from "@app/types/api/assistant/sugges
 import type { BatchSuggestionType } from "@app/types/suggestions/batch_suggestion";
 import { isCreateSkillSuggestion } from "@app/types/suggestions/skill_suggestion";
 import type { LightWorkspaceType } from "@app/types/user";
-import { LoadingBlock } from "@dust-tt/sparkle";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import { LoadingBlock } from "@uday-tt/sparkle";
 import groupBy from "lodash/groupBy";
 import type { ReactNode } from "react";
 import { useState } from "react";

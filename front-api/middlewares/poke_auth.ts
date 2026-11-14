@@ -4,7 +4,7 @@ import {
   resolveCloudflareAccessToken,
   verifyCloudflareAccessJwt,
 } from "@app/lib/api/poke/cloudflare_access";
-import { Authenticator, isDustInternalEmail } from "@app/lib/auth";
+import { Authenticator, isUdayInternalEmail } from "@app/lib/auth";
 import { ALL_ROLES } from "@app/lib/poke/roles";
 import logger from "@app/logger/logger";
 import { isDevelopment } from "@app/types/shared/env";
@@ -20,13 +20,13 @@ import { createMiddleware } from "hono/factory";
  * workspace-scoped routes layer `withPokeWorkspace` on top.
  *
  * Prefers a validated Cloudflare Access JWT (`Cf-Access-Jwt-Assertion` /
- * `CF_Authorization`) so poke operators do not need a provisioned Dust user
- * with `isDustSuperUser` on every deployment. Outside development, a missing
+ * `CF_Authorization`) so poke operators do not need a provisioned Uday user
+ * with `isUdaySuperUser` on every deployment. Outside development, a missing
  * Access token is rejected. In development only, falls back to the WorkOS
  * super-user session path when no Access token is present.
  *
  * Super-user privilege is an Authenticator flag set only by poke factories
- * (`fromDustSuperUser` / `fromSuperUserSession`), not by the DB column alone.
+ * (`fromUdaySuperUser` / `fromSuperUserSession`), not by the DB column alone.
  */
 export const pokeAuth = createMiddleware<PokeCtx>(async (ctx, next) => {
   const accessConfig = getCloudflareAccessConfig();
@@ -49,12 +49,12 @@ export const pokeAuth = createMiddleware<PokeCtx>(async (ctx, next) => {
 
     // Note: we should maybe remove this check and fully trust the Cloudflare Access token.
     // Kept for now to be symmetric with the WorkOS fallback.
-    if (!isDustInternalEmail(identity.email)) {
+    if (!isUdayInternalEmail(identity.email)) {
       logger.warn(
         {
           email: identity.email,
         },
-        "[Poke Auth] Cloudflare Access token user is not a Dust internal email"
+        "[Poke Auth] Cloudflare Access token user is not a Uday internal email"
       );
       return apiError(ctx, {
         status_code: 401,
@@ -65,7 +65,7 @@ export const pokeAuth = createMiddleware<PokeCtx>(async (ctx, next) => {
       });
     }
 
-    const auth = await Authenticator.fromDustSuperUser({
+    const auth = await Authenticator.fromUdaySuperUser({
       pokePrincipal: {
         email: identity.email,
         name: identity.name,
@@ -98,9 +98,9 @@ export const pokeAuth = createMiddleware<PokeCtx>(async (ctx, next) => {
       }
 
       const user = await Authenticator.userFromSession(sessionResult);
-      // WorkOS fallback still requires a provisioned Dust user
+      // WorkOS fallback still requires a provisioned Uday user
       if (user) {
-        const auth = await Authenticator.fromDustSuperUser({ user });
+        const auth = await Authenticator.fromUdaySuperUser({ user });
         logger.info(
           {
             userId: user.sId,
@@ -149,7 +149,7 @@ export const withPokeWorkspace = createMiddleware<PokeCtx>(
     }
 
     const current = ctx.get("auth");
-    const auth = await Authenticator.fromDustSuperUser({
+    const auth = await Authenticator.fromUdaySuperUser({
       user: current.user(),
       wId,
       pokePrincipal: current.getPokePrincipal(),

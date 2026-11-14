@@ -10,7 +10,7 @@ import {
   assertNeverAndIgnore,
 } from "@app/types/shared/utils/assert_never";
 import type { EnrichedSpaceType } from "@app/types/space";
-import type { BreadcrumbsItem } from "@dust-tt/sparkle";
+import type { BreadcrumbsItem } from "@uday-tt/sparkle";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 
 // Pods only expose connected data, so the browser skips their category level; that level is

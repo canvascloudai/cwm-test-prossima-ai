@@ -35,13 +35,13 @@ describe("agent message feedback copy", () => {
         await getNotificationI18n("en-US"),
         counts
       )
-    ).toBe("[Dust] 1 feedback on your agents (👍 1 - 👎 0)");
+    ).toBe("[Uday] 1 feedback on your agents (👍 1 - 👎 0)");
     expect(
       buildAgentMessageFeedbackDigestSubject(
         await getNotificationI18n("fr-FR"),
         { ...counts, feedbackCount: 2, negativeCount: 1 }
       )
-    ).toBe("[Dust] 2 retours sur vos agents (👍 1 - 👎 1)");
+    ).toBe("[Uday] 2 retours sur vos agents (👍 1 - 👎 1)");
   });
 
   it("renders the digest email in French", async () => {

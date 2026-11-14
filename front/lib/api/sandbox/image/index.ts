@@ -17,7 +17,7 @@ export function getToolsForProvider(
   _auth: Authenticator,
   providerId: ModelProviderIdType
 ): Result<readonly ToolEntry[], Error> {
-  const imageResult = getSandboxImageFromRegistry({ name: "dust-base" });
+  const imageResult = getSandboxImageFromRegistry({ name: "uday-base" });
   if (imageResult.isErr()) {
     return new Err(new Error("Default sandbox image not found in registry"));
   }
@@ -56,7 +56,7 @@ function withDevImageId(image: SandboxImage): SandboxImage {
 export function getSandboxImage(
   _auth?: Authenticator
 ): Result<SandboxImage, Error> {
-  const imageResult = getSandboxImageFromRegistry({ name: "dust-base" });
+  const imageResult = getSandboxImageFromRegistry({ name: "uday-base" });
   if (imageResult.isErr()) {
     return imageResult;
   }
@@ -71,7 +71,7 @@ export function getSandboxImage(
   // forwarder + tearing down in-sandbox nftables in tools/index.ts.
   // Required when SBX_DEV_FRONT_URL points at a local tunnel: agent-proxied
   // traffic otherwise goes through the cloud egress proxy (default allowlist
-  // dust.tt only), which closes the connection and surfaces as TLS EOF in dsbx.
+  // uday.prossimatech.com only), which closes the connection and surfaces as TLS EOF in dsbx.
   if (config.getSandboxDevUnrestrictedEgress()) {
     return new Ok(image.withNetwork({ mode: "allow_all" }));
   }

@@ -14,7 +14,7 @@ type Translate = (descriptor: MessageDescriptor) => string;
 
 function renderMimeType(mimeType: string) {
   return mimeType
-    .replace("application/vnd.dust.", "")
+    .replace("application/vnd.uday.", "")
     .replace("-", " ")
     .replace(".", " ");
 }

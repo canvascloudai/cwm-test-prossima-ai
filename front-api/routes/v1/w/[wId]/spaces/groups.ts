@@ -1,8 +1,8 @@
 import { SpaceResource } from "@app/lib/resources/space_resource";
-import type { GetAutoGroupIdsForSpacesResponseType } from "@dust-tt/client";
 import { publicApiApp } from "@front-api/middlewares/ctx";
 import { ensureIsSystemKey } from "@front-api/middlewares/ensure_role";
 import { validate } from "@front-api/middlewares/validator";
+import type { GetAutoGroupIdsForSpacesResponseType } from "@uday-tt/client";
 import { z } from "zod";
 
 const GetAutoGroupIdsForSpacesQuerySchema = z.object({

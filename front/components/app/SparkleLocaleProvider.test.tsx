@@ -1,8 +1,8 @@
 import { setFormatLocale } from "@app/lib/i18n/format";
 import { i18n, loadCatalog } from "@app/lib/i18n/i18n";
-import { DataTable, Pagination } from "@dust-tt/sparkle";
-import { preloadSparkleLocale } from "@dust-tt/sparkle/i18n";
 import { act, render, screen } from "@testing-library/react";
+import { DataTable, Pagination } from "@uday-tt/sparkle";
+import { preloadSparkleLocale } from "@uday-tt/sparkle/i18n";
 import { afterEach, describe, expect, it } from "vitest";
 
 // `render` wraps the tree in `I18nProvider` and `SparkleLocaleProvider` (see `vite.i18nSetup.ts`).

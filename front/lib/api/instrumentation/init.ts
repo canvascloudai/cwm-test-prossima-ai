@@ -18,10 +18,10 @@ export function initializeOpenTelemetryInstrumentation({
   serviceName,
 }: {
   serviceName:
-    | "dust-agent-loop"
-    | "dust-front"
-    | "dust-reinforcement"
-    | "dust-project-todo";
+    | "uday-agent-loop"
+    | "uday-front"
+    | "uday-reinforcement"
+    | "uday-project-todo";
 }): void {
   if (!config.isLangfuseEnabled() || provider) {
     return;

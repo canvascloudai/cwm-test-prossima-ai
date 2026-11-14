@@ -4,7 +4,7 @@ import {
   loadCollabSession,
   saveCollabSession,
 } from "@app/lib/api/collab/session_file";
-import { DustFileSystem } from "@app/lib/api/file_system/dust_file_system";
+import { UdayFileSystem } from "@app/lib/api/file_system/uday_file_system";
 import {
   WRITE_CANONICAL_FILE_CONTENT_MAX_BYTES,
   WriteCanonicalFileContentError,
@@ -107,7 +107,7 @@ describe("openCollabAccess and loadCollabSession", () => {
   it("refuse a path with a trailing slash, which a backend may resolve to the file", async () => {
     const { authenticator: auth } = await createResourceTest({});
     const path = await writeUserFile(auth, "notes.md", "# Notes\n");
-    vi.spyOn(DustFileSystem.prototype, "stat").mockResolvedValue(
+    vi.spyOn(UdayFileSystem.prototype, "stat").mockResolvedValue(
       new Ok({ contentType: "text/markdown", sizeBytes: 8 })
     );
 
@@ -127,7 +127,7 @@ describe("openCollabAccess and loadCollabSession", () => {
   it("refuse a directory named like a Markdown file", async () => {
     const { authenticator: auth } = await createResourceTest({});
     const path = await writeUserFile(auth, "notes.md", "# Notes\n");
-    vi.spyOn(DustFileSystem.prototype, "stat").mockResolvedValue(
+    vi.spyOn(UdayFileSystem.prototype, "stat").mockResolvedValue(
       new Ok({ contentType: "application/x-directory", sizeBytes: 0 })
     );
 
@@ -137,7 +137,7 @@ describe("openCollabAccess and loadCollabSession", () => {
   it("refuse a file larger than the file API can write", async () => {
     const { authenticator: auth } = await createResourceTest({});
     const path = await writeUserFile(auth, "notes.md", "# Notes\n");
-    vi.spyOn(DustFileSystem.prototype, "stat").mockResolvedValue(
+    vi.spyOn(UdayFileSystem.prototype, "stat").mockResolvedValue(
       new Ok({
         contentType: "text/markdown",
         sizeBytes: WRITE_CANONICAL_FILE_CONTENT_MAX_BYTES + 1,
@@ -259,7 +259,7 @@ describe("saveCollabSession", () => {
       file: Awaited<ReturnType<typeof loadConversationFile>>["file"],
       text: string
     ) {
-      const written = await file.dustFs.write(
+      const written = await file.udayFs.write(
         file.canonicalPath,
         text,
         "text/markdown"
@@ -273,7 +273,7 @@ describe("saveCollabSession", () => {
       file: Awaited<ReturnType<typeof loadConversationFile>>["file"],
       path: string
     ) {
-      const read = await file.dustFs.readBuffer(path);
+      const read = await file.udayFs.readBuffer(path);
       return read.isOk() && read.value ? read.value.toString("utf8") : null;
     }
 
@@ -370,7 +370,7 @@ describe("saveCollabSession", () => {
 
     it("fails without writing anything when the file was deleted", async () => {
       const { file, lastSave } = await loadConversationFile("# Notes\n");
-      const deleted = await file.dustFs.delete(file.canonicalPath);
+      const deleted = await file.udayFs.delete(file.canonicalPath);
       expect(deleted.isOk()).toBe(true);
 
       const writesBefore = fileStorageMock.saveFileCalls.length;

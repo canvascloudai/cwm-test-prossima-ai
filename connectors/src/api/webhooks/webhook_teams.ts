@@ -31,8 +31,8 @@ import logger from "@connectors/logger/logger";
 import { apiError } from "@connectors/logger/withlogging";
 import type { ConnectorResource } from "@connectors/resources/connector_resource";
 import { DEFAULT_LOCALE } from "@connectors/types/locale";
-import { assertNever } from "@dust-tt/client";
 import type { I18n } from "@lingui/core";
+import { assertNever } from "@uday-tt/client";
 import type { TurnContext } from "botbuilder";
 import {
   CloudAdapter,

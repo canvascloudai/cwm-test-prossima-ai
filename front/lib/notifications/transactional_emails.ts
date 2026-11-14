@@ -38,9 +38,9 @@ export type EmailRecipient = {
 
 /**
  * @cc [owner:Nils-Fedrigo,label:security] external-subscriber-id-namespace
- * Subscriber IDs of recipients without a Dust user MUST start with `EXTERNAL_SUBSCRIBER_ID_PREFIX`
+ * Subscriber IDs of recipients without a Uday user MUST start with `EXTERNAL_SUBSCRIBER_ID_PREFIX`
  * followed by the SHA-256 hex digest of the trimmed, lower-cased address. They MUST NOT embed the
- * raw address and MUST NOT be a possible user sId, so they never resolve to a Dust user.
+ * raw address and MUST NOT be a possible user sId, so they never resolve to a Uday user.
  */
 function makeExternalSubscriberId(email: string): string {
   const digest = createHash("sha256")
@@ -67,7 +67,7 @@ export function emailRecipientFromUser(
 /**
  * @cc [owner:Nils-Fedrigo,label:product;security] recipients-from-addresses
  * Returns one recipient per entry of `emails`, in order. When `UserResource.fetchByEmails` finds a
- * Dust user for the address who is an active member of `workspace` (the most recently updated one
+ * Uday user for the address who is an active member of `workspace` (the most recently updated one
  * if several), the recipient MUST be that user, with their sId as subscriber so the email follows
  * their own locale. Otherwise, including for users of other workspaces only, it MUST be an external
  * subscriber for the trimmed address, with no name.
@@ -129,7 +129,7 @@ export async function emailRecipientsFromWorkspaceAddresses(
 
 /**
  * @cc [owner:Nils-Fedrigo,label:product] dev-internal-recipients-only
- * In development, recipients whose address does not end with `@dust.tt` MUST be dropped (with a
+ * In development, recipients whose address does not end with `@prossimatech.com` MUST be dropped (with a
  * warning) and MUST NOT be sent to Novu.
  */
 function filterRecipientsForEnvironment(
@@ -139,7 +139,9 @@ function filterRecipientsForEnvironment(
   if (!isDevelopment()) {
     return recipients;
   }
-  const internal = recipients.filter((r) => r.email.endsWith("@dust.tt"));
+  const internal = recipients.filter((r) =>
+    r.email.endsWith("@prossimatech.com")
+  );
   if (internal.length < recipients.length) {
     logger.warn(
       { workflowId, droppedCount: recipients.length - internal.length },

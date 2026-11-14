@@ -1,6 +1,6 @@
-import { DustFileSystem } from "@app/lib/api/file_system";
+import { UdayFileSystem } from "@app/lib/api/file_system";
 import type { Authenticator } from "@app/lib/auth";
-import { DustError } from "@app/lib/error";
+import { UdayError } from "@app/lib/error";
 import type { SpaceResource } from "@app/lib/resources/space_resource";
 import { resolveCanonicalScopedPath } from "@app/types/mount_path";
 import type { Result } from "@app/types/shared/result";
@@ -19,7 +19,7 @@ export async function validatePinnedFramePath(
 ): Promise<
   Result<
     string | null,
-    DustError<"invalid_request_error" | "internal_error" | "file_not_found">
+    UdayError<"invalid_request_error" | "internal_error" | "file_not_found">
   >
 > {
   if (pinnedFramePath === null) {
@@ -32,14 +32,14 @@ export async function validatePinnedFramePath(
   });
   if (!normalizedPath) {
     return new Err(
-      new DustError("invalid_request_error", "Invalid pinned frame path.")
+      new UdayError("invalid_request_error", "Invalid pinned frame path.")
     );
   }
 
-  const fsResult = await DustFileSystem.forPod(auth, space);
+  const fsResult = await UdayFileSystem.forPod(auth, space);
   if (fsResult.isErr()) {
     return new Err(
-      new DustError("internal_error", "Failed to initialize file system.")
+      new UdayError("internal_error", "Failed to initialize file system.")
     );
   }
   const fs = fsResult.value;
@@ -47,7 +47,7 @@ export async function validatePinnedFramePath(
   const statResult = await fs.stat(normalizedPath);
   if (statResult.isErr() || !statResult.value) {
     return new Err(
-      new DustError("file_not_found", "Pinned frame file not found.")
+      new UdayError("file_not_found", "Pinned frame file not found.")
     );
   }
 

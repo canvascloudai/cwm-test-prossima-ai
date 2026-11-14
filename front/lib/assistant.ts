@@ -14,7 +14,7 @@ import type { PlanType } from "@app/types/plan";
 import type { RegionType } from "@app/types/region";
 import type { WhitelistableFeature } from "@app/types/shared/feature_flags";
 
-// False if the model requires an on-demand/dust-only feature flag (not GA).
+// False if the model requires an on-demand/uday-only feature flag (not GA).
 // `premium_model_access` is not one: it waives a paid entitlement on a model
 // that is already released, so it must not hide the model from the GA list.
 export function isModelReleased(m: ModelConfigurationType): boolean {
@@ -126,12 +126,12 @@ export function isModelAvailable(
     return false;
   }
 
-  // EAP models are served from Dust's own Anthropic EAP organization, on Dust's key.
+  // EAP models are served from Uday's own Anthropic EAP organization, on Uday's key.
   if (plan?.isByok && m.useEapKey) {
     return false;
   }
 
-  // Custom models are test models served on Dust's keys, whichever one they use.
+  // Custom models are test models served on Uday's keys, whichever one they use.
   if (plan?.isByok && !isStaticModelId(m.modelId)) {
     return false;
   }

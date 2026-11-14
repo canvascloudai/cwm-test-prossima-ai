@@ -38,7 +38,7 @@ export const BaseSearchSkillsSchema = z.object({
     .boolean()
     .optional()
     .describe(
-      "True returns only Dust built-in skills; false returns only workspace skills. Omit to include both."
+      "True returns only Uday built-in skills; false returns only workspace skills. Omit to include both."
     ),
   editorIds: z
     .array(z.string().min(1))

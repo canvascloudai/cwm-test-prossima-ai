@@ -13,8 +13,8 @@ import type { NavigationHistoryState } from "@app/components/data_source_view/co
 import { getLatestNodeFromNavigationHistory } from "@app/components/data_source_view/context/utils";
 import type { ContentNodesViewType } from "@app/types/connectors/content_nodes";
 import { assertNever } from "@app/types/shared/utils/assert_never";
-import { ArrowLeft, EmptyCTA, EmptyCTAButton, Spinner } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { ArrowLeft, EmptyCTA, EmptyCTAButton, Spinner } from "@uday-tt/sparkle";
 import { useCallback, useContext, useMemo } from "react";
 
 interface DataSourceBrowserTableProps {

@@ -7,6 +7,9 @@ import type { ModelTierExplainerTier } from "@app/lib/client/model_tiers_explain
 import { getModelTierExplainer } from "@app/lib/client/model_tiers_explainer";
 import { useModels } from "@app/lib/swr/models";
 import type { ModelsTierName } from "@app/types/assistant/models/model_tiers";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   ChevronDown,
@@ -22,10 +25,7 @@ import {
   Icon,
   InfoCircle,
   Spinner,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import type { ReactNode } from "react";
 import { useMemo, useState } from "react";
 

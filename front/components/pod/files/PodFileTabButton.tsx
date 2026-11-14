@@ -7,8 +7,8 @@ import {
   podFileTabBasename,
 } from "@app/types/pod_file_tab";
 import type { LightWorkspaceType } from "@app/types/user";
-import { Button, LayoutAlt02 } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { Button, LayoutAlt02 } from "@uday-tt/sparkle";
 import { useMemo, useState } from "react";
 
 interface PodFileTabButtonProps {

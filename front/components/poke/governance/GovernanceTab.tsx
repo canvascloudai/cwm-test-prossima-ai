@@ -14,8 +14,6 @@ import {
 import {
   CONVERSATION_EXTERNAL_NOTIFICATIONS_DESCRIPTION,
   CONVERSATION_EXTERNAL_NOTIFICATIONS_LABEL,
-  DUST_MCP_SERVER_DESCRIPTION,
-  DUST_MCP_SERVER_LABEL,
   EMAIL_AGENTS_DESCRIPTION,
   EMAIL_AGENTS_LABEL,
   INACTIVE_AGENT_ARCHIVAL_DESCRIPTION,
@@ -31,6 +29,8 @@ import {
   PRIVATE_CONVERSATION_URLS_LABEL,
   SLACK_PERSONAL_FOOTER_REMOVAL_DESCRIPTION,
   SLACK_PERSONAL_FOOTER_REMOVAL_LABEL,
+  UDAY_MCP_SERVER_DESCRIPTION,
+  UDAY_MCP_SERVER_LABEL,
   VOICE_TRANSCRIPTION_DESCRIPTION,
   VOICE_TRANSCRIPTION_LABEL,
   WORKSPACE_ANALYTICS_DESCRIPTION,
@@ -39,7 +39,7 @@ import {
   WORKSPACE_DEFAULT_AGENT_LABEL,
 } from "@app/components/workspace/settings/settings_metadata";
 import type { AuditAction } from "@app/lib/api/audit/workos_audit";
-import { isDustMcpServerEnabled } from "@app/lib/api/mcp_server/dust_mcp_server_settings";
+import { isUdayMcpServerEnabled } from "@app/lib/api/mcp_server/uday_mcp_server_settings";
 import type { PokeMessagingApp } from "@app/lib/api/poke/messaging_apps";
 import { i18n } from "@app/lib/i18n/i18n";
 import {
@@ -74,7 +74,7 @@ import {
   getWorkspaceDefaultAgentId,
   isWorkspaceAnalyticsEnabled,
 } from "@app/types/user";
-import { Chip, LinkWrapper, SliderToggle, Spinner } from "@dust-tt/sparkle";
+import { Chip, LinkWrapper, SliderToggle, Spinner } from "@uday-tt/sparkle";
 import type { ReactNode } from "react";
 
 // One line of the read-only governance view: the setting, its current value, and the groups it is
@@ -281,11 +281,11 @@ function buildFeatureRows(owner: LightWorkspaceType): GovernanceRow[] {
       groupIds: [],
     },
     {
-      key: "dustMcpServer",
-      auditAction: "dust_mcp_server.settings_updated",
-      label: DUST_MCP_SERVER_LABEL,
-      description: DUST_MCP_SERVER_DESCRIPTION,
-      value: booleanToggle(isDustMcpServerEnabled(owner.metadata)),
+      key: "udayMcpServer",
+      auditAction: "uday_mcp_server.settings_updated",
+      label: UDAY_MCP_SERVER_LABEL,
+      description: UDAY_MCP_SERVER_DESCRIPTION,
+      value: booleanToggle(isUdayMcpServerEnabled(owner.metadata)),
       groupIds: [],
     },
     {

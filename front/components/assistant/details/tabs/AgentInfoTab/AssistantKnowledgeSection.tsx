@@ -33,6 +33,7 @@ import type {
 } from "@app/types/data_source_view";
 import { DocumentViewRawContentKey } from "@app/types/sheets";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Brackets,
   Button,
@@ -47,8 +48,7 @@ import {
   Stars02,
   Table,
   Tree,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import uniq from "lodash/uniq";
 import { useMemo, useState } from "react";
 
@@ -389,7 +389,7 @@ function DataSourceViewsSection({
                 className="whitespace-nowrap"
                 actions={
                   <RetrievalActionTagsFilterPopover
-                    dustAPIDataSourceId={dsConfig.dataSourceViewId}
+                    udayAPIDataSourceId={dsConfig.dataSourceViewId}
                     tagsFilter={dsConfig.filter.tags ?? null}
                     connectorProvider={
                       dataSourceView?.dataSource.connectorProvider ?? null
@@ -433,11 +433,11 @@ function DataSourceViewsSection({
 }
 
 function RetrievalActionTagsFilterPopover({
-  dustAPIDataSourceId,
+  udayAPIDataSourceId,
   tagsFilter,
   connectorProvider,
 }: {
-  dustAPIDataSourceId: string;
+  udayAPIDataSourceId: string;
   tagsFilter: TagsFilter;
   connectorProvider: ConnectorProvider | null;
 }) {
@@ -454,7 +454,7 @@ function RetrievalActionTagsFilterPopover({
   tagsIn.push(
     ...tagsFilter.in.map((tag) => ({
       tag,
-      dustAPIDataSourceId,
+      udayAPIDataSourceId,
       connectorProvider,
     }))
   );
@@ -462,7 +462,7 @@ function RetrievalActionTagsFilterPopover({
     tagsNot.push(
       ...tagsFilter.not.map((tag) => ({
         tag,
-        dustAPIDataSourceId,
+        udayAPIDataSourceId,
         connectorProvider,
       }))
     );

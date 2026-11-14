@@ -17,6 +17,7 @@ import type {
   SkillSuggestionState,
   SkillSuggestionType,
 } from "@app/types/suggestions/skill_suggestion";
+import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Card,
@@ -24,8 +25,7 @@ import {
   Hoverable,
   LoadingBlock,
   Tooltip,
-} from "@dust-tt/sparkle";
-import { Plural, Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import type { KeyboardEvent } from "react";
 
 const MAX_VISIBLE_CONVERSATIONS = 3;

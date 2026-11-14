@@ -1,7 +1,7 @@
 {
-  "name": "@dust-tt/extension",
+  "name": "@uday-tt/extension",
   "version": "0.1.20",
-  "description": "Dust Chrome Extension",
+  "description": "Uday Chrome Extension",
   "scripts": {
     "clean": "rm -rf build/*",
     "dev:chrome": "tsx run/watch.ts --platform=chrome --mode=development",
@@ -19,7 +19,7 @@
   "engines": {
     "node": ">=24.16.0"
   },
-  "author": "@dust-tt",
+  "author": "@uday-tt",
   "license": "ISC",
   "devDependencies": {
     "@lingui/babel-plugin-lingui-macro": "6.4.0",
@@ -56,7 +56,7 @@
   },
   "dependencies": {
     "@datadog/browser-logs": "^6.13.0",
-    "@dust-tt/sparkle": "^0.7.7",
+    "@uday-tt/sparkle": "^0.7.7",
     "@frontapp/plugin-sdk": "^1.8.1",
     "@lingui/react": "6.4.0",
     "@mixmark-io/domino": "^2.2.0",

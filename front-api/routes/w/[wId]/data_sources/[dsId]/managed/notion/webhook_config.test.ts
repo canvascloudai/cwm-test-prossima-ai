@@ -64,7 +64,7 @@ describe("GET /api/w/:wId/data_sources/:dsId/managed/notion/webhook_config", () 
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
-      webhookUrl: `https://webhook-router.dust.tt/notion/${NOTION_WORKSPACE_ID}`,
+      webhookUrl: `https://webhook-router.uday.prossimatech.com/notion/${NOTION_WORKSPACE_ID}`,
       verificationToken: SIGNING_SECRET,
     });
   });

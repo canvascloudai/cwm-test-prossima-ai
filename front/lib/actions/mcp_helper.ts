@@ -17,7 +17,7 @@ import type {
   MCPServerViewType,
   RemoteMCPServerType,
 } from "@app/lib/api/mcp";
-import { DustError } from "@app/lib/error";
+import { UdayError } from "@app/lib/error";
 import { compareStrings } from "@app/lib/i18n/format";
 import {
   dangerouslyMakeSIdWithCustomFirstPrefix,
@@ -49,7 +49,7 @@ import type {
  * Since SDK 1.22, `Client.listTools()` pre-compiles AJV validators for each tool's
  * `outputSchema`. Some remote servers (e.g. Google Stitch) declare `$ref`s in
  * `outputSchema` without in-document `$defs`, which makes `listTools()` throw even
- * though the RPC response is valid. Dust only consumes `inputSchema` from
+ * though the RPC response is valid. Uday only consumes `inputSchema` from
  * `tools/list` and does not validate structured tool output, so we skip
  * output-schema compilation entirely (same intent as MCP Inspector's try/catch
  * around `ajv.compile`).
@@ -87,11 +87,11 @@ type MCPServerTypeAndId = {
 
 export const parseServerTypeAndIdFromSId = (
   mcpServerId: string
-): Result<MCPServerTypeAndId, DustError<"invalid_id">> => {
+): Result<MCPServerTypeAndId, UdayError<"invalid_id">> => {
   const sIdParts = getResourceNameAndIdFromSId(mcpServerId);
   if (!sIdParts) {
     return new Err(
-      new DustError("invalid_id", `Invalid MCP server ID: ${mcpServerId}`)
+      new UdayError("invalid_id", `Invalid MCP server ID: ${mcpServerId}`)
     );
   }
 
@@ -104,7 +104,7 @@ export const parseServerTypeAndIdFromSId = (
       return new Ok({ serverType: "remote", id: resourceModelId });
     default:
       return new Err(
-        new DustError(
+        new UdayError(
           "invalid_id",
           `Invalid MCP server ID: ${mcpServerId} resourceName: ${resourceName}`
         )
@@ -238,8 +238,8 @@ export function getMcpServerDisplayName(
   if (res.isOk()) {
     const isCustomName = action?.name && action.name !== server.name;
 
-    // If there is a custom name, add it to the display name (except run_dust_app, which is handled below).
-    if (isCustomName && res.value.name !== "run_dust_app") {
+    // If there is a custom name, add it to the display name (except run_uday_app, which is handled below).
+    if (isCustomName && res.value.name !== "run_uday_app") {
       displayName += " - " + asDisplayName(action.name);
     }
 
@@ -253,8 +253,8 @@ export function getMcpServerDisplayName(
     if (res.value.name === "notion") {
       displayName += " (old)";
     }
-    // Will append Dust App name.
-    if (res.value.name === "run_dust_app" && action) {
+    // Will append Uday App name.
+    if (res.value.name === "run_uday_app" && action) {
       displayName += " - " + action.name;
     }
   }

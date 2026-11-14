@@ -1,5 +1,5 @@
-import { Page, SliderToggle } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { Page, SliderToggle } from "@uday-tt/sparkle";
 import type { ReactNode } from "react";
 
 interface RestrictedAccessHeaderProps {

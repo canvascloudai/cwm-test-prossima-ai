@@ -2,7 +2,7 @@ import type { CollabParticipant } from "@app/components/editor/document";
 import type { MemberDisplayInfo } from "@app/lib/swr/assistants";
 import { useMemberDetails } from "@app/lib/swr/assistants";
 import type { LightWorkspaceType } from "@app/types/user";
-import { Avatar } from "@dust-tt/sparkle";
+import { Avatar } from "@uday-tt/sparkle";
 import { useEffect, useMemo, useState } from "react";
 
 interface CollabParticipantsAvatarsProps {

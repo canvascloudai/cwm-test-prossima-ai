@@ -3,8 +3,8 @@ import {
   INPUT_BAR_COMPACT_PILL_INNER_CLASSES,
   INPUT_BAR_SURFACE_CLASSES,
 } from "@app/components/assistant/conversation/input_bar/inputBarCompactStyles";
-import { ArrowDown, ArrowUp, Button, Stop, Zap, cn } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { ArrowDown, ArrowUp, Button, cn, Stop, Zap } from "@uday-tt/sparkle";
 
 interface InputBarMessageNavigationProps {
   variant: "floating" | "compact";

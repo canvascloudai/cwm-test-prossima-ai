@@ -134,8 +134,8 @@ msgid "The feedback has been marked as unseen."
 msgstr "Le retour a été marqué comme non vu."
 
 #: front/hooks/useDustMcpServerSettings.ts
-msgid "Failed to update the Dust MCP server settings"
-msgstr "Impossible de mettre à jour les paramètres du serveur MCP Dust"
+msgid "Failed to update the Uday MCP server settings"
+msgstr "Impossible de mettre à jour les paramètres du serveur MCP Uday"
 
 #: front/hooks/useEditAndValidateAction.ts
 msgid "Failed to edit and approve action"
@@ -563,8 +563,8 @@ msgid "Could not update the Slack footer removal setting."
 msgstr "Impossible de mettre à jour le paramètre de retrait du bas de page Slack."
 
 #: front/hooks/useSoundNotification.ts
-msgid "Dust — Action required"
-msgstr "Dust — Action requise"
+msgid "Uday — Action required"
+msgstr "Uday — Action requise"
 
 #: front/hooks/useSoundNotification.ts
 msgid "A manual action requires your approval."

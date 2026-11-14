@@ -6,7 +6,7 @@ import {
   NavTabPillList,
   NavTabPillTrigger,
   Spinner,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 
 interface ConversationMessagesHeaderProps {
   pendingUserCount: number;

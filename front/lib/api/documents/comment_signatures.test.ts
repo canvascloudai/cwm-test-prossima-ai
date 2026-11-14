@@ -111,7 +111,7 @@ describe("validateCommentSignatures", () => {
 
   it.each([
     ["another user", "user", "usr_yuka"],
-    ["an agent", "agent", "dust"],
+    ["an agent", "agent", "uday"],
   ] as const)("refuses a new message attributed to %s", (_, kind, id) => {
     const result = validate(
       file(),
@@ -138,7 +138,7 @@ describe("validateCommentSignatures", () => {
 
   it("accepts stored messages as they were, signed or not", () => {
     const agent: DfmMessage = {
-      author: { kind: "agent", id: "dust", name: "@dust" },
+      author: { kind: "agent", id: "uday", name: "@Uday" },
       createdAt: AT,
       body: "Unsigned.",
     };
@@ -149,7 +149,7 @@ describe("validateCommentSignatures", () => {
 
   it("refuses a stored message whose signature changed", () => {
     const agent: DfmMessage = {
-      author: { kind: "agent", id: "dust", name: "@dust" },
+      author: { kind: "agent", id: "uday", name: "@Uday" },
       createdAt: AT,
       body: "Unsigned.",
     };
@@ -217,7 +217,7 @@ describe("validateCommentSignatures", () => {
 
     it("refuses a signed reply repeated with the unsigned message it follows", () => {
       const unsigned: DfmMessage = {
-        author: { kind: "agent", id: "dust", name: "@dust" },
+        author: { kind: "agent", id: "uday", name: "@Uday" },
         createdAt: AT,
         body: "Unsigned.",
       };

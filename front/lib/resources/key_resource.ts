@@ -69,7 +69,7 @@ export function isSystemKey<T extends { isSystem: boolean }>(
   return key.isSystem;
 }
 
-export const DEFAULT_SYSTEM_KEY_NAME = "DustSystemKey";
+export const DEFAULT_SYSTEM_KEY_NAME = "UdaySystemKey";
 export const SECRET_KEY_PREFIX = "sk-";
 
 // Bypass no-TTL entries written before the deprecated role was migrated.
@@ -101,7 +101,7 @@ export class KeyResource extends BaseResource<KeyModel> {
       where: { secret },
       // WORKSPACE_ISOLATION_BYPASS: Used when a request is made from an API Key, at this point we
       // don't know the workspaceId.
-      // oxlint-disable-next-line dust/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
+      // oxlint-disable-next-line uday/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
       dangerouslyBypassWorkspaceIsolationSecurity: true,
     });
 

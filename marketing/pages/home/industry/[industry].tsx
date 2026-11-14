@@ -109,7 +109,7 @@ export const getStaticProps: GetStaticProps<IndustryDynamicPageProps> = async ({
   };
 };
 
-// oxlint-disable-next-line dust/nextjsPageComponentNaming -- pre-existing
+// oxlint-disable-next-line uday/nextjsPageComponentNaming -- pre-existing
 export default function IndustryDynamicPage({
   customerStories,
   industryKey,

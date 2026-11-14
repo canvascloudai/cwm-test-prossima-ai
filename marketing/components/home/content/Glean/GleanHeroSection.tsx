@@ -1,4 +1,4 @@
-import { LegacyButton as Button } from "@dust-tt/sparkle";
+import { LegacyButton as Button } from "@uday-tt/sparkle";
 import { TRACKING_AREAS, withTracking } from "@marketing/lib/tracking";
 import { appendUTMParams } from "@marketing/lib/utils/utm";
 import { motion } from "framer-motion";
@@ -92,7 +92,7 @@ export function GleanHeroSection({
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.5 }}
           >
-            {/* Headline with orbiting Dust logo */}
+            {/* Headline with orbiting Uday logo */}
             <div className="relative flex w-full flex-col items-center justify-center py-8 md:py-12">
               <motion.h1
                 className="relative z-10 max-w-4xl text-center text-4xl font-bold leading-[1.1] tracking-tight text-[#111418] sm:text-5xl md:text-6xl lg:text-[72px]"
@@ -106,7 +106,7 @@ export function GleanHeroSection({
                 {headline}
               </motion.h1>
 
-              {/* Orbiting Dust logo */}
+              {/* Orbiting Uday logo */}
               <div className="pointer-events-none absolute inset-0 z-20 hidden md:block">
                 <div className="absolute bottom-0 left-[-5%] right-[-5%] top-0 rounded-[120px] border-2 border-dashed border-[#1C91FF]/20" />
               </div>
@@ -152,8 +152,8 @@ export function GleanHeroSection({
                   </div>
                   <div className="rounded-xl border border-[#1C91FF]/40 bg-white/95 p-2 shadow-[0_4px_20px_rgba(28,145,255,0.4)] backdrop-blur-sm">
                     <Image
-                      src="/static/landing/chatgpt-enterprise/dust_logo.svg"
-                      alt="Dust"
+                      src="/static/landing/chatgpt-enterprise/uday_logo.svg"
+                      alt="Uday"
                       width={40}
                       height={40}
                       unoptimized
@@ -179,7 +179,7 @@ export function GleanHeroSection({
                   TRACKING_AREAS.COMPETITIVE,
                   "glean_hero_comparison",
                   () => {
-                    const el = document.getElementById("dust-deep-dive");
+                    const el = document.getElementById("uday-deep-dive");
                     if (el) {
                       el.scrollIntoView({ behavior: "smooth" });
                     }

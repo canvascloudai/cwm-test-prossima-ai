@@ -6,6 +6,7 @@ import type {
 } from "@app/types/assistant/templates";
 import { TEMPLATES_TAGS_CONFIG } from "@app/types/assistant/templates";
 import { isDevelopment } from "@app/types/shared/env";
+import type { CellContext } from "@tanstack/react-table";
 import {
   Button,
   Chip,
@@ -13,8 +14,7 @@ import {
   LinkWrapper,
   SearchInput,
   Spinner,
-} from "@dust-tt/sparkle";
-import type { CellContext } from "@tanstack/react-table";
+} from "@uday-tt/sparkle";
 import { useState } from "react";
 
 interface TemplatesDisplayType {
@@ -105,7 +105,7 @@ function makeColumnsForTemplates() {
 export function TemplatesDataTable() {
   const {
     assistantTemplates,
-    dustRegionSyncEnabled,
+    udayRegionSyncEnabled,
     isAssistantTemplatesLoading,
   } = usePokeAssistantTemplates();
   const { doPull, isPulling } = usePokePullTemplates();
@@ -118,7 +118,7 @@ export function TemplatesDataTable() {
     <div className="my-4 flex w-full flex-col gap-2 rounded-lg border p-4">
       <div className="flex w-full items-center justify-between gap-3">
         <h2 className="text-md flex-grow pb-4 font-bold">Templates:</h2>
-        {(dustRegionSyncEnabled || isDevelopment()) && (
+        {(udayRegionSyncEnabled || isDevelopment()) && (
           <Button
             variant="outline"
             size="sm"
@@ -130,7 +130,7 @@ export function TemplatesDataTable() {
             label={isPulling ? "Pulling..." : "Pull templates"}
           />
         )}
-        {(!dustRegionSyncEnabled || isDevelopment()) && (
+        {(!udayRegionSyncEnabled || isDevelopment()) && (
           <Button
             aria-label="Create template"
             variant="outline"

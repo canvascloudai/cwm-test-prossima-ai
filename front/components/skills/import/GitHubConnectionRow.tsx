@@ -2,6 +2,7 @@ import type { GitHubConnectionStatus } from "@app/lib/skill_detection";
 import { useDisconnectWorkspaceGitHub } from "@app/lib/swr/github_connection";
 import type { LightWorkspaceType } from "@app/types/user";
 import { isAdmin } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Avatar,
   Button,
@@ -13,8 +14,7 @@ import {
   DropdownMenuTrigger,
   GithubLogo,
   Tooltip,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 
 interface GitHubConnectionRowProps {
   owner: LightWorkspaceType;

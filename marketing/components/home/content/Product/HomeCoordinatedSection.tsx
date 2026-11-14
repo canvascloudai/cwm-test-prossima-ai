@@ -9,7 +9,7 @@ export function HomeCoordinatedSection() {
       <div className="mx-auto flex w-full max-w-[1180px] flex-col items-center gap-12 px-6 lg:flex-row-reverse lg:items-center lg:gap-20">
         <div className="flex w-full flex-col gap-6 lg:w-1/2">
           <HomeReveal>
-            <HomeEyebrow label="See Dust in action" />
+            <HomeEyebrow label="See Uday in action" />
           </HomeReveal>
           <HomeReveal delay={80}>
             <H2 className="text-balance font-semibold leading-[1.08] tracking-[-0.03em] text-foreground">
@@ -22,7 +22,7 @@ export function HomeCoordinatedSection() {
               className="max-w-[480px] leading-[1.6] text-muted-foreground"
             >
               Most AI tools can retrieve a message from Slack or a record from
-              your CRM. Dust brings the relevant context together across Slack,
+              your CRM. Uday brings the relevant context together across Slack,
               CRM, docs, and other company systems, so agents can answer with
               the full picture and take action.
             </P>
@@ -36,7 +36,7 @@ export function HomeCoordinatedSection() {
           <div className="flex w-full max-w-[520px] items-center justify-center self-stretch rounded-3xl bg-blue-50 p-8">
             <Image
               src="/static/landing/home/coordinated-flow.png"
-              alt="Dust coordinating a Zendesk ticket through classification, CRM update, and reply"
+              alt="Uday coordinating a Zendesk ticket through classification, CRM update, and reply"
               width={880}
               height={840}
               className="m-auto h-auto w-full max-w-[420px] object-contain"

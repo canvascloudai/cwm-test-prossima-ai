@@ -40,114 +40,116 @@ describe("POST /api/w/:wId/skills/search", () => {
     searchSkills.mockReset();
   });
 
-  it.each(["user", "admin"] as const)(
-    "only names visible skills in facets for a %s",
-    async (role) => {
-      const { workspace, auth } = await setup(role);
-      const published = await SkillFactory.create(auth, {
-        name: "Published",
-        availability: "workspace_users",
-        addCurrentUserAsEditor: false,
-      });
-      const edited = await SkillFactory.create(auth, { name: "Edited" });
-      const unpublished = await SkillFactory.create(auth, {
-        name: "Unpublished",
-        addCurrentUserAsEditor: false,
-      });
-      searchSkills.mockResolvedValue(
-        new Ok({
-          skills: [],
-          total: 0,
-          hasMore: false,
-          isFavoritesOnly: false,
-          facets: {
-            childSkills: [
-              { value: unpublished.sId, count: 3 },
-              { value: published.sId, count: 2 },
-              { value: edited.sId, count: 1 },
-              { value: "missing-skill", count: 4 },
-            ],
-          },
-        })
-      );
+  it.each([
+    "user",
+    "admin",
+  ] as const)("only names visible skills in facets for a %s", async (role) => {
+    const { workspace, auth } = await setup(role);
+    const published = await SkillFactory.create(auth, {
+      name: "Published",
+      availability: "workspace_users",
+      addCurrentUserAsEditor: false,
+    });
+    const edited = await SkillFactory.create(auth, { name: "Edited" });
+    const unpublished = await SkillFactory.create(auth, {
+      name: "Unpublished",
+      addCurrentUserAsEditor: false,
+    });
+    searchSkills.mockResolvedValue(
+      new Ok({
+        skills: [],
+        total: 0,
+        hasMore: false,
+        isFavoritesOnly: false,
+        facets: {
+          childSkills: [
+            { value: unpublished.sId, count: 3 },
+            { value: published.sId, count: 2 },
+            { value: edited.sId, count: 1 },
+            { value: "missing-skill", count: 4 },
+          ],
+        },
+      })
+    );
 
-      const response = await searchRequest(workspace.sId, {
-        facets: ["childSkills"],
-      });
+    const response = await searchRequest(workspace.sId, {
+      facets: ["childSkills"],
+    });
 
-      expect(response.status).toBe(200);
-      expect((await response.json()).facets.childSkills).toEqual([
-        edited.toSearchFacetJSON(1),
-        published.toSearchFacetJSON(2),
-      ]);
-    }
-  );
+    expect(response.status).toBe(200);
+    expect((await response.json()).facets.childSkills).toEqual([
+      edited.toSearchFacetJSON(1),
+      published.toSearchFacetJSON(2),
+    ]);
+  });
 
-  it.each(["favorites_only", "favorites_or_all", "all"] as const)(
-    "forwards selection mode %s and reports the selected result",
-    async (selectionMode) => {
-      const { workspace } = await setup();
-      searchSkills.mockResolvedValue(
-        new Ok({
-          skills: [],
-          total: 0,
-          hasMore: false,
-          isFavoritesOnly: selectionMode === "favorites_only",
-          facets: {},
-        })
-      );
+  it.each([
+    "favorites_only",
+    "favorites_or_all",
+    "all",
+  ] as const)("forwards selection mode %s and reports the selected result", async (selectionMode) => {
+    const { workspace } = await setup();
+    searchSkills.mockResolvedValue(
+      new Ok({
+        skills: [],
+        total: 0,
+        hasMore: false,
+        isFavoritesOnly: selectionMode === "favorites_only",
+        facets: {},
+      })
+    );
 
-      const response = await searchRequest(workspace.sId, {
+    const response = await searchRequest(workspace.sId, {
+      selectionMode,
+      excludeSkillId: "current-skill",
+    });
+
+    expect(response.status).toBe(200);
+    expect(searchSkills).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
         selectionMode,
         excludeSkillId: "current-skill",
-      });
-
-      expect(response.status).toBe(200);
-      expect(searchSkills).toHaveBeenCalledWith(
-        expect.anything(),
-        expect.objectContaining({
-          selectionMode,
-          excludeSkillId: "current-skill",
-        })
-      );
-      expect((await response.json()).isFavoritesOnly).toBe(
-        selectionMode === "favorites_only"
-      );
-    }
-  );
+      })
+    );
+    expect((await response.json()).isFavoritesOnly).toBe(
+      selectionMode === "favorites_only"
+    );
+  });
 
   it.each([
     { query: "", expected: "favorites_or_all" },
     { query: "   ", expected: "favorites_or_all" },
     { query: "research", expected: "favorites_or_all" },
     { query: "", selectionMode: "all", expected: "all" },
-  ])(
-    "accepts the legacy blank-query favorite option: %j",
-    async ({ query, selectionMode, expected }) => {
-      const { workspace } = await setup();
-      searchSkills.mockResolvedValue(
-        new Ok({
-          skills: [],
-          total: 0,
-          hasMore: false,
-          isFavoritesOnly: false,
-          facets: {},
-        })
-      );
+  ])("accepts the legacy blank-query favorite option: %j", async ({
+    query,
+    selectionMode,
+    expected,
+  }) => {
+    const { workspace } = await setup();
+    searchSkills.mockResolvedValue(
+      new Ok({
+        skills: [],
+        total: 0,
+        hasMore: false,
+        isFavoritesOnly: false,
+        facets: {},
+      })
+    );
 
-      const response = await searchRequest(workspace.sId, {
-        query,
-        defaultToFavorites: true,
-        selectionMode,
-      });
+    const response = await searchRequest(workspace.sId, {
+      query,
+      defaultToFavorites: true,
+      selectionMode,
+    });
 
-      expect(response.status).toBe(200);
-      expect(searchSkills).toHaveBeenCalledWith(
-        expect.anything(),
-        expect.objectContaining({ selectionMode: expected })
-      );
-    }
-  );
+    expect(response.status).toBe(200);
+    expect(searchSkills).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ selectionMode: expected })
+    );
+  });
 
   it("rejects unknown selection modes", async () => {
     const { workspace } = await setup();
@@ -158,90 +160,34 @@ describe("POST /api/w/:wId/skills/search", () => {
     expect(searchSkills).not.toHaveBeenCalled();
   });
 
-  it.each(["user", "admin"] as const)(
-    "allows search for a %s without feature flags",
-    async (role) => {
-      const { workspace } = await createPrivateApiMockRequest({ role });
+  it.each([
+    "user",
+    "admin",
+  ] as const)("allows search for a %s without feature flags", async (role) => {
+    const { workspace } = await createPrivateApiMockRequest({ role });
 
-      searchSkills.mockResolvedValue(
-        new Ok({
-          skills: [],
-          total: 0,
-          hasMore: false,
-          isFavoritesOnly: false,
-          facets: {},
-        })
-      );
-      const response = await searchRequest(workspace.sId);
-
-      expect(response.status).toBe(200);
-      expect(searchSkills).toHaveBeenCalledOnce();
-    }
-  );
-
-  it.each([0, null])(
-    "routes search results with updatedAt=%s",
-    async (updatedAt) => {
-      const { workspace, user } = await setup();
-      searchSkills.mockResolvedValue(
-        new Ok({
-          skills: [
-            {
-              status: "active",
-              canWrite: false,
-              canAdministrate: false,
-              availability: "workspace_users",
-              mcpServerViewIds: [],
-              editorIds: [user.sId, user.sId, "missing-user"],
-              activeUsersCount: null,
-              updatedAt,
-              icon: null,
-              name: "Search result",
-              requestedSpaceIds: [],
-              sId: "search-result",
-              userFacingDescription: "Description",
-            },
-          ],
-          total: 1,
-          hasMore: false,
-          isFavoritesOnly: false,
-          facets: {},
-        })
-      );
-
-      const response = await searchRequest(workspace.sId, {
-        query: "research",
-      });
-
-      expect(response.status).toBe(200);
-      expect(searchSkills).toHaveBeenCalledWith(expect.anything(), {
-        searchTerm: "research",
-        searchType: "autocomplete",
-        limit: undefined,
-        offset: undefined,
-        permissionFiltering: undefined,
-        facets: undefined,
-        sortBy: undefined,
-        sortOrder: undefined,
-        selectionMode: "all",
-        excludeSkillId: undefined,
-        filters: {
-          status: undefined,
-          mcpServerViewIds: undefined,
-          availability: undefined,
-          editedByMe: undefined,
-          codeDefinedOnly: undefined,
-          editorIds: undefined,
-          childSkillIds: undefined,
-          spaceIds: undefined,
-          activeUsersCount: undefined,
-        },
-      });
-      expect(await response.json()).toEqual({
-        total: 1,
+    searchSkills.mockResolvedValue(
+      new Ok({
+        skills: [],
+        total: 0,
         hasMore: false,
         isFavoritesOnly: false,
         facets: {},
+      })
+    );
+    const response = await searchRequest(workspace.sId);
+
+    expect(response.status).toBe(200);
+    expect(searchSkills).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    0,
+    null,
+  ])("routes search results with updatedAt=%s", async (updatedAt) => {
+    const { workspace, user } = await setup();
+    searchSkills.mockResolvedValue(
+      new Ok({
         skills: [
           {
             status: "active",
@@ -250,13 +196,6 @@ describe("POST /api/w/:wId/skills/search", () => {
             availability: "workspace_users",
             mcpServerViewIds: [],
             editorIds: [user.sId, user.sId, "missing-user"],
-            editors: [
-              {
-                sId: user.sId,
-                fullName: user.toJSON().fullName,
-                image: user.toJSON().image,
-              },
-            ],
             activeUsersCount: null,
             updatedAt,
             icon: null,
@@ -264,12 +203,75 @@ describe("POST /api/w/:wId/skills/search", () => {
             requestedSpaceIds: [],
             sId: "search-result",
             userFacingDescription: "Description",
-            isFavorite: false,
           },
         ],
-      });
-    }
-  );
+        total: 1,
+        hasMore: false,
+        isFavoritesOnly: false,
+        facets: {},
+      })
+    );
+
+    const response = await searchRequest(workspace.sId, {
+      query: "research",
+    });
+
+    expect(response.status).toBe(200);
+    expect(searchSkills).toHaveBeenCalledWith(expect.anything(), {
+      searchTerm: "research",
+      searchType: "autocomplete",
+      limit: undefined,
+      offset: undefined,
+      permissionFiltering: undefined,
+      facets: undefined,
+      sortBy: undefined,
+      sortOrder: undefined,
+      selectionMode: "all",
+      excludeSkillId: undefined,
+      filters: {
+        status: undefined,
+        mcpServerViewIds: undefined,
+        availability: undefined,
+        editedByMe: undefined,
+        codeDefinedOnly: undefined,
+        editorIds: undefined,
+        childSkillIds: undefined,
+        spaceIds: undefined,
+        activeUsersCount: undefined,
+      },
+    });
+    expect(await response.json()).toEqual({
+      total: 1,
+      hasMore: false,
+      isFavoritesOnly: false,
+      facets: {},
+      skills: [
+        {
+          status: "active",
+          canWrite: false,
+          canAdministrate: false,
+          availability: "workspace_users",
+          mcpServerViewIds: [],
+          editorIds: [user.sId, user.sId, "missing-user"],
+          editors: [
+            {
+              sId: user.sId,
+              fullName: user.toJSON().fullName,
+              image: user.toJSON().image,
+            },
+          ],
+          activeUsersCount: null,
+          updatedAt,
+          icon: null,
+          name: "Search result",
+          requestedSpaceIds: [],
+          sId: "search-result",
+          userFacingDescription: "Description",
+          isFavorite: false,
+        },
+      ],
+    });
+  });
 
   it("flags the current user's favorite skills", async () => {
     const { workspace, auth } = await setup();
@@ -348,30 +350,30 @@ describe("POST /api/w/:wId/skills/search", () => {
     });
   });
 
-  it.each(["autocomplete", "name"] as const)(
-    "passes %s search through",
-    async (searchType) => {
-      const { workspace } = await setup();
-      searchSkills.mockResolvedValue(
-        new Ok({
-          skills: [],
-          total: 0,
-          hasMore: false,
-          isFavoritesOnly: false,
-          facets: {},
-        })
-      );
-      const response = await searchRequest(workspace.sId, {
-        query: "Write",
-        searchType,
-      });
-      expect(response.status).toBe(200);
-      expect(searchSkills).toHaveBeenCalledWith(
-        expect.anything(),
-        expect.objectContaining({ searchTerm: "Write", searchType })
-      );
-    }
-  );
+  it.each([
+    "autocomplete",
+    "name",
+  ] as const)("passes %s search through", async (searchType) => {
+    const { workspace } = await setup();
+    searchSkills.mockResolvedValue(
+      new Ok({
+        skills: [],
+        total: 0,
+        hasMore: false,
+        isFavoritesOnly: false,
+        facets: {},
+      })
+    );
+    const response = await searchRequest(workspace.sId, {
+      query: "Write",
+      searchType,
+    });
+    expect(response.status).toBe(200);
+    expect(searchSkills).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ searchTerm: "Write", searchType })
+    );
+  });
 
   it.each([
     { limit: 101 },
@@ -580,53 +582,53 @@ describe("POST /api/w/:wId/skills/search", () => {
     });
   });
 
-  it.each([true, false])(
-    "accepts structured filters with codeDefinedOnly=%s",
-    async (codeDefinedOnly) => {
-      const { workspace } = await setup();
-      searchSkills.mockResolvedValue(
-        new Ok({
-          skills: [],
-          total: 0,
-          hasMore: false,
-          isFavoritesOnly: false,
-          facets: {},
-        })
-      );
-      const response = await searchRequest(workspace.sId, {
-        status: ["active", "archived"],
-        mcpServerViewIds: ["tool"],
-        availability: ["editors", "workspace_users"],
-        editedByMe: true,
-        codeDefinedOnly,
+  it.each([
+    true,
+    false,
+  ])("accepts structured filters with codeDefinedOnly=%s", async (codeDefinedOnly) => {
+    const { workspace } = await setup();
+    searchSkills.mockResolvedValue(
+      new Ok({
+        skills: [],
+        total: 0,
+        hasMore: false,
+        isFavoritesOnly: false,
+        facets: {},
+      })
+    );
+    const response = await searchRequest(workspace.sId, {
+      status: ["active", "archived"],
+      mcpServerViewIds: ["tool"],
+      availability: ["editors", "workspace_users"],
+      editedByMe: true,
+      codeDefinedOnly,
+      sortBy: "usage",
+    });
+    expect(response.status).toBe(200);
+    expect(searchSkills).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
         sortBy: "usage",
-      });
-      expect(response.status).toBe(200);
-      expect(searchSkills).toHaveBeenCalledWith(
-        expect.anything(),
-        expect.objectContaining({
-          sortBy: "usage",
-          filters: {
-            status: ["active", "archived"],
-            mcpServerViewIds: ["tool"],
-            availability: ["editors", "workspace_users"],
-            editedByMe: true,
-            codeDefinedOnly,
-          },
-        })
-      );
-    }
-  );
+        filters: {
+          status: ["active", "archived"],
+          mcpServerViewIds: ["tool"],
+          availability: ["editors", "workspace_users"],
+          editedByMe: true,
+          codeDefinedOnly,
+        },
+      })
+    );
+  });
 
-  it.each(["user", "manager"] as const)(
-    "rejects redacted search for a %s before searching",
-    async (role) => {
-      const { workspace } = await setup(role);
-      const response = await searchRequest(workspace.sId, {
-        permissionFiltering: "redact_unreadable",
-      });
-      expect(response.status).toBe(403);
-      expect(searchSkills).not.toHaveBeenCalled();
-    }
-  );
+  it.each([
+    "user",
+    "manager",
+  ] as const)("rejects redacted search for a %s before searching", async (role) => {
+    const { workspace } = await setup(role);
+    const response = await searchRequest(workspace.sId, {
+      permissionFiltering: "redact_unreadable",
+    });
+    expect(response.status).toBe(403);
+    expect(searchSkills).not.toHaveBeenCalled();
+  });
 });

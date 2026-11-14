@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import { scopeSparkle } from "./scope-sparkle.mjs";
 
 const require = createRequire(import.meta.url);
-const source = require.resolve("@dust-tt/sparkle/dist/sparkle.css");
+const source = require.resolve("@uday-tt/sparkle/dist/sparkle.css");
 const output = new URL(
   "../app/styles/sparkle-scoped.generated.css",
   import.meta.url

@@ -19,7 +19,8 @@ import { Err, Ok } from "@app/types/shared/result";
 import { normalizeError } from "@app/types/shared/utils/error_utils";
 import type { Attributes, ModelStatic, Transaction } from "sequelize";
 
-export interface CouponRedemptionResource extends ReadonlyAttributesType<CouponRedemptionModel> {}
+export interface CouponRedemptionResource
+  extends ReadonlyAttributesType<CouponRedemptionModel> {}
 export class CouponRedemptionResource extends BaseResource<CouponRedemptionModel> {
   static model: ModelStaticWorkspaceAware<CouponRedemptionModel> =
     CouponRedemptionModel;
@@ -210,7 +211,7 @@ export class CouponRedemptionResource extends BaseResource<CouponRedemptionModel
     // WORKSPACE_ISOLATION_BYPASS: Poke global view — listing all redemptions
     // across workspaces for a single coupon for admin visibility.
     const rows = await this.model.findAll({
-      // oxlint-disable-next-line dust/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
+      // oxlint-disable-next-line uday/noUnverifiedWorkspaceBypass -- WORKSPACE_ISOLATION_BYPASS verified
       dangerouslyBypassWorkspaceIsolationSecurity: true,
       where: { couponId: coupon.id },
       include: [{ model: UserModel, as: "redeemedByUser", required: false }],

@@ -4,16 +4,16 @@ import type { Authenticator } from "@app/lib/auth";
 import { AgentResource } from "@app/lib/resources/agent_resource";
 import { toAgentConfigurationsWithSkills } from "@app/lib/resources/agent_resource_serialization";
 import logger from "@app/logger/logger";
-import type {
-  DeleteAgentConfigurationResponseType,
-  GetOrPatchAgentConfigurationResponseType,
-} from "@dust-tt/client";
-import { PatchAgentConfigurationRequestSchema } from "@dust-tt/client";
 import { publicApiApp } from "@front-api/middlewares/ctx";
 import { ensureIsAdmin } from "@front-api/middlewares/ensure_role";
 import { apiError, type HandlerResult } from "@front-api/middlewares/utils";
 import { validate } from "@front-api/middlewares/validator";
 import { ARCHIVED_AGENT_API_ERROR } from "@front-api/routes/w/[wId]/assistant/agent_configurations/guards";
+import type {
+  DeleteAgentConfigurationResponseType,
+  GetOrPatchAgentConfigurationResponseType,
+} from "@uday-tt/client";
+import { PatchAgentConfigurationRequestSchema } from "@uday-tt/client";
 import { z } from "zod";
 
 import yaml from "./export/yaml";

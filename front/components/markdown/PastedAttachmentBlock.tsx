@@ -1,4 +1,4 @@
-import { AttachmentChip } from "@dust-tt/sparkle";
+import { AttachmentChip } from "@uday-tt/sparkle";
 import { PaperclipIcon } from "lucide-react";
 import { visit } from "unist-util-visit";
 

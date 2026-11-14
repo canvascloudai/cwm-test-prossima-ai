@@ -6,14 +6,14 @@ import { clientFetch } from "@app/lib/egress/client";
 import { useConnectorConfig } from "@app/lib/swr/connectors";
 import type { DataSourceType } from "@app/types/data_source";
 import type { WorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   BigQueryLogo,
   Button,
   ContextItem,
   Input,
   SliderToggle,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useEffect, useState } from "react";
 
 const BYTES_PER_GB = 1024 ** 3;
@@ -184,7 +184,7 @@ export function BigQueryOptionsView({
           <div className="mb-4 flex items-start justify-between gap-4 text-muted-foreground">
             <div className="text-sm text-muted-foreground">
               <Trans>
-                Cap how many bytes a Dust-run BigQuery query may bill. Leave
+                Cap how many bytes a Uday-run BigQuery query may bill. Leave
                 empty or 0 for no limit.
               </Trans>
             </div>

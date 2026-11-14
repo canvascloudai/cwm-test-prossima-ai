@@ -3,8 +3,8 @@ import { clientFetch } from "@app/lib/egress/client";
 import { useConnectorConfig } from "@app/lib/swr/connectors";
 import type { DataSourceType } from "@app/types/data_source";
 import type { WorkspaceType } from "@app/types/user";
-import { ContextItem, IntercomLogo, SliderToggle } from "@dust-tt/sparkle";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { ContextItem, IntercomLogo, SliderToggle } from "@uday-tt/sparkle";
 import { useState } from "react";
 
 export function IntercomConfigView({
@@ -77,7 +77,7 @@ export function IntercomConfigView({
         <ContextItem.Description>
           <div className="text-muted-foreground">
             <Trans>
-              If activated, Dust will also sync the notes from the conversations
+              If activated, Uday will also sync the notes from the conversations
               you've selected.
             </Trans>
           </div>

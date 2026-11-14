@@ -4,6 +4,7 @@ import { getSpaceIcon, getSpaceName } from "@app/lib/spaces";
 import { useSpaceProjectsLookup } from "@app/lib/swr/spaces";
 import type { EnrichedSpaceType, PodType, SpaceType } from "@app/types/space";
 import { isProjectType } from "@app/types/space";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Checkbox,
   cn,
@@ -19,8 +20,7 @@ import {
   SheetHeader,
   SheetTitle,
   Tooltip,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import type React from "react";
 import { useCallback, useMemo, useState } from "react";
 
@@ -44,10 +44,8 @@ interface SpaceSelectionPageProps {
   missingSpaceIds?: string[];
 }
 
-interface SpaceSelectionSheetProps extends Omit<
-  SpaceSelectionPageProps,
-  "searchQuery"
-> {
+interface SpaceSelectionSheetProps
+  extends Omit<SpaceSelectionPageProps, "searchQuery"> {
   entityName: "agent" | "skill";
   onClose: () => void;
   onSave: () => void;

@@ -1,7 +1,7 @@
 import { getFormatLocale } from "@app/lib/i18n/format";
 import { getSparkleLocale } from "@app/lib/i18n/sparkle_locale";
-import { SparkleI18nProvider } from "@dust-tt/sparkle/i18n";
 import { useLingui } from "@lingui/react";
+import { SparkleI18nProvider } from "@uday-tt/sparkle/i18n";
 import type { ReactNode } from "react";
 
 interface SparkleLocaleProviderProps {

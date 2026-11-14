@@ -11,9 +11,9 @@ Requires modern Rust (edition 2024) and `protoc`. Run commands from this directo
 cargo build --release -p dfs-server -p dfs-client
 umask 077
 python3 -c 'import secrets; open("server.key", "x").write(secrets.token_hex(32))'
-gcloud auth application-default login --project=dust-dev
+gcloud auth application-default login --project=uday-dev
 ./target/release/dfs-server \
-  --bucket dust-dev-dfs-poc-spolu-20260930 --prefix dfs-v1/development \
+  --bucket uday-dev-dfs-poc-spolu-20260930 --prefix dfs-v1/development \
   --server-key-file server.key
 ```
 

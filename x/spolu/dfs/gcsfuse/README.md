@@ -1,7 +1,7 @@
 # gcsfuse in Docker
 
 An interactive Ubuntu container with Google's official gcsfuse package, installed the same way as
-the Dust sandbox, plus Python 3 and ripgrep (`rg`) for filesystem benchmarks. Package versions are
+the Uday sandbox, plus Python 3 and ripgrep (`rg`) for filesystem benchmarks. Package versions are
 resolved at build time; check them with `gcsfuse --version` and `rg --version`.
 
 On macOS, Docker Desktop runs this in its Linux VM. The GCS mount is accessible inside the
@@ -37,7 +37,7 @@ On Linux hosts where AppArmor blocks FUSE mounts, add `--security-opt apparmor=u
 Mount a bucket, using its name without `gs://`:
 
 ```sh
-gcsfuse --implicit-dirs dust-private-uploads-test /mnt/gcs
+gcsfuse --implicit-dirs uday-private-uploads-test /mnt/gcs
 ls -la /mnt/gcs
 ```
 
@@ -46,7 +46,7 @@ To mount only a prefix, use this command instead:
 ```sh
 gcsfuse --implicit-dirs \
   --only-dir w/DevWkSpace/conversations/CONVERSATION_ID/files \
-  dust-private-uploads-test /mnt/gcs
+  uday-private-uploads-test /mnt/gcs
 ```
 
 Add `-o ro` for a read-only mount. gcsfuse runs in the background by default, leaving the shell
@@ -65,7 +65,7 @@ exit
 
 ## Run the DFS corpus benchmark
 
-The corpus at `gs://dust-test-data/dfs-bench/corpus/` has a manifest and `docs/` at its root.
+The corpus at `gs://uday-test-data/dfs-bench/corpus/` has a manifest and `docs/` at its root.
 Mount that prefix with `--only-dir` so the benchmark can use `/mnt/gcs` directly. From the repo root:
 
 ```sh
@@ -74,7 +74,7 @@ docker run --rm --device /dev/fuse --cap-add SYS_ADMIN \
   --mount "type=bind,src=$PWD/x/jd/filesystem-benchmark,dst=/opt/benchmark,readonly" \
   -e GOOGLE_APPLICATION_CREDENTIALS=/run/secrets/gcp-adc.json \
   dfs-gcsfuse bash -lc '
-    gcsfuse --implicit-dirs --only-dir dfs-bench/corpus dust-test-data /mnt/gcs &&
+    gcsfuse --implicit-dirs --only-dir dfs-bench/corpus uday-test-data /mnt/gcs &&
     gcsfuse --version &&
     python3 /opt/benchmark/benchmark.py /mnt/gcs --warm-runs 1
   '

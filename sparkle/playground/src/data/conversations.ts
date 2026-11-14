@@ -825,7 +825,8 @@ I also dropped the annotated mockup :file[top-nav-search.png]{type=image id=topn
         timestamp: "09:10",
         infoChip: { icon: "bolt" },
         avatar: {
-          visual: "https://dust.tt/static/droidavatar/Droid_Lime_1.jpg",
+          visual:
+            "https://uday.prossimatech.com/static/droidavatar/Droid_Lime_1.jpg",
         },
       },
       reactions: [
@@ -842,13 +843,15 @@ I also dropped the annotated mockup :file[top-nav-search.png]{type=image id=topn
           id: "locutor-mockup",
           icon: "image",
           title: "throne-room-layout.png",
-          imgSrc: "https://dust.tt/static/droidavatar/Droid_Lime_3.jpg",
+          imgSrc:
+            "https://uday.prossimatech.com/static/droidavatar/Droid_Lime_3.jpg",
         },
         {
           id: "locutor-sketch",
           icon: "image",
           title: "blocking-sketch-v2.jpg",
-          imgSrc: "https://dust.tt/static/droidavatar/Droid_Pink_3.jpg",
+          imgSrc:
+            "https://uday.prossimatech.com/static/droidavatar/Droid_Pink_3.jpg",
         },
       ],
     },
@@ -867,7 +870,8 @@ I also dropped the annotated mockup :file[top-nav-search.png]{type=image id=topn
         timestamp: "09:10",
         infoChip: { icon: "bolt" },
         avatar: {
-          visual: "https://dust.tt/static/droidavatar/Droid_Lime_1.jpg",
+          visual:
+            "https://uday.prossimatech.com/static/droidavatar/Droid_Lime_1.jpg",
         },
       },
     },
@@ -886,7 +890,8 @@ I also dropped the annotated mockup :file[top-nav-search.png]{type=image id=topn
         name: "Dan",
         timestamp: "09:12",
         avatar: {
-          visual: "https://dust.tt/static/droidavatar/Droid_Green_2.jpg",
+          visual:
+            "https://uday.prossimatech.com/static/droidavatar/Droid_Green_2.jpg",
           isRounded: true,
         },
       },
@@ -914,7 +919,8 @@ I also dropped the annotated mockup :file[top-nav-search.png]{type=image id=topn
         name: "Bryan",
         timestamp: "09:14",
         avatar: {
-          visual: "https://dust.tt/static/droidavatar/Droid_Orange_4.jpg",
+          visual:
+            "https://uday.prossimatech.com/static/droidavatar/Droid_Orange_4.jpg",
           isRounded: true,
         },
       },
@@ -934,7 +940,8 @@ I also dropped the annotated mockup :file[top-nav-search.png]{type=image id=topn
         name: "Bryan",
         timestamp: "09:14",
         avatar: {
-          visual: "https://dust.tt/static/droidavatar/Droid_Orange_4.jpg",
+          visual:
+            "https://uday.prossimatech.com/static/droidavatar/Droid_Orange_4.jpg",
           isRounded: true,
         },
       },
@@ -953,7 +960,8 @@ I also dropped the annotated mockup :file[top-nav-search.png]{type=image id=topn
         type: "locutor",
         timestamp: "09:16",
         avatar: {
-          visual: "https://dust.tt/static/droidavatar/Droid_Lime_1.jpg",
+          visual:
+            "https://uday.prossimatech.com/static/droidavatar/Droid_Lime_1.jpg",
         },
       },
     },
@@ -969,7 +977,8 @@ I also dropped the annotated mockup :file[top-nav-search.png]{type=image id=topn
         type: "locutor",
         timestamp: "09:16",
         avatar: {
-          visual: "https://dust.tt/static/droidavatar/Droid_Lime_1.jpg",
+          visual:
+            "https://uday.prossimatech.com/static/droidavatar/Droid_Lime_1.jpg",
         },
       },
       attachments: [
@@ -1005,7 +1014,8 @@ I also dropped the annotated mockup :file[top-nav-search.png]{type=image id=topn
         name: "Jane",
         timestamp: "09:18",
         avatar: {
-          visual: "https://dust.tt/static/droidavatar/Droid_Green_2.jpg",
+          visual:
+            "https://uday.prossimatech.com/static/droidavatar/Droid_Green_2.jpg",
           isRounded: true,
         },
       },
@@ -1025,7 +1035,8 @@ I also dropped the annotated mockup :file[top-nav-search.png]{type=image id=topn
         name: "Bryan",
         timestamp: "09:19",
         avatar: {
-          visual: "https://dust.tt/static/droidavatar/Droid_Orange_4.jpg",
+          visual:
+            "https://uday.prossimatech.com/static/droidavatar/Droid_Orange_4.jpg",
           isRounded: true,
         },
       },
@@ -1045,7 +1056,8 @@ I also dropped the annotated mockup :file[top-nav-search.png]{type=image id=topn
         name: "Bryan",
         timestamp: "09:19",
         avatar: {
-          visual: "https://dust.tt/static/droidavatar/Droid_Orange_4.jpg",
+          visual:
+            "https://uday.prossimatech.com/static/droidavatar/Droid_Orange_4.jpg",
           isRounded: true,
         },
       },
@@ -1069,7 +1081,8 @@ I also dropped the annotated mockup :file[top-nav-search.png]{type=image id=topn
         type: "locutor",
         timestamp: "10:02",
         avatar: {
-          visual: "https://dust.tt/static/droidavatar/Droid_Lime_1.jpg",
+          visual:
+            "https://uday.prossimatech.com/static/droidavatar/Droid_Lime_1.jpg",
         },
       },
     },
@@ -1087,7 +1100,8 @@ I also dropped the annotated mockup :file[top-nav-search.png]{type=image id=topn
         type: "locutor",
         timestamp: "10:02",
         avatar: {
-          visual: "https://dust.tt/static/droidavatar/Droid_Lime_1.jpg",
+          visual:
+            "https://uday.prossimatech.com/static/droidavatar/Droid_Lime_1.jpg",
         },
       },
     },
@@ -1106,7 +1120,8 @@ I also dropped the annotated mockup :file[top-nav-search.png]{type=image id=topn
         name: "Jane",
         timestamp: "10:04",
         avatar: {
-          visual: "https://dust.tt/static/droidavatar/Droid_Green_2.jpg",
+          visual:
+            "https://uday.prossimatech.com/static/droidavatar/Droid_Green_2.jpg",
           isRounded: true,
         },
       },
@@ -1146,7 +1161,8 @@ I also dropped the annotated mockup :file[top-nav-search.png]{type=image id=topn
         type: "locutor",
         timestamp: "10:05",
         avatar: {
-          visual: "https://dust.tt/static/droidavatar/Droid_Lime_1.jpg",
+          visual:
+            "https://uday.prossimatech.com/static/droidavatar/Droid_Lime_1.jpg",
         },
       },
     },
@@ -1207,7 +1223,8 @@ I also dropped the annotated mockup :file[top-nav-search.png]{type=image id=topn
         name: "Jane",
         timestamp: "10:06",
         avatar: {
-          visual: "https://dust.tt/static/droidavatar/Droid_Green_2.jpg",
+          visual:
+            "https://uday.prossimatech.com/static/droidavatar/Droid_Green_2.jpg",
           isRounded: true,
         },
       },
@@ -1249,7 +1266,8 @@ I also dropped the annotated mockup :file[top-nav-search.png]{type=image id=topn
       name: "Dan",
       action: "typing",
       avatar: {
-        visual: "https://dust.tt/static/droidavatar/Droid_Green_2.jpg",
+        visual:
+          "https://uday.prossimatech.com/static/droidavatar/Droid_Green_2.jpg",
         isRounded: true,
       },
     },

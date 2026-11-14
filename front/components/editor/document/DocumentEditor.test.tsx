@@ -7,8 +7,8 @@ import {
 } from "@app/components/editor/document/DocumentEditor";
 import type {
   CollabParticipant,
-  DocumentProps,
   CollabStatus,
+  DocumentProps,
 } from "@app/components/editor/document/types";
 import { dfmToYDoc, yDocToDfm } from "@app/lib/api/collab/ydoc";
 import type { CommentChannel } from "@app/lib/client/collab/comments";
@@ -811,20 +811,17 @@ describe("Document comments", () => {
   it.each([
     [false, 1],
     [true, 0],
-  ])(
-    "marks a message as unverified only when its check fails (verified: %s)",
-    async (verified, marks) => {
-      const { dom } = await renderDocument(SOURCE, {
-        verifyCommentMessage: async () => verified,
-      });
+  ])("marks a message as unverified only when its check fails (verified: %s)", async (verified, marks) => {
+    const { dom } = await renderDocument(SOURCE, {
+      verifyCommentMessage: async () => verified,
+    });
 
-      fireEvent.click(highlight(dom, "c1"));
+    fireEvent.click(highlight(dom, "c1"));
 
-      await waitFor(() =>
-        expect(screen.queryAllByText("Unverified")).toHaveLength(marks)
-      );
-    }
-  );
+    await waitFor(() =>
+      expect(screen.queryAllByText("Unverified")).toHaveLength(marks)
+    );
+  });
 
   it("applies a suggestion from its card and resolves the thread", async () => {
     const { dom, editor } = await renderDocument(
@@ -1053,7 +1050,7 @@ describe("Document live participants", () => {
           status: "live",
           participants: PARTICIPANTS,
           agent: {
-            agent: CollabAgentFactory.build({ agentId: "dust", name: "Dust" }),
+            agent: CollabAgentFactory.build({ agentId: "uday", name: "Uday" }),
             activity: "editing",
           },
           binding: null,
@@ -1068,15 +1065,15 @@ describe("Document live participants", () => {
     );
 
     const agent = await within(container).findByRole("status", {
-      name: "Dust is writing",
+      name: "Uday is writing",
     });
     expect(agent.textContent).toBe("writing…");
-    expect(within(agent).getByTestId("avatar:agent:dust:xs")).toBeDefined();
+    expect(within(agent).getByTestId("avatar:agent:uday:xs")).toBeDefined();
     expect(agent.nextElementSibling).toBe(
       within(container).getByTestId("participants")
     );
     expect(
-      within(documentRoot).queryByRole("status", { name: "Dust is writing" })
+      within(documentRoot).queryByRole("status", { name: "Uday is writing" })
     ).toBeNull();
     container.remove();
   });

@@ -978,8 +978,8 @@ msgid "Browser extension tools"
 msgstr "Browser extension tools"
 
 #: front/components/workspace/ExtensionMcpToolsSection.tsx
-msgid "Whether the Dust browser extension is allowed to list and read browser tabs."
-msgstr "Whether the Dust browser extension is allowed to list and read browser tabs."
+msgid "Whether the Uday browser extension is allowed to list and read browser tabs."
+msgstr "Whether the Uday browser extension is allowed to list and read browser tabs."
 
 #: front/components/workspace/GroupBudgetOrderTab.tsx
 #: front/components/workspace/GroupsUsageTable.tsx
@@ -1035,8 +1035,8 @@ msgid "Consuming the group budget ahead of the billing cycle's pace"
 msgstr "Consuming the group budget ahead of the billing cycle's pace"
 
 #: front/components/workspace/GroupsUsageTable.tsx
-msgid "At this rate, this group will use its whole budget before the cycle ends and its members will lose access to Dust until it resets."
-msgstr "At this rate, this group will use its whole budget before the cycle ends and its members will lose access to Dust until it resets."
+msgid "At this rate, this group will use its whole budget before the cycle ends and its members will lose access to Uday until it resets."
+msgstr "At this rate, this group will use its whole budget before the cycle ends and its members will lose access to Uday until it resets."
 
 #: front/components/workspace/GroupsUsageTable.tsx
 #: front/components/workspace/MembersUsageTable.tsx
@@ -1296,8 +1296,8 @@ msgid "Consuming credits ahead of the billing cycle's pace"
 msgstr "Consuming credits ahead of the billing cycle's pace"
 
 #: front/components/workspace/MembersUsageTable.tsx
-msgid "At this rate, this user will reach their limit before the cycle ends and lose access to Dust until it resets."
-msgstr "At this rate, this user will reach their limit before the cycle ends and lose access to Dust until it resets."
+msgid "At this rate, this user will reach their limit before the cycle ends and lose access to Uday until it resets."
+msgstr "At this rate, this user will reach their limit before the cycle ends and lose access to Uday until it resets."
 
 #: front/components/workspace/MembersUsageTable.tsx
 msgid "Models"
@@ -1637,8 +1637,8 @@ msgid "You cannot enable auto-join with the free plan. Upgrade your plan to invi
 msgstr "You cannot enable auto-join with the free plan. Upgrade your plan to invite other members."
 
 #: front/components/workspace/UpgradePlanDialog.tsx
-msgid "Check Dust plans"
-msgstr "Check Dust plans"
+msgid "Check Uday plans"
+msgstr "Check Uday plans"
 
 #: front/components/workspace/UpgradePlanDialog.tsx
 msgid "You do not have permission to upgrade the plan."

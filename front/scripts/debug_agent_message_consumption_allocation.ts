@@ -87,8 +87,8 @@ makeScript(
     }
 
     const billedCredits = creditContext.previousCostCredits;
-    const dustRunIds = [...new Set(creditContext.runIds ?? [])];
-    const runs = await RunResource.listByDustRunIds(auth, { dustRunIds });
+    const udayRunIds = [...new Set(creditContext.runIds ?? [])];
+    const runs = await RunResource.listByUdayRunIds(auth, { udayRunIds });
     const usages = await RunResource.listRunUsagesForRuns(auth, {
       includeUnavailable: true,
       runs,
@@ -106,7 +106,7 @@ makeScript(
     const allocationResult = buildLatestMessageConsumptionAllocation({
       actions,
       billedCredits,
-      dustRunIds,
+      udayRunIds,
       hasUnbilledExecution: false,
       items,
       runs,
@@ -142,7 +142,7 @@ makeScript(
         const versionResult = buildLatestMessageConsumptionAllocation({
           actions,
           billedCredits,
-          dustRunIds,
+          udayRunIds,
           hasUnbilledExecution: false,
           items: versionItems,
           runs,

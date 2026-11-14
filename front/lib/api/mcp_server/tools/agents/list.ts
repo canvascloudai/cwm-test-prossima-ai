@@ -1,4 +1,4 @@
-import { registerDustMcpTool } from "@app/lib/api/mcp_server/tools/register";
+import { registerUdayMcpTool } from "@app/lib/api/mcp_server/tools/register";
 import { AgentResource } from "@app/lib/resources/agent_resource";
 import { filterAndSortAgents } from "@app/lib/utils";
 import { compareAgentsForSort } from "@app/types/assistant/assistant";
@@ -22,7 +22,7 @@ const inputSchema = {
 };
 
 export function registerAgentsListTool(server: McpServer) {
-  registerDustMcpTool(
+  registerUdayMcpTool(
     server,
     "list_agents",
     {

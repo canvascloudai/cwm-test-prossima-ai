@@ -27,9 +27,9 @@ import type { WhitelistableFeature } from "@app/types/shared/feature_flags";
 import { removeNulls } from "@app/types/shared/utils/general";
 import type { EnrichedSpaceType } from "@app/types/space";
 import { SPACE_KINDS } from "@app/types/space";
-import { Folder } from "@dust-tt/sparkle";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg, plural } from "@lingui/core/macro";
+import { Folder } from "@uday-tt/sparkle";
 import type { ComponentType } from "react";
 
 type Translate = (descriptor: MessageDescriptor) => string;
@@ -140,7 +140,7 @@ export function getBrowsableDataSourceViewTitle(
   dataSourceView: DataSourceViewType,
   t: Translate
 ): string {
-  return dataSourceView.dataSource.connectorProvider === "dust_project"
+  return dataSourceView.dataSource.connectorProvider === "uday_project"
     ? t(POD_FILES_TITLE)
     : getDataSourceNameFromView(dataSourceView);
 }

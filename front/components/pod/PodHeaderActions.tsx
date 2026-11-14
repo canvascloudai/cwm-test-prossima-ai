@@ -7,6 +7,7 @@ import type {
   SpaceUserType,
   UserType,
 } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import {
   Avatar,
   Button,
@@ -17,8 +18,7 @@ import {
   DropdownMenuTrigger,
   DropdownTooltipTrigger,
   XClose,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useCallback } from "react";
 import { PodNotificationMenu } from "./settings/PodNotificationMenu";
 

@@ -4,20 +4,20 @@ import { getBotI18n } from "@connectors/lib/bot/i18n";
 import type { SlackChatBotMessageModel } from "@connectors/lib/models/slack";
 import type { ConnectorResource } from "@connectors/resources/connector_resource";
 import { DEFAULT_LOCALE } from "@connectors/types/locale";
+import type { WebClient } from "@slack/web-api";
 import type {
   AgentEvent,
   ConversationPublicType,
-  DustAPI,
+  UdayAPI,
   UserMessageType,
-} from "@dust-tt/client";
-import { Ok } from "@dust-tt/client";
-import type { WebClient } from "@slack/web-api";
+} from "@uday-tt/client";
+import { Ok } from "@uday-tt/client";
 import { describe, expect, it, vi } from "vitest";
 
 const mockMakeConversationUrl = vi.hoisted(() =>
   vi.fn((workspaceId: string, conversationId: string | null | undefined) =>
     conversationId
-      ? `https://dust.test/w/${workspaceId}/conversation/${conversationId}`
+      ? `https://uday.test/w/${workspaceId}/conversation/${conversationId}`
       : null
   )
 );
@@ -49,7 +49,7 @@ describe("streamConversationToSlack", () => {
       yield toolAskUserQuestionEvent;
     }
 
-    const dustAPI = {
+    const udayAPI = {
       streamAgentAnswerEvents: vi.fn(async () => {
         return new Ok({ eventStream: eventStream() });
       }),
@@ -76,7 +76,7 @@ describe("streamConversationToSlack", () => {
       isStopped: false,
     } as unknown as SlackStreamHandler;
 
-    const res = await streamConversationToSlack(dustAPI as unknown as DustAPI, {
+    const res = await streamConversationToSlack(udayAPI as unknown as UdayAPI, {
       i18n: await getBotI18n(DEFAULT_LOCALE),
       assistantName: "Support",
       agentConfigurations: [],
@@ -112,7 +112,7 @@ describe("streamConversationToSlack", () => {
     if (res.isErr()) {
       throw res.error;
     }
-    expect(dustAPI.cancelMessageGeneration).not.toHaveBeenCalled();
+    expect(udayAPI.cancelMessageGeneration).not.toHaveBeenCalled();
     expect(streamHandler.stop).toHaveBeenCalled();
     expect(slackClient.chat.postMessage).toHaveBeenCalledWith(
       expect.objectContaining({

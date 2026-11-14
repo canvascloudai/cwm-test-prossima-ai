@@ -7,6 +7,9 @@ import type {
   SeatCouponData,
 } from "@app/types/api/coupons";
 import type { SupportedCurrency } from "@app/types/currency";
+import { plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
+import type { ColumnDef } from "@tanstack/react-table";
 import {
   ChevronDown,
   ChevronRight,
@@ -14,10 +17,7 @@ import {
   cn,
   DataTable,
   Spinner,
-} from "@dust-tt/sparkle";
-import { plural } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
-import type { ColumnDef } from "@tanstack/react-table";
+} from "@uday-tt/sparkle";
 import { useMemo, useState } from "react";
 import { useSubscriptionContext } from "./SubscriptionContext";
 

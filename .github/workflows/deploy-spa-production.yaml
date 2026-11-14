@@ -137,7 +137,7 @@ jobs:
           component: spa-${{ steps.app.outputs.name }}
           image_tag: ${{ github.event.client_payload.image_tag }}
           slack_token: ${{ secrets.SLACK_BOT_TOKEN }}
-          preview_url: https://${{ steps.app.outputs.name }}.dust.tt
+          preview_url: https://${{ steps.app.outputs.name }}.uday.prossimatech.com
 
       - name: Notify Deploy Failure
         if: ${{ failure() && github.event.client_payload.slack_thread_ts }}

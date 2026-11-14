@@ -1,4 +1,4 @@
-import { Avatar, Icon } from "@dust-tt/sparkle";
+import { Avatar, Icon } from "@uday-tt/sparkle";
 import { ImgBlock } from "@marketing/components/home/ContentBlocks";
 import { H2 } from "@marketing/components/home/ContentComponents";
 

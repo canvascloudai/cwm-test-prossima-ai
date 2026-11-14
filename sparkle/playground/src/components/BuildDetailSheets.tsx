@@ -54,7 +54,7 @@ import {
   Tooltip,
   Trash01,
   XClose,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import type { CellContext, ColumnDef } from "@tanstack/react-table";
 import type { ComponentType, ReactNode } from "react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -163,7 +163,7 @@ function EditorsList({ userIds }: { userIds: string[] }) {
   if (editors.length === 0) {
     return (
       <EmptySectionNote>
-        Dust maintains this one, so it has no editors.
+        Uday maintains this one, so it has no editors.
       </EmptySectionNote>
     );
   }
@@ -518,7 +518,7 @@ export function SkillDetailsSheet({
                     icon={MessageCircle01}
                     label="Try it"
                   />
-                  {!skill.isDustProvided && (
+                  {!skill.isUdayProvided && (
                     <Button
                       size="sm"
                       variant="outline"
@@ -526,7 +526,7 @@ export function SkillDetailsSheet({
                       label="Edit"
                     />
                   )}
-                  {!skill.isDustProvided && (
+                  {!skill.isUdayProvided && (
                     <Button
                       size="sm"
                       variant="ghost"
@@ -1036,7 +1036,7 @@ function ToolAuthSections({
 
 /**
  * Every operation the server exposes, each one switchable and carrying the
- * stake level that decides whether Dust asks before running it. A real server
+ * stake level that decides whether Uday asks before running it. A real server
  * declares dozens, hence the search and the selection: the batch bar itself
  * lives up in the sheet, which is the only place it can float over the footer.
  */

@@ -29,5 +29,5 @@ msgid "OpenDyslexic"
 msgstr "OpenDyslexic"
 
 #: front/components/sparkle/OnboardingLayout.tsx
-msgid "Dust - Onboarding"
-msgstr "Dust - Onboarding"
+msgid "Uday - Onboarding"
+msgstr "Uday - Onboarding"

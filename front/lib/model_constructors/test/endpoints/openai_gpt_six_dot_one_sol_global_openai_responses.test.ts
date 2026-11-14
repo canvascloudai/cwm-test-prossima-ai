@@ -11,7 +11,7 @@ export const OpenAIGptSixDotOneSolGlobalOpenAIResponsesStreamSetup: StreamSetup 
     createInstance: () =>
       new OpenAIGptSixDotOneSolGlobalOpenAIResponsesStream({
         OPENAI_API_KEY: EnvironmentConfig.getEnvVariable(
-          "DUST_MANAGED_OPENAI_API_KEY"
+          "UDAY_MANAGED_OPENAI_API_KEY"
         ),
       }),
     // Characterized against the live API (2026-09-30) with the widest

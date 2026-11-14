@@ -121,8 +121,8 @@ async function setupSettledMessageWithUsage({
     conversation,
     agentConfig: agentConfiguration,
     runIds: [
-      ...(unavailableRun ? [unavailableRun.dustRunId] : []),
-      ...runs.map(({ dustRunId }) => dustRunId),
+      ...(unavailableRun ? [unavailableRun.udayRunId] : []),
+      ...runs.map(({ udayRunId }) => udayRunId),
     ],
   });
   // Bill the runs as production does, unless a test overrides it.
@@ -253,37 +253,36 @@ describe("computeAndStoreAgentMessageConsumptionAttribution", () => {
     ).toBe(billedCreditAmountMicro);
   });
 
-  it.each(["default", "flex"] as const)(
-    "reconciles a %s-tier message priced at its own tier",
-    async (serviceTier: ServiceTier) => {
-      const message = await setupSettledMessageWithUsage({
-        outputTokens: OUTPUT_TOKENS_COUNT_ABOVE_ONE_DEFAULT_TIER_CREDIT,
-        serviceTier,
-      });
-      expect(
-        await computeAndStoreAgentMessageConsumptionAttribution(message.auth, {
-          agentMessageId: message.agentMessageId,
-          conversationId: message.conversationId,
-        })
-      ).toEqual({ costCredits: message.billedCreditAmountMicro / 1_000_000 });
+  it.each([
+    "default",
+    "flex",
+  ] as const)("reconciles a %s-tier message priced at its own tier", async (serviceTier: ServiceTier) => {
+    const message = await setupSettledMessageWithUsage({
+      outputTokens: OUTPUT_TOKENS_COUNT_ABOVE_ONE_DEFAULT_TIER_CREDIT,
+      serviceTier,
+    });
+    expect(
+      await computeAndStoreAgentMessageConsumptionAttribution(message.auth, {
+        agentMessageId: message.agentMessageId,
+        conversationId: message.conversationId,
+      })
+    ).toEqual({ costCredits: message.billedCreditAmountMicro / 1_000_000 });
 
-      const items =
-        await AgentMessageConsumptionItemResource.listByAgentMessageModelIds(
-          message.auth,
-          {
-            agentMessageModelIds: [message.agentMessageModelId],
-            maxAttributionVersion:
-              AGENT_MESSAGE_CONSUMPTION_ATTRIBUTION_VERSION,
-          }
-        );
-      expect(
-        items.reduce(
-          (total, item) => total + (item.reconciledCreditAmountMicro ?? 0),
-          0
-        )
-      ).toBe(message.billedCreditAmountMicro);
-    }
-  );
+    const items =
+      await AgentMessageConsumptionItemResource.listByAgentMessageModelIds(
+        message.auth,
+        {
+          agentMessageModelIds: [message.agentMessageModelId],
+          maxAttributionVersion: AGENT_MESSAGE_CONSUMPTION_ATTRIBUTION_VERSION,
+        }
+      );
+    expect(
+      items.reduce(
+        (total, item) => total + (item.reconciledCreditAmountMicro ?? 0),
+        0
+      )
+    ).toBe(message.billedCreditAmountMicro);
+  });
 
   it("writes attribution for a project conversation hidden from the workflow auth", async () => {
     const { workspace, conversationId, agentMessageId, agentMessageModelId } =
@@ -366,7 +365,7 @@ describe("computeAndStoreAgentMessageConsumptionAttribution", () => {
       conversationModelId: conversation.id,
       agentMessageModelId,
       status: "succeeded",
-      dustRunId: run.dustRunId,
+      udayRunId: run.udayRunId,
     });
 
     await expect(
@@ -394,7 +393,7 @@ describe("computeAndStoreAgentMessageConsumptionAttribution", () => {
       conversationModelId: conversation.id,
       agentMessageModelId,
       status: "errored",
-      dustRunId: run.dustRunId,
+      udayRunId: run.udayRunId,
       functionCallName: "sandbox__bash",
       toolName: "bash",
       mcpServerName: "sandbox",
@@ -486,7 +485,7 @@ describe("computeAndStoreAgentMessageConsumptionAttribution", () => {
       status: "succeeded",
       // Stamp the action's step content with the run that emitted it, which is how attribution ties
       // a tool call back to its run usage.
-      dustRunId: run.dustRunId,
+      udayRunId: run.udayRunId,
     });
 
     await computeAndStoreAgentMessageConsumptionAttribution(auth, {
@@ -543,7 +542,7 @@ describe("computeAndStoreAgentMessageConsumptionAttribution", () => {
       conversationModelId: conversation.id,
       agentMessageModelId,
       status: "succeeded",
-      dustRunId: unavailableRun.dustRunId,
+      udayRunId: unavailableRun.udayRunId,
     });
     // Billing charges the tool fee and the reported runs only.
     const billedCreditAmountMicro = await billMessageFromBillingPlan(auth, {
@@ -612,7 +611,7 @@ describe("computeAndStoreAgentMessageConsumptionAttribution", () => {
       conversationModelId: conversation.id,
       agentMessageModelId,
       status: "succeeded",
-      dustRunId: run.dustRunId,
+      udayRunId: run.udayRunId,
     });
 
     await computeAndStoreAgentMessageConsumptionAttribution(auth, {
@@ -685,7 +684,7 @@ describe("computeAndStoreAgentMessageConsumptionAttribution", () => {
       conversationModelId: conversation.id,
       agentMessageModelId,
       status: "succeeded",
-      dustRunId: run.dustRunId,
+      udayRunId: run.udayRunId,
       functionCallName: "attributed_server__attributed_tool",
       toolName: "attributed_tool",
       toolServerId: server.sId,
@@ -733,7 +732,7 @@ describe("computeAndStoreAgentMessageConsumptionAttribution", () => {
         conversationModelId: conversation.id,
         agentMessageModelId,
         status: "succeeded",
-        dustRunId: run.dustRunId,
+        udayRunId: run.udayRunId,
       });
       actions.push(action);
     }
@@ -851,7 +850,7 @@ describe("computeAndStoreAgentMessageConsumptionAttribution", () => {
         conversationModelId: conversation.id,
         agentMessageModelId,
         status: "succeeded",
-        dustRunId: run.dustRunId,
+        udayRunId: run.udayRunId,
         functionCallName: "sandbox__bash",
         toolName: "bash",
         mcpServerName: "sandbox",
@@ -866,7 +865,7 @@ describe("computeAndStoreAgentMessageConsumptionAttribution", () => {
       conversationModelId: conversation.id,
       agentMessageModelId,
       status: "succeeded",
-      dustRunId: run.dustRunId,
+      udayRunId: run.udayRunId,
       functionCallName: "interactive_content__create_interactive_content_file",
       toolName: "create_interactive_content_file",
       mcpServerName: "interactive_content",
@@ -986,7 +985,7 @@ describe("computeAndStoreAgentMessageConsumptionAttribution", () => {
       conversationModelId: conversation.id,
       agentMessageModelId,
       status: "succeeded",
-      dustRunId: run.dustRunId,
+      udayRunId: run.udayRunId,
       output: [
         makeEnableSkillResultOutput({
           skillId: skill.sId,
@@ -1009,7 +1008,7 @@ describe("computeAndStoreAgentMessageConsumptionAttribution", () => {
     const [inputTexts] = inputTokenizationCall;
     expect(inputTexts).toHaveLength(1);
     expect(inputTexts[0]).toContain(
-      "<dust_system>\n<Measured Skill>\nFollow the enabled skill instructions."
+      "<uday_system>\n<Measured Skill>\nFollow the enabled skill instructions."
     );
     const toolDefinition = '"name":"common_utilities__set_conversation_title"';
     if (includesToolDefinitions) {
@@ -1048,7 +1047,7 @@ describe("computeAndStoreAgentMessageConsumptionAttribution", () => {
       workspace,
       conversationModelId: conversation.id,
       agentMessageModelId,
-      dustRunId: run.dustRunId,
+      udayRunId: run.udayRunId,
     });
 
     await computeAndStoreAgentMessageConsumptionAttribution(auth, {
@@ -1100,7 +1099,7 @@ describe("computeAndStoreAgentMessageConsumptionAttribution", () => {
       workspace,
       conversationModelId: conversation.id,
       agentMessageModelId,
-      dustRunId: run.dustRunId,
+      udayRunId: run.udayRunId,
     });
 
     // First finalize, while the tool is still blocked: a pending row is written.
@@ -1157,7 +1156,7 @@ describe("computeAndStoreAgentMessageConsumptionAttribution", () => {
       workspace,
       conversationModelId: conversation.id,
       agentMessageModelId,
-      dustRunId: run.dustRunId,
+      udayRunId: run.udayRunId,
     });
 
     // First finalize, while the tool is still blocked: a pending row is written.
@@ -1247,7 +1246,7 @@ describe("computeAndStoreAgentMessageConsumptionAttribution", () => {
       workspace,
       conversationModelId: conversation.id,
       agentMessageModelId,
-      dustRunId: run.dustRunId,
+      udayRunId: run.udayRunId,
     });
 
     await computeAndStoreAgentMessageConsumptionAttribution(auth, {

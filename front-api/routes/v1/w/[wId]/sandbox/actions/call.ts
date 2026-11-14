@@ -8,11 +8,11 @@ import type { SandboxFunctionMcpActionServerTimingsMs } from "@app/lib/api/sandb
 import logger from "@app/logger/logger";
 import type { AgentMCPActionWithOutputType } from "@app/types/actions";
 import { assertNever } from "@app/types/shared/utils/assert_never";
-import { CallMCPToolRequestBodySchema } from "@dust-tt/client";
 import { sandboxApp } from "@front-api/middlewares/ctx";
 import type { HandlerResult } from "@front-api/middlewares/utils";
 import { apiError } from "@front-api/middlewares/utils";
 import { validate } from "@front-api/middlewares/validator";
+import { CallMCPToolRequestBodySchema } from "@uday-tt/client";
 
 // Conversation sandbox child actions and function-invocation tool calls both
 // return pending; the sandbox polls `GET .../actions/:aId` for the result.

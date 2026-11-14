@@ -4,7 +4,7 @@ import {
   Clock,
   User01,
   XClose,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import type { LogoListRegion } from "@marketing/lib/logo_bars";
 import { LOGO_LIST_REGIONS, toLogoListRegion } from "@marketing/lib/logo_bars";
 import { useGeolocation } from "@marketing/lib/swr/geo";
@@ -25,11 +25,11 @@ const OUTSIDE_FRANCE: readonly LogoListRegion[] = LOGO_LIST_REGIONS.filter(
 
 const PROMO_SCHEDULE: PromoConfig[] = [
   {
-    id: "dust-for-gtm-engineers-with-1password-oct14",
+    id: "uday-for-gtm-engineers-with-1password-oct14",
     image: "/static/landing/GTM_Engineers_1Password_Webinar_Banner.png",
-    link: "https://watch.getcontrast.io/register/dust-copy-of-dust-for-gtm-engineers-3?utm_source=website",
+    link: "https://watch.getcontrast.io/register/uday-copy-of-uday-for-gtm-engineers-3?utm_source=website",
     badge: "Online Event",
-    title: "Dust for GTM Engineers with 1Password",
+    title: "Uday for GTM Engineers with 1Password",
     time: "October 14 · 12:00pm ET / 9:00am PT",
     linkLabel: "Register Now",
     regions: OUTSIDE_FRANCE,
@@ -38,7 +38,7 @@ const PROMO_SCHEDULE: PromoConfig[] = [
   {
     id: "take-control-of-your-ai-bill-oct8",
     image: "/static/landing/AI_Bill_Webinar_Banner.png",
-    link: "https://watch.getcontrast.io/register/dust-metronome-x-northlane-x-dust?utm_source=website",
+    link: "https://watch.getcontrast.io/register/uday-metronome-x-northlane-x-uday?utm_source=website",
     badge: "Online Event",
     title: "Take control of your AI bill - with Metronome and Northlane",
     time: "October 8 · 12:30pm ET / 6:30pm CET",
@@ -49,7 +49,7 @@ const PROMO_SCHEDULE: PromoConfig[] = [
   {
     id: "ia-en-entreprise-passez-a-l-echelle-oct13",
     image: "/static/landing/IA_Entreprise_Webinar_Banner.png",
-    link: "https://watch.getcontrast.io/register/dust-ia-en-entreprise-passez-a-l-echelle-gardez-le-controle?utm_source=website",
+    link: "https://watch.getcontrast.io/register/uday-ia-en-entreprise-passez-a-l-echelle-gardez-le-controle?utm_source=website",
     badge: "Événement en ligne",
     // Non-breaking space before the colon: French typography, and it keeps the
     // colon off the start of a line when this title wraps.
@@ -82,7 +82,7 @@ function storageKey(promos: PromoConfig[]) {
 }
 
 /**
- * @cc [owner:martindust,label:product] region-gated-promo-needs-resolved-region
+ * @cc [owner:martinuday,label:product] region-gated-promo-needs-resolved-region
  * A promo carrying `regions` MUST NOT be returned unless `region` is non-null and listed in it.
  * An unresolved region (`null`, i.e. geolocation still pending or failed) MUST NOT match any
  * `regions` entry, so a market-gated promo stays hidden rather than defaulting to a market.
@@ -90,7 +90,7 @@ function storageKey(promos: PromoConfig[]) {
  * result for a failed lookup instead of `null` would show every market's promo worldwide.
  */
 /**
- * @cc [owner:martindust,label:product] expired-promo-never-returned
+ * @cc [owner:martinuday,label:product] expired-promo-never-returned
  * A promo MUST NOT be returned once `now` is past its `expiresAt`, whatever the visitor's region.
  * A promo with no `expiresAt` never expires.
  */

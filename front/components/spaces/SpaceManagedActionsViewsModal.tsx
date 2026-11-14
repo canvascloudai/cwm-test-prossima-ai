@@ -1,11 +1,12 @@
 import { getMcpServerViewDisplayName } from "@app/lib/actions/mcp_helper";
 import { getAvatar } from "@app/lib/actions/mcp_icons";
 import type { MCPServerViewType } from "@app/lib/api/mcp";
-import { getMcpServerViewDisplayDescription } from "@app/lib/dust_provided_descriptions";
 import { filterMCPServerView } from "@app/lib/mcp";
 import { useMCPServerViewsNotActivated } from "@app/lib/swr/mcp_servers";
+import { getMcpServerViewDisplayDescription } from "@app/lib/uday_provided_descriptions";
 import type { SpaceType } from "@app/types/space";
 import type { LightWorkspaceType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import {
   Button,
   DropdownMenu,
@@ -15,8 +16,7 @@ import {
   DropdownMenuTrigger,
   Plus,
   Spinner,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useEffect, useState } from "react";
 
 interface SpaceManagedActionsViewsModelProps {

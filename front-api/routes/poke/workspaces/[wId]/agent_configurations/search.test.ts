@@ -39,7 +39,7 @@ function document(workspaceId: string, agentId: string): AgentSearchDocument {
     scope: "hidden",
     model: null,
     name: "Research",
-    picture_url: "https://dust.tt/static/agent.png",
+    picture_url: "https://uday.prossimatech.com/static/agent.png",
     last_edited_by_user_id: null,
     requested_space_ids: ["restricted-space"],
     created_at: "2026-09-01T00:00:00.000Z",

@@ -69,8 +69,8 @@ Explain that admin-granting groups keep membership admin-only while usage remain
 depends on PRs 4–5 and stays behind the feature flag; it does not open group management to delegates
 by itself.
 
-Shipped follow-ups show [manager and member counts](https://github.com/dust-tt/dust/pull/33338) in
-the dialogs and [managers beside each group](https://github.com/dust-tt/dust/pull/33339) in People → Groups.
+Shipped follow-ups show [manager and member counts](https://github.com/prossima-ai/Beta-App-ProssimaAI/pull/33338) in
+the dialogs and [managers beside each group](https://github.com/prossima-ai/Beta-App-ProssimaAI/pull/33339) in People → Groups.
 
 #### PR 7 — Confirm manager appointments outside the group
 
@@ -79,7 +79,7 @@ for those who are not already active group members. Explain that they can add an
 that everyone they add gains its permissions and access to shared spaces and data sources, and that
 the appointment requires trusting them with those permissions. Use the singular/plural copy and blue
 “Appoint anyway” button from the [design](group-management.md#confirm-appointments-outside-the-group).
-This depends on PRs 4–6. The initial confirmation shipped in [#33267](https://github.com/dust-tt/dust/pull/33267);
+This depends on PRs 4–6. The initial confirmation shipped in [#33267](https://github.com/prossima-ai/Beta-App-ProssimaAI/pull/33267);
 the design follow-up simplifies its copy and removes the Governance request.
 
 - Reuse current group and member data; no permissions summary needs loading.

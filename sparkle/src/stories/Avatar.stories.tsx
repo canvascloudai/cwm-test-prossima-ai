@@ -93,19 +93,20 @@ type Story = StoryObj<typeof meta>;
 const DROID_AVATARS = [
   {
     name: "Isabelle Doe",
-    visual: "https://dust.tt/static/droidavatar/Droid_Lime_3.jpg",
+    visual: "https://uday.prossimatech.com/static/droidavatar/Droid_Lime_3.jpg",
   },
   {
     name: "Rafael Doe",
-    visual: "https://dust.tt/static/droidavatar/Droid_Yellow_3.jpg",
+    visual:
+      "https://uday.prossimatech.com/static/droidavatar/Droid_Yellow_3.jpg",
   },
   {
     name: "Aria Doe",
-    visual: "https://dust.tt/static/droidavatar/Droid_Red_3.jpg",
+    visual: "https://uday.prossimatech.com/static/droidavatar/Droid_Red_3.jpg",
   },
   {
     name: "Omar Doe",
-    visual: "https://dust.tt/static/droidavatar/Droid_Pink_3.jpg",
+    visual: "https://uday.prossimatech.com/static/droidavatar/Droid_Pink_3.jpg",
   },
 ] as const;
 
@@ -182,7 +183,7 @@ export const WithImage: Story = {
   args: {
     size: "md",
     name: "Aria Doe",
-    visual: "https://dust.tt/static/droidavatar/Droid_Lime_2.jpg",
+    visual: "https://uday.prossimatech.com/static/droidavatar/Droid_Lime_2.jpg",
   },
 };
 
@@ -224,7 +225,7 @@ export const Busy: Story = {
     busy: true,
     size: "md",
     name: "Aria Doe",
-    visual: "https://dust.tt/static/droidavatar/Droid_Red_3.jpg",
+    visual: "https://uday.prossimatech.com/static/droidavatar/Droid_Red_3.jpg",
   },
 };
 
@@ -239,7 +240,7 @@ export const Clickable: Story = {
     clickable: true,
     size: "md",
     name: "Omar Doe",
-    visual: "https://dust.tt/static/droidavatar/Droid_Pink_3.jpg",
+    visual: "https://uday.prossimatech.com/static/droidavatar/Droid_Pink_3.jpg",
   },
 };
 
@@ -272,7 +273,7 @@ export const SizesGallery: Story = {
             key={size}
             size={size}
             name="Aria Doe"
-            visual="https://dust.tt/static/droidavatar/Droid_Red_3.jpg"
+            visual="https://uday.prossimatech.com/static/droidavatar/Droid_Red_3.jpg"
           />
         ))}
       </div>

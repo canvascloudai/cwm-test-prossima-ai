@@ -195,7 +195,7 @@ def host(args):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--work", type=Path)
-    parser.add_argument("--bucket", default="dust-dev-dfs-poc-spolu-20260930")
+    parser.add_argument("--bucket", default="uday-dev-dfs-poc-spolu-20260930")
     parser.add_argument("--image", default="dfs-vfs-bench")
     parser.add_argument("--timeout-seconds", type=int, default=3000)
     parser.add_argument("--metadata-cache-disk-bytes", type=int, default=256 * 1024 * 1024,

@@ -32,7 +32,7 @@ export class ProjectMetadataModel extends WorkspaceAwareModel<ProjectMetadataMod
    * Empty means default (system tabs then file-tab paths).
    */
   declare tabsOrder: CreationOptional<string[]>;
-  /** sId of the agent pre-selected for new conversations in this pod. Null = @dust. */
+  /** sId of the agent pre-selected for new conversations in this pod. Null = @uday. */
   declare defaultAgentId: CreationOptional<string | null>;
   declare defaultSkillsIds: CreationOptional<string[] | null>;
 }

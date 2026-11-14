@@ -75,9 +75,9 @@ function assertViewAllowed(auth: Authenticator, view: AgentsGetViewType): void {
   if (!auth.isUser()) {
     throw new Error("Unexpected `auth` without `workspace`.");
   }
-  if (view === "admin_internal" && !auth.isDustSuperUser() && !auth.isAdmin()) {
+  if (view === "admin_internal" && !auth.isUdaySuperUser() && !auth.isAdmin()) {
     throw new Error(
-      "Superuser view is for dust superusers or internal admin auths only."
+      "Superuser view is for uday superusers or internal admin auths only."
     );
   }
   if (view === "manage_unrestricted" && !auth.isAdmin()) {

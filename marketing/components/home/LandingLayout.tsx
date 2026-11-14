@@ -1,9 +1,9 @@
-import { Button } from "@dust-tt/sparkle";
+import { Button } from "@uday-tt/sparkle";
 import UTMButton from "@marketing/components/UTMButton";
 import type { CookieConsentChoices } from "@marketing/components/home/CookieBanner";
 import { CookieBanner } from "@marketing/components/home/CookieBanner";
 import { LogoListsProvider } from "@marketing/components/home/LogoListsContext";
-import { OpenDustButton } from "@marketing/components/home/OpenDustButton";
+import { OpenUdayButton } from "@marketing/components/home/OpenUdayButton";
 import { PromoBanner } from "@marketing/components/home/PromoBanner";
 import { PublicWebsiteLogo } from "@marketing/components/home/PublicWebsiteLogo";
 import ScrollingHeader from "@marketing/components/home/ScrollingHeader";
@@ -15,9 +15,9 @@ import { useSignUpModal } from "@marketing/hooks/useSignUpModal";
 import { useStripUtmParams } from "@marketing/hooks/useStripUtmParams";
 import {
   CONSENT_COOKIE_OPTIONS,
-  DUST_COOKIES_ACCEPTED,
-  DUST_HAS_SESSION,
-  DUST_SESSION_REPLAY_CONSENT,
+  UDAY_COOKIES_ACCEPTED,
+  UDAY_HAS_SESSION,
+  UDAY_SESSION_REPLAY_CONSENT,
   hasCookiesAccepted,
   hasExplicitAnalyticsConsent,
   hasSessionIndicator,
@@ -71,7 +71,7 @@ export default function LandingLayout({
   useStripUtmParams();
 
   const [cookies, setCookie] = useCookies(
-    [DUST_COOKIES_ACCEPTED, DUST_HAS_SESSION, DUST_SESSION_REPLAY_CONSENT],
+    [UDAY_COOKIES_ACCEPTED, UDAY_HAS_SESSION, UDAY_SESSION_REPLAY_CONSENT],
     {
       doNotParse: true,
     }
@@ -80,8 +80,8 @@ export default function LandingLayout({
   // Only opened by the visitor through the footer "Cookie Settings" control.
   const [isCookieSettingsOpen, setIsCookieSettingsOpen] =
     useState<boolean>(false);
-  const cookieValue = cookies[DUST_COOKIES_ACCEPTED];
-  const replayCookieValue = cookies[DUST_SESSION_REPLAY_CONSENT];
+  const cookieValue = cookies[UDAY_COOKIES_ACCEPTED];
+  const replayCookieValue = cookies[UDAY_SESSION_REPLAY_CONSENT];
   const [hasAcceptedCookies, setHasAcceptedCookies] = useState<boolean>(
     hasCookiesAccepted(cookieValue, null)
   );
@@ -89,11 +89,11 @@ export default function LandingLayout({
   // Check session cookie only on client to avoid hydration mismatch.
   const [hasSession, setHasSession] = useState(false);
   useEffect(() => {
-    setHasSession(hasSessionIndicator(cookies[DUST_HAS_SESSION]));
+    setHasSession(hasSessionIndicator(cookies[UDAY_HAS_SESSION]));
   }, [cookies]);
 
   // Verify actual auth state when session cookie is present. SWR deduplicates
-  // this call with the one in OpenDustButton, so there's no extra request.
+  // this call with the one in OpenUdayButton, so there's no extra request.
   const { isAuthenticated, isLoading: isAuthLoading } = useLandingAuthContext({
     hasSessionCookie: hasSession,
   });
@@ -110,13 +110,13 @@ export default function LandingLayout({
       setShowCookieBanner(false);
       setIsCookieSettingsOpen(false);
       setCookie(
-        DUST_COOKIES_ACCEPTED,
+        UDAY_COOKIES_ACCEPTED,
         analytics ? "true" : "false",
         CONSENT_COOKIE_OPTIONS
       );
       // Replay requires analytics consent.
       setCookie(
-        DUST_SESSION_REPLAY_CONSENT,
+        UDAY_SESSION_REPLAY_CONSENT,
         analytics && replay ? "granted" : "denied",
         CONSENT_COOKIE_OPTIONS
       );
@@ -175,7 +175,7 @@ export default function LandingLayout({
               <div className="relative flex flex-grow items-center justify-end gap-1 xs:gap-4">
                 {hasSession && (isAuthLoading || isAuthenticated) ? (
                   <>
-                    <OpenDustButton
+                    <OpenUdayButton
                       variant="highlight"
                       size="sm"
                       trackingArea={TRACKING_AREAS.NAVIGATION}
@@ -302,7 +302,7 @@ const Header = () => {
         type="font/woff2"
         crossOrigin="anonymous"
       />
-      <meta name="apple-mobile-web-app-title" content="Dust" />
+      <meta name="apple-mobile-web-app-title" content="Uday" />
       <link rel="apple-touch-icon" href="/static/AppIcon.png" />
       <link
         rel="apple-touch-icon"

@@ -33,7 +33,7 @@ function getEffectiveHttpStatus(error: APIError): number | undefined {
 // name differs, so it is passed in.
 /**
  * @cc [owner:philipperolet,label:error-handling] flex-unavailable-is-capacity-refusal
- * `flex_unavailable` API errors MUST map to a Dust-attributed `rate_limit_error`, including
+ * `flex_unavailable` API errors MUST map to a Uday-attributed `rate_limit_error`, including
  * statusless SSE errors, so expected flex capacity refusals do not count as provider failures.
  */
 /**

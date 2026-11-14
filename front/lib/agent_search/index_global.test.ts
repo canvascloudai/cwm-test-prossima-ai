@@ -100,7 +100,7 @@ describe("reindexGlobalAgents", () => {
   it("does not prune when bulk indexing has partial failures", async () => {
     const failedItem = {
       index: {
-        _id: "global_dust",
+        _id: "global_uday",
         status: 400,
         error: {
           type: "mapper_parsing_exception",

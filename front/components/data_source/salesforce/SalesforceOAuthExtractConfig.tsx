@@ -4,8 +4,8 @@ import {
   isValidClientIdOrSecret,
   isValidSalesforceDomain,
 } from "@app/types/oauth/lib";
-import { Input } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { Input } from "@uday-tt/sparkle";
 import { useEffect } from "react";
 
 export function SalesforceOauthExtraConfig({

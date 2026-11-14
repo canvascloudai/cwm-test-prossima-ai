@@ -1,5 +1,5 @@
 import type { Authenticator } from "@app/lib/auth";
-import { DustError } from "@app/lib/error";
+import { UdayError } from "@app/lib/error";
 import { BatchSuggestionResource } from "@app/lib/resources/batch_suggestion_resource";
 import { SkillSuggestionResource } from "@app/lib/resources/skill_suggestion_resource";
 import { withTransaction } from "@app/lib/utils/sql_utils";
@@ -25,7 +25,7 @@ export async function updateSkillSuggestionsState(
   auth: Authenticator,
   suggestions: SkillSuggestionResource[],
   state: SkillSuggestionState
-): Promise<Result<undefined, DustError<"skill_suggestion_batch_incomplete">>> {
+): Promise<Result<undefined, UdayError<"skill_suggestion_batch_incomplete">>> {
   const workspaceModelId = auth.getNonNullableWorkspace().id;
   const batchModelIds = [
     ...new Set(removeNulls(suggestions.map((s) => s.batchId))),
@@ -49,7 +49,7 @@ export async function updateSkillSuggestionsState(
     !batches.every(isFullyIncluded)
   ) {
     return new Err(
-      new DustError(
+      new UdayError(
         "skill_suggestion_batch_incomplete",
         "Skill suggestions that belong to a batch must be reviewed together with the rest of their batch."
       )

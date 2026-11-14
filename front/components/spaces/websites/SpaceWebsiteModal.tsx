@@ -22,6 +22,9 @@ import { validateUrl } from "@app/types/shared/utils/url_utils";
 import type { SpaceType } from "@app/types/space";
 import type { WorkspaceType } from "@app/types/user";
 import type { WebsiteFormAction, WebsiteFormState } from "@app/types/website";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import {
   Button,
   Sheet,
@@ -31,10 +34,7 @@ import {
   SheetHeader,
   SheetTitle,
   Trash01,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useEffect, useReducer, useState } from "react";
 
 const WEBSITE_CAT = "website";

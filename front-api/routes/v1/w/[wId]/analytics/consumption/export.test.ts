@@ -5,8 +5,8 @@ import {
 import { Authenticator } from "@app/lib/auth";
 import { GroupPermissionResource } from "@app/lib/resources/group_permission_resource";
 import { rateLimiter } from "@app/lib/utils/rate_limiter";
-import { createPublicApiMockRequest } from "@app/tests/utils/generic_public_api_tests";
 import { GroupFactory } from "@app/tests/utils/GroupFactory";
+import { createPublicApiMockRequest } from "@app/tests/utils/generic_public_api_tests";
 import { KeyFactory } from "@app/tests/utils/KeyFactory";
 import type { AgentMessageConsumptionAnalyticsData } from "@app/types/assistant/analytics";
 import { Err, Ok } from "@app/types/shared/result";
@@ -235,7 +235,7 @@ describe("POST /api/v1/w/[wId]/analytics/consumption/export", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("Content-Type")).toBe("text/csv");
     expect(response.headers.get("Content-Disposition")).toContain(
-      "dust_consumption_2024-06-01T00:00:00.000Z_2024-06-15T00:00:00.000Z.csv"
+      "uday_consumption_2024-06-01T00:00:00.000Z_2024-06-15T00:00:00.000Z.csv"
     );
     const csv = await response.text();
     expect(csv).toContain("completedAt");

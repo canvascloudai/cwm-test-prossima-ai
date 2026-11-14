@@ -41,8 +41,8 @@ import {
   User01,
   Users01,
   Zap,
-} from "@dust-tt/sparkle";
-import { UniversalSearchItem } from "@dust-tt/sparkle/components/UniversalSearchItem";
+} from "@uday-tt/sparkle";
+import { UniversalSearchItem } from "@uday-tt/sparkle/components/UniversalSearchItem";
 import { cn } from "@sparkle/lib/utils";
 import {
   Fragment,
@@ -3949,7 +3949,7 @@ export function GroupConversationView({
             onClick={(event) => event.stopPropagation()}
           >
             <InputBar
-              placeholder="Ask Dust to work on this task"
+              placeholder="Ask Uday to work on this task"
               variant="embedded"
               taskCommand={activeTaskCommand}
               className="rounded-2xl shadow-lg"

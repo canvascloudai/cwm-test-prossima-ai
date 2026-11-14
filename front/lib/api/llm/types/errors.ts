@@ -48,9 +48,9 @@ function providerError(info: Omit<LLMErrorInfo, "errorSource">): LLMErrorInfo {
   return { ...info, errorSource: "provider" };
 }
 
-// Generally treating any 4xx-class errors as attributed to Dust as opposed to the model provider
-function dustError(info: Omit<LLMErrorInfo, "errorSource">): LLMErrorInfo {
-  return { ...info, errorSource: "dust" };
+// Generally treating any 4xx-class errors as attributed to Uday as opposed to the model provider
+function udayError(info: Omit<LLMErrorInfo, "errorSource">): LLMErrorInfo {
+  return { ...info, errorSource: "uday" };
 }
 
 /**
@@ -94,7 +94,7 @@ export function categorizeLLMError(
     errorMessage.includes("quota exceeded") ||
     errorMessage.includes("too many requests")
   ) {
-    return dustError({
+    return udayError({
       type: "rate_limit_error",
       message: `Rate limit exceeded for ${metadata.clientId}/${metadata.modelId}. ${normalized.message}`,
       isRetryable: true,
@@ -125,7 +125,7 @@ export function categorizeLLMError(
     errorMessage.includes("context window") ||
     errorMessage.includes("too large")
   ) {
-    return dustError({
+    return udayError({
       type: "context_length_exceeded",
       message: `Context length exceeded for ${metadata.clientId}/${metadata.modelId}. ${normalized.message}`,
       isRetryable: false,
@@ -139,7 +139,7 @@ export function categorizeLLMError(
     errorMessage.includes("authentication") ||
     errorMessage.includes("api key")
   ) {
-    return dustError({
+    return udayError({
       type: "authentication_error",
       message: `Authentication failed for ${metadata.clientId}. ${normalized.message}`,
       isRetryable: false,
@@ -152,7 +152,7 @@ export function categorizeLLMError(
     errorMessage.includes("forbidden") ||
     errorMessage.includes("permission")
   ) {
-    return dustError({
+    return udayError({
       type: "permission_error",
       message: `Permission denied for ${metadata.clientId}. ${normalized.message}`,
       isRetryable: false,
@@ -161,7 +161,7 @@ export function categorizeLLMError(
   }
 
   if (statusCode === 404 || errorMessage.includes("not found")) {
-    return dustError({
+    return udayError({
       type: "not_found_error",
       message: `Resource not found for ${metadata.clientId}. ${normalized.message}`,
       isRetryable: false,
@@ -175,7 +175,7 @@ export function categorizeLLMError(
     errorMessage.includes("bad request") ||
     errorMessage.includes("validation error")
   ) {
-    return dustError({
+    return udayError({
       type: "invalid_request_error",
       message: `Invalid request to ${metadata.clientId}. ${normalized.message}`,
       isRetryable: false,

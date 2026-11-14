@@ -2,14 +2,14 @@ import { describeWakeUpSchedule } from "@app/lib/client/wakeup_schedule";
 import { useCancelWakeUp } from "@app/lib/swr/wakeups";
 import type { WakeUpType } from "@app/types/assistant/wakeups";
 import type { LightWorkspaceType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import {
   Clock,
   ContentMessageAction,
   ContentMessageInline,
   Tooltip,
   Trash04,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 
 interface WakeUpBannerProps {
   wakeUp: WakeUpType;

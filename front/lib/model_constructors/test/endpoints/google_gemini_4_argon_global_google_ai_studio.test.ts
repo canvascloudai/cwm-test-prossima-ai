@@ -10,7 +10,7 @@ export const GoogleGeminiFourArgonGlobalGoogleAiStudioStreamSetup: StreamSetup =
     createInstance: () =>
       new GoogleGeminiFourArgonGlobalGoogleAiStudioStream({
         GOOGLE_AI_STUDIO_API_KEY:
-          process.env.DUST_MANAGED_GOOGLE_AI_STUDIO_API_KEY ?? "",
+          process.env.UDAY_MANAGED_GOOGLE_AI_STUDIO_API_KEY ?? "",
       }),
     tests: GEMINI_4_ARGON_TESTS,
   };

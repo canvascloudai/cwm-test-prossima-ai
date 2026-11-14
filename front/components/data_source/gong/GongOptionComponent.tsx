@@ -7,6 +7,7 @@ import { useConnectorConfig } from "@app/lib/swr/connectors";
 import type { DataSourceType } from "@app/types/data_source";
 import { isString } from "@app/types/shared/utils/general";
 import type { WorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   ContentMessage,
@@ -19,8 +20,7 @@ import {
   GongLogo,
   Input,
   SliderToggle,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useEffect, useMemo, useState } from "react";
 
 // TODO(2025-03-17): share these variables between connectors and front.
@@ -505,14 +505,15 @@ export function GongOptionComponent({
           <ContextItem.Description>
             <div className="text-muted-foreground">
               <Trans>
-                If activated, Dust will sync the list of keyword and smart
+                If activated, Uday will sync the list of keyword and smart
                 trackers associated to each call transcript.
               </Trans>
               <br />
               {/* The procedure to follow to backfill existing transcripts is a full sync. */}
               <Trans>
                 Only new transcripts will be affected, please contact us at
-                support@dust.tt if you need to update the existing transcripts.
+                ashish@prossimatech.com if you need to update the existing
+                transcripts.
               </Trans>
             </div>
           </ContextItem.Description>
@@ -539,13 +540,14 @@ export function GongOptionComponent({
           <ContextItem.Description>
             <div className="text-muted-foreground">
               <Trans>
-                If activated, Dust will sync the account names from CRM context
+                If activated, Uday will sync the account names from CRM context
                 associated to each call transcript.
               </Trans>
               <br />
               <Trans>
                 Only new transcripts will be affected, please contact us at
-                support@dust.tt if you need to update the existing transcripts.
+                ashish@prossimatech.com if you need to update the existing
+                transcripts.
               </Trans>
             </div>
           </ContextItem.Description>

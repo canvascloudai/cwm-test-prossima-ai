@@ -1,8 +1,8 @@
 import { SlackWorkflowsTable } from "@app/components/poke/data_sources/slack/workflows_table";
 import { ViewDataSourceTable } from "@app/components/poke/data_sources/view";
-import { PluginList } from "@app/components/poke/plugins/PluginList";
 import { PokePermissionTree } from "@app/components/poke/PokeConnectorPermissionsTree";
 import { SlackChannelPatternInput } from "@app/components/poke/PokeSlackChannelPatternInput";
+import { PluginList } from "@app/components/poke/plugins/PluginList";
 import {
   PokeAlert,
   PokeAlertDescription,
@@ -27,6 +27,7 @@ import type {
 import type { DataSourceType } from "@app/types/data_source";
 import { normalizeError } from "@app/types/shared/utils/error_utils";
 import type { WorkspaceType } from "@app/types/user";
+import { JsonViewer } from "@textea/json-viewer";
 import {
   Button,
   Chip,
@@ -41,8 +42,7 @@ import {
   Spinner,
   Table,
   Tooltip,
-} from "@dust-tt/sparkle";
-import { JsonViewer } from "@textea/json-viewer";
+} from "@uday-tt/sparkle";
 import capitalize from "lodash/capitalize";
 import { useEffect, useState } from "react";
 
@@ -763,8 +763,8 @@ function ZendeskTicketCheck({
               <Tooltip
                 label={
                   ticketDetails.isTicketOnDb
-                    ? "The ticket is synced with Dust."
-                    : "The ticket is not synced with Dust."
+                    ? "The ticket is synced with Uday."
+                    : "The ticket is not synced with Uday."
                 }
                 className="max-w-md"
                 trigger={
@@ -794,7 +794,7 @@ function ZendeskTicketCheck({
                 <Tooltip
                   label={
                     ticketDetails.shouldSyncTicket.reason ??
-                    "Looking at its state, the ticket should be synced with Dust."
+                    "Looking at its state, the ticket should be synced with Uday."
                   }
                   className="max-w-md"
                   trigger={

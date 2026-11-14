@@ -3,7 +3,7 @@ import {
   editAgentDocument,
   readAgentDocument,
 } from "@app/lib/api/documents/agent_edits";
-import { DustFileSystem } from "@app/lib/api/file_system/dust_file_system";
+import { UdayFileSystem } from "@app/lib/api/file_system/uday_file_system";
 import {
   readCanonicalFileContent,
   WriteCanonicalFileContentError,
@@ -55,29 +55,29 @@ const conflict = () =>
 
 describe("readAgentDocument", () => {
   let authenticator: Authenticator;
-  let dustFs: DustFileSystem;
+  let udayFs: UdayFileSystem;
 
   beforeEach(async () => {
     vi.resetAllMocks();
     ({ authenticator } = await createResourceTest({}));
-    const fileSystem = await DustFileSystem.forConversations(authenticator, []);
+    const fileSystem = await UdayFileSystem.forConversations(authenticator, []);
     if (fileSystem.isErr()) {
       throw fileSystem.error;
     }
-    dustFs = fileSystem.value;
+    udayFs = fileSystem.value;
   });
 
   it("returns the full source, anchors and threads included", async () => {
     vi.mocked(readCanonicalFileContent).mockResolvedValue(stored(SOURCE, "7"));
 
-    const result = await readAgentDocument(authenticator, dustFs, PATH);
+    const result = await readAgentDocument(authenticator, udayFs, PATH);
     expect(result.isOk() && result.value.source).toBe(SOURCE);
   });
 
   it("refuses a file that is not Markdown or that the codec cannot read", async () => {
     const notMarkdown = await readAgentDocument(
       authenticator,
-      dustFs,
+      udayFs,
       "pod-p1/notes.txt"
     );
     expect(notMarkdown.isErr() && notMarkdown.error.code).toBe("not_markdown");
@@ -85,7 +85,7 @@ describe("readAgentDocument", () => {
     vi.mocked(readCanonicalFileContent).mockResolvedValue(
       stored("Hi :comment-start{id=c1}there.\n", "7")
     );
-    const unreadable = await readAgentDocument(authenticator, dustFs, PATH);
+    const unreadable = await readAgentDocument(authenticator, udayFs, PATH);
     expect(unreadable.isErr() && unreadable.error.code).toBe(
       "invalid_document"
     );
@@ -94,20 +94,20 @@ describe("readAgentDocument", () => {
 
 describe("editAgentDocument", () => {
   let auth: Authenticator;
-  let dustFs: DustFileSystem;
+  let udayFs: UdayFileSystem;
 
   beforeEach(async () => {
     vi.resetAllMocks();
     auth = (await createResourceTest({})).authenticator;
-    const fileSystem = await DustFileSystem.forConversations(auth, []);
+    const fileSystem = await UdayFileSystem.forConversations(auth, []);
     if (fileSystem.isErr()) {
       throw fileSystem.error;
     }
-    dustFs = fileSystem.value;
+    udayFs = fileSystem.value;
   });
 
   const edit = (oldString: string, newString: string, expected = 1) =>
-    editAgentDocument(auth, dustFs, {
+    editAgentDocument(auth, udayFs, {
       scopedPath: PATH,
       oldString,
       newString,
@@ -218,21 +218,16 @@ describe("editAgentDocument", () => {
       "---\ntitle: Plan\n---\n",
       "---\ntitle: Plan\n---\n\n# Plan\n\nFirst draft.\n",
     ],
-  ])(
-    "writes the body of %s with an empty old_string",
-    async (_, source, expected) => {
-      vi.mocked(readCanonicalFileContent).mockResolvedValue(
-        stored(source, "7")
-      );
-      vi.mocked(writeCanonicalFileContent).mockResolvedValue(
-        new Ok({ created: false, revision: "8" })
-      );
+  ])("writes the body of %s with an empty old_string", async (_, source, expected) => {
+    vi.mocked(readCanonicalFileContent).mockResolvedValue(stored(source, "7"));
+    vi.mocked(writeCanonicalFileContent).mockResolvedValue(
+      new Ok({ created: false, revision: "8" })
+    );
 
-      const result = await edit("", "# Plan\r\n\r\nFirst draft.\n\n");
-      expect(result.isOk() && result.value.replacements).toBe(1);
-      expect(written(0).content).toBe(expected);
-    }
-  );
+    const result = await edit("", "# Plan\r\n\r\nFirst draft.\n\n");
+    expect(result.isOk() && result.value.replacements).toBe(1);
+    expect(written(0).content).toBe(expected);
+  });
 
   it("refuses an empty old_string when the body has content", async () => {
     vi.mocked(readCanonicalFileContent).mockResolvedValue(stored(SOURCE, "7"));

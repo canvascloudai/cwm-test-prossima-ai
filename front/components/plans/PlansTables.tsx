@@ -13,8 +13,8 @@ import {
 import { TRACKING_AREAS, withTracking } from "@app/lib/tracking";
 import type { BillingPeriod, PlanType } from "@app/types/plan";
 import type { WorkspaceType } from "@app/types/user";
-import { Button, Hoverable, PriceTable, Rocket02 } from "@dust-tt/sparkle";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { Button, Hoverable, PriceTable, Rocket02 } from "@uday-tt/sparkle";
 import type { ReactNode } from "react";
 import { useState } from "react";
 
@@ -120,7 +120,7 @@ function getSeatBasedPlanItems(
           Free credits for programmatic usage (API, GSheet, Zapier,...) (
           <Hoverable
             className="cursor-pointer text-muted-foreground underline hover:text-muted-foreground"
-            href="https://dust-tt.notion.site/Programmatic-usage-at-Dust-2b728599d94181ceb124d8585f794e2e#2b728599d941808b8f8dfa8dbe7e466f"
+            href="https://uday-tt.notion.site/Programmatic-usage-at-Uday-2b728599d94181ceb124d8585f794e2e#2b728599d941808b8f8dfa8dbe7e466f"
             target="_blank"
           >
             Learn more

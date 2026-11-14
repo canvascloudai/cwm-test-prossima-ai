@@ -22,13 +22,13 @@ export async function getStaticProps() {
   };
 }
 
-// oxlint-disable-next-line dust/nextjsPageComponentNaming -- pre-existing
+// oxlint-disable-next-line uday/nextjsPageComponentNaming -- pre-existing
 export default function ChatGptEnterpriseLandingPage() {
   return (
     <>
       <PageMetadata
-        title="The 6 Best ChatGPT Enterprise Alternatives for Teams in 2026 | Dust"
-        description="Compare the top ChatGPT Enterprise alternatives. See why brands like Clay, WhatNot, Persona, and Vanta picked Dust to scale AI at their company."
+        title="The 6 Best ChatGPT Enterprise Alternatives for Teams in 2026 | Uday"
+        description="Compare the top ChatGPT Enterprise alternatives. See why brands like Clay, WhatNot, Persona, and Vanta picked Uday to scale AI at their company."
         pathname="/landing/chatgpt-enterprise"
       />
 
@@ -45,10 +45,10 @@ export default function ChatGptEnterpriseLandingPage() {
       {/* Logo Bar */}
       <ChatGptEnterpriseLogoBar title={chatGptEnterpriseConfig.logoBarTitle} />
 
-      {/* Dust Deep Dive */}
+      {/* Uday Deep Dive */}
       <ChatGptEnterpriseDeepDive
-        pros={chatGptEnterpriseConfig.dustDeepDive.pros}
-        testimonials={chatGptEnterpriseConfig.dustDeepDive.testimonials}
+        pros={chatGptEnterpriseConfig.udayDeepDive.pros}
+        testimonials={chatGptEnterpriseConfig.udayDeepDive.testimonials}
       />
 
       {/* What is ChatGPT Enterprise? */}

@@ -1,6 +1,6 @@
-import type { ButtonVariantType } from "@dust-tt/sparkle";
-import { Button, Star01, StarFilled } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import type { ButtonVariantType } from "@uday-tt/sparkle";
+import { Button, Star01, StarFilled } from "@uday-tt/sparkle";
 import type { MouseEvent } from "react";
 import { useState } from "react";
 

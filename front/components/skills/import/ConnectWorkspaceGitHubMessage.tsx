@@ -1,12 +1,12 @@
 import { useConnectWorkspaceGitHub } from "@app/lib/swr/github_connection";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   CloudArrowLeftRight,
   ContentMessage,
   GithubLogo,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 
 interface ConnectWorkspaceGitHubMessageProps {
   owner: LightWorkspaceType;

@@ -3,7 +3,7 @@ import {
   readCurrentDocumentSource,
   writeDocumentChange,
 } from "@app/lib/api/documents/read_write";
-import type { DustFileSystem } from "@app/lib/api/file_system/dust_file_system";
+import type { UdayFileSystem } from "@app/lib/api/file_system/uday_file_system";
 import type { Authenticator } from "@app/lib/auth";
 import { extractAnchors } from "@app/lib/markdown/dfm";
 import type { CollabAgent } from "@app/types/collab";
@@ -120,11 +120,11 @@ function anchorIds(body: string): Set<string> | null {
  */
 export async function readAgentDocument(
   auth: Authenticator,
-  dustFs: DustFileSystem,
+  udayFs: UdayFileSystem,
   scopedPath: string,
   agent?: CollabAgent
 ): Promise<Result<{ source: string }, DfmStoredDocumentError>> {
-  return readCurrentDocumentSource(auth, dustFs, scopedPath, agent);
+  return readCurrentDocumentSource(auth, udayFs, scopedPath, agent);
 }
 
 /**
@@ -141,7 +141,7 @@ export async function readAgentDocument(
  */
 export async function editAgentDocument(
   auth: Authenticator,
-  dustFs: DustFileSystem,
+  udayFs: UdayFileSystem,
   {
     scopedPath,
     oldString,
@@ -164,7 +164,7 @@ export async function editAgentDocument(
   // TODO(co-edition): pass an idempotency key so a retried tool call is applied once.
   return writeDocumentChange(
     auth,
-    dustFs,
+    udayFs,
     scopedPath,
     async ({ text, document }) => {
       // The codec normalizes the body's line breaks to `\n`, so a passage quoted from a source

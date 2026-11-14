@@ -12,14 +12,14 @@ runs under `tsx`, which does not compile them.
 Text the Teams bot (`webhook_teams.ts` and `teams/`) writes for Teams users (messages, adaptive
 card text, buttons, placeholders and errors) MUST be translated as specified by
 `teams-text-extractable`. Content not authored by the bot (agent answers, agent and tool names, tool
-labels from the Dust API, Teams data) MUST be interpolated untranslated through placeholders. The
+labels from the Uday API, Teams data) MUST be interpolated untranslated through placeholders. The
 `message` of an `Error` is diagnostic: it MAY stay English and MUST only reach users through the
-placeholder of a translated sentence. Text sent to the Dust API or to models (message content,
+placeholder of a translated sentence. Text sent to the Uday API or to models (message content,
 content fragments) MUST NOT be translated.
 
 @cc [owner:sfriquet,label:product] teams-text-in-workspace-locale
 Teams bot text MUST be rendered with the `I18n` that `getBotI18nForWorkspace`
 (`connectors/src/lib/bot/workspace_locale.ts`) returns for the connector of the Teams activity: the
-locale set in the Dust workspace settings, whichever Teams user it is written to. When the activity
+locale set in the Uday workspace settings, whichever Teams user it is written to. When the activity
 has no connector, it MUST be rendered with `getBotI18n(DEFAULT_LOCALE)`. Teams bot production code
 MUST NOT pick any other locale.

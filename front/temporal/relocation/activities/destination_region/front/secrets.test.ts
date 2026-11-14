@@ -9,12 +9,12 @@ import {
 import { readSecretsFromSourceRegion } from "@app/temporal/relocation/activities/source_region/front/secrets";
 import type * as RelocationStorage from "@app/temporal/relocation/lib/file_storage/relocation";
 import type { SecretsRelocationBlob } from "@app/temporal/relocation/lib/secrets";
-import { DustAppSecretFactory } from "@app/tests/utils/DustAppSecretFactory";
 import { createResourceTest } from "@app/tests/utils/generic_resource_tests";
 import { InternalMCPServerCredentialFactory } from "@app/tests/utils/InternalMCPServerCredentialFactory";
 import { SandboxEnvVarFactory } from "@app/tests/utils/SandboxEnvVarFactory";
 import { SpaceFactory } from "@app/tests/utils/SpaceFactory";
 import { getNamespace } from "@app/tests/utils/test_cls";
+import { UdayAppSecretFactory } from "@app/tests/utils/UdayAppSecretFactory";
 import { decrypt, encrypt } from "@app/types/shared/utils/encryption";
 import { randomUUID } from "crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -93,7 +93,7 @@ async function seedSecrets() {
       }),
     }
   );
-  const dustAppSecret = await DustAppSecretFactory.create(authenticator, {
+  const udayAppSecret = await UdayAppSecretFactory.create(authenticator, {
     name: "APP_SECRET",
     hash: encrypt({
       text: "app-secret-value",
@@ -123,7 +123,7 @@ async function seedSecrets() {
     workspace,
     pod,
     mcpCredential,
-    dustAppSecret,
+    udayAppSecret,
     workspaceEnvVar,
     podEnvVar,
   };
@@ -141,7 +141,7 @@ describe("relocation secrets re-encryption", () => {
       workspace,
       pod,
       mcpCredential,
-      dustAppSecret,
+      udayAppSecret,
       workspaceEnvVar,
       podEnvVar,
     } = await seedSecrets();
@@ -160,7 +160,7 @@ describe("relocation secrets re-encryption", () => {
     });
 
     await mcpCredential.reload();
-    await dustAppSecret.reload();
+    await udayAppSecret.reload();
     await workspaceEnvVar.reload();
     await podEnvVar.reload();
 
@@ -173,7 +173,7 @@ describe("relocation secrets re-encryption", () => {
     ).toBe("front-api-key");
     expect(
       decrypt({
-        encrypted: dustAppSecret.hash,
+        encrypted: udayAppSecret.hash,
         key: workspace.sId,
         useCase: "developer_secret",
       })
@@ -232,7 +232,7 @@ describe("relocation secrets re-encryption", () => {
     const {
       workspace,
       mcpCredential,
-      dustAppSecret,
+      udayAppSecret,
       workspaceEnvVar,
       podEnvVar,
     } = await seedSecrets();
@@ -249,7 +249,7 @@ describe("relocation secrets re-encryption", () => {
       "workspace-var-value",
       "pod-var-value",
       mcpCredential.encryptedKey!,
-      dustAppSecret.hash,
+      udayAppSecret.hash,
       workspaceEnvVar.encryptedValue,
       podEnvVar.encryptedValue,
     ]) {
@@ -310,15 +310,15 @@ describe("relocation secrets re-encryption", () => {
   });
 
   it("fails naming the row, without its value, when a source secret cannot be decrypted", async () => {
-    const { workspace, dustAppSecret } = await seedSecrets();
-    await dustAppSecret.update({ hash: "deadbeef" });
+    const { workspace, udayAppSecret } = await seedSecrets();
+    await udayAppSecret.update({ hash: "deadbeef" });
 
     const result = readSecretsFromSourceRegion({
       ...RELOCATION,
       workspaceId: workspace.sId,
     });
     await expect(result).rejects.toThrow(
-      `dust_app_secrets row ${dustAppSecret.id}`
+      `uday_app_secrets row ${udayAppSecret.id}`
     );
     await expect(result).rejects.not.toThrow("deadbeef");
     expect(stagedObjects.size).toBe(0);
@@ -328,7 +328,7 @@ describe("relocation secrets re-encryption", () => {
     const {
       workspace,
       mcpCredential,
-      dustAppSecret,
+      udayAppSecret,
       workspaceEnvVar,
       podEnvVar,
     } = await seedSecrets();
@@ -339,7 +339,7 @@ describe("relocation secrets re-encryption", () => {
     });
     const sourceValues = {
       mcpCredential: mcpCredential.encryptedKey,
-      dustAppSecret: dustAppSecret.hash,
+      udayAppSecret: udayAppSecret.hash,
       podEnvVar: podEnvVar.encryptedValue,
     };
     await SandboxEnvVarModel.destroy({
@@ -362,11 +362,11 @@ describe("relocation secrets re-encryption", () => {
     expect(workosAudit.emitAuditLogEventDirect).not.toHaveBeenCalled();
 
     await mcpCredential.reload();
-    await dustAppSecret.reload();
+    await udayAppSecret.reload();
     await podEnvVar.reload();
     expect({
       mcpCredential: mcpCredential.encryptedKey,
-      dustAppSecret: dustAppSecret.hash,
+      udayAppSecret: udayAppSecret.hash,
       podEnvVar: podEnvVar.encryptedValue,
     }).toEqual(sourceValues);
     expect(stagedObjects.has(dataPath!)).toBe(true);
@@ -392,7 +392,7 @@ describe("relocation secrets re-encryption", () => {
   });
 
   it("can be re-run after a successful re-encryption", async () => {
-    const { workspace, dustAppSecret } = await seedSecrets();
+    const { workspace, udayAppSecret } = await seedSecrets();
 
     const dataPath = await readSecretsFromSourceRegion({
       ...RELOCATION,
@@ -408,10 +408,10 @@ describe("relocation secrets re-encryption", () => {
     await reencryptSecretsInDestinationRegion(params);
     await reencryptSecretsInDestinationRegion(params);
 
-    await dustAppSecret.reload();
+    await udayAppSecret.reload();
     expect(
       decrypt({
-        encrypted: dustAppSecret.hash,
+        encrypted: udayAppSecret.hash,
         key: workspace.sId,
         useCase: "developer_secret",
       })

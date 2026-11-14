@@ -4,8 +4,8 @@ import { getNotificationI18n } from "@app/lib/notifications/i18n";
 import { getNotificationLocale } from "@app/lib/notifications/locale";
 import type { UpgradeRequestCreatedPayloadType } from "@app/lib/notifications/triggers/upgrade-request-created";
 import { UpgradeRequestCreatedPayloadSchema } from "@app/lib/notifications/triggers/upgrade-request-created";
-import { MEMBERSHIP_UPGRADE_REQUEST_DEFAULT_CAUSE } from "@app/types/memberships";
 import type { MembershipUpgradeRequestCause } from "@app/types/memberships";
+import { MEMBERSHIP_UPGRADE_REQUEST_DEFAULT_CAUSE } from "@app/types/memberships";
 import {
   UPGRADE_REQUEST_CREATED_TAG,
   UPGRADE_REQUEST_CREATED_TRIGGER_ID,
@@ -89,7 +89,7 @@ function buildPersonalLimitEmailCopy(
   if (count > 1) {
     return {
       subject: i18n._(
-        msg`[Dust] ${count} members requested a spend-limit upgrade`
+        msg`[Uday] ${count} members requested a spend-limit upgrade`
       ),
       content: [
         i18n._(
@@ -107,7 +107,7 @@ function buildPersonalLimitEmailCopy(
   const requester = formatRequester(requests[0]);
   const { reason } = requests[0];
   return {
-    subject: i18n._(msg`[Dust] ${requester} requested a spend-limit upgrade`),
+    subject: i18n._(msg`[Uday] ${requester} requested a spend-limit upgrade`),
     content: [
       reason
         ? i18n._(
@@ -133,9 +133,9 @@ function buildGroupBudgetEmailCopy(
   return {
     subject: groupName
       ? i18n._(
-          msg`[Dust] ${requester} requested a raise of the ${groupName} budget`
+          msg`[Uday] ${requester} requested a raise of the ${groupName} budget`
         )
-      : i18n._(msg`[Dust] ${requester} requested a group budget raise`),
+      : i18n._(msg`[Uday] ${requester} requested a group budget raise`),
     content: [
       groupName
         ? i18n._(
@@ -160,7 +160,7 @@ function buildNoSeatEmailCopy(
   const requester = formatRequester(request);
   const { reason } = request;
   return {
-    subject: i18n._(msg`[Dust] ${requester} requested a seat`),
+    subject: i18n._(msg`[Uday] ${requester} requested a seat`),
     content: [
       i18n._(msg`${requester} has no seat and is requesting one.`),
       ...(reason ? [i18n._(msg`Reason: ${reason}`)] : []),
@@ -183,7 +183,7 @@ export function buildUpgradeRequestCreatedEmailCopy(
   const count = requests.length;
   if (count > 1) {
     return {
-      subject: i18n._(msg`[Dust] ${count} members requested an upgrade`),
+      subject: i18n._(msg`[Uday] ${count} members requested an upgrade`),
       content: [
         i18n._(msg`${count} members are requesting an upgrade:`),
         requests.map((r) => formatRequestSummaryLine(i18n, r)).join("\n"),

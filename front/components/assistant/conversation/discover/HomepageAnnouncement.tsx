@@ -1,10 +1,10 @@
 import { useAuth, useFeatureFlags } from "@app/lib/auth/AuthContext";
 import { isCreditBasedPlan } from "@app/lib/plans/plan_codes";
 import type { WhitelistableFeature } from "@app/types/shared/feature_flags";
-import { AnnouncementPill, FigmaLogo } from "@dust-tt/sparkle";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import { AnnouncementPill, FigmaLogo } from "@uday-tt/sparkle";
 import type { ComponentType, CSSProperties } from "react";
 
 interface HomepageAnnouncementEntry {
@@ -25,7 +25,7 @@ const HOMEPAGE_ANNOUNCEMENTS: HomepageAnnouncementEntry[] = [
     creditBasedPlansOnly: true,
     icon: FigmaLogo,
     label: msg`Figma MCP is now available`,
-    href: "https://dust.tt/integrations/figma",
+    href: "https://uday.prossimatech.com/integrations/figma",
     target: "_blank",
   },
 ];

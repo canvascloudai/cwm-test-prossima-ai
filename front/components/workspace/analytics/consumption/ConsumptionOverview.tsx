@@ -7,8 +7,8 @@ import type { GetConsumptionOverviewResponse } from "@app/lib/api/analytics/cons
 import { timeAgoFrom } from "@app/lib/client/relative_time";
 import { getActiveLocale } from "@app/lib/i18n/active_locale";
 import { formatDateTime, formatNumber } from "@app/lib/i18n/format";
-import { LoadingBlock, Page, Tooltip } from "@dust-tt/sparkle";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { LoadingBlock, Page, Tooltip } from "@uday-tt/sparkle";
 
 export interface ConsumptionOverviewProps {
   workspaceId: string;

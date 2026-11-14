@@ -564,7 +564,7 @@ describe("publishFrameFromSource replacing a legacy Frame", () => {
     const sandbox = await SandboxResource.makeNew(auth, {
       providerId: "test-provider-id",
       status: "running",
-      baseImage: "dust-base",
+      baseImage: "uday-base",
       version: "0.0.0-test",
     });
     const stagedRelativePaths = [
@@ -750,32 +750,33 @@ describe("publishFrameV2FromSource", () => {
       manifestContent: functionManifest,
       extraSources: functionSources,
     },
-  ])(
-    "rejects a manifest declaring $declares with flags $flags",
-    async ({ flags, manifestContent, extraSources }) => {
-      const { auth, conversation, frame, manifestPath } = await setup({
-        manifestContent,
-        extraSources,
-      });
-      for (const flag of flags) {
-        await FeatureFlagFactory.basic(auth, flag);
-      }
-
-      const result = await publishFrameV2FromSource(auth, {
-        conversation,
-        frame,
-        manifestPath,
-      });
-
-      assert(result.isErr());
-      expect(result.error).toMatchObject({ code: "invalid_manifest" });
-      expect(result.error.message).toContain(
-        "Frame functions and databases are not enabled"
-      );
-      const reloaded = await FileResource.fetchById(auth, frame.sId);
-      expect(reloaded?.useCaseMetadata?.activePublicationId).toBeUndefined();
+  ])("rejects a manifest declaring $declares with flags $flags", async ({
+    flags,
+    manifestContent,
+    extraSources,
+  }) => {
+    const { auth, conversation, frame, manifestPath } = await setup({
+      manifestContent,
+      extraSources,
+    });
+    for (const flag of flags) {
+      await FeatureFlagFactory.basic(auth, flag);
     }
-  );
+
+    const result = await publishFrameV2FromSource(auth, {
+      conversation,
+      frame,
+      manifestPath,
+    });
+
+    assert(result.isErr());
+    expect(result.error).toMatchObject({ code: "invalid_manifest" });
+    expect(result.error.message).toContain(
+      "Frame functions and databases are not enabled"
+    );
+    const reloaded = await FileResource.fetchById(auth, frame.sId);
+    expect(reloaded?.useCaseMetadata?.activePublicationId).toBeUndefined();
+  });
 
   it("infers TSX source content type from its extension", async () => {
     const { auth, conversation, frame, manifestPath } = await setup({

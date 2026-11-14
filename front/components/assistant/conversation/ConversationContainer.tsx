@@ -10,8 +10,8 @@ import { DiscoverButtonTeaser } from "@app/components/assistant/conversation/dis
 import { DiscoverContainer } from "@app/components/assistant/conversation/discover/DiscoverContainer";
 import { DiscoveryHomepageOptInLine } from "@app/components/assistant/conversation/discover/DiscoveryHomepageOptInLine";
 import { HomepageAnnouncement } from "@app/components/assistant/conversation/discover/HomepageAnnouncement";
-import { HOMEPAGE_USE_CASE_MESSAGES } from "@app/components/assistant/conversation/discover/homepageUseCaseMessages";
 import { HomepageUseCases } from "@app/components/assistant/conversation/discover/HomepageUseCases";
+import { HOMEPAGE_USE_CASE_MESSAGES } from "@app/components/assistant/conversation/discover/homepageUseCaseMessages";
 import { useDiscoverScroll } from "@app/components/assistant/conversation/discover/useDiscoverScroll";
 import { InputBar } from "@app/components/assistant/conversation/input_bar/InputBar";
 import { InputBarContext } from "@app/components/assistant/conversation/input_bar/InputBarContext";
@@ -25,7 +25,7 @@ import { useDiscoveryHomepageOptIn } from "@app/hooks/useDiscoveryHomepageOptIn"
 import { useSendApiErrorNotification } from "@app/hooks/useNotification";
 import { useFeatureFlags } from "@app/lib/auth/AuthContext";
 import { getRandomGreetingForName } from "@app/lib/client/greetings";
-import type { DustError } from "@app/lib/error";
+import type { UdayError } from "@app/lib/error";
 import { useAppRouter } from "@app/lib/platform";
 import { serializeSkillTag } from "@app/lib/skills/format";
 import { useIsMobile } from "@app/lib/swr/useIsMobile";
@@ -51,6 +51,8 @@ import { Err, Ok } from "@app/types/shared/result";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
 import type { UserType, WorkspaceType } from "@app/types/user";
 import { getWorkspaceDefaultAgentId, isAdmin } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { useLingui } from "@lingui/react/macro";
 import {
   Button,
   Card,
@@ -59,9 +61,7 @@ import {
   Page,
   ScrollArea,
   XClose,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useReducedMotion } from "framer-motion";
 import type { CSSProperties } from "react";
 import { useCallback, useContext, useEffect, useState } from "react";
@@ -248,7 +248,7 @@ export function ConversationContainerVirtuoso({
       selectedMCPServerViewIds?: string[],
       selectedSpaceIds?: string[],
       modelSelection?: ModelSelectionType
-    ): Promise<Result<undefined, DustError>> => {
+    ): Promise<Result<undefined, UdayError>> => {
       if (isSubmitting) {
         return new Err({
           code: "internal_error",
@@ -588,7 +588,7 @@ export function ConversationContainerVirtuoso({
     <ScrollArea
       className="px-4 md:px-8"
       hideScrollBar={isScrollLocked}
-      // oxlint-disable-next-line dust/noCssImportant -- Radix's inline overflow must not re-enable scrolling on Home.
+      // oxlint-disable-next-line uday/noCssImportant -- Radix's inline overflow must not re-enable scrolling on Home.
       viewportClassName={isScrollLocked ? "overflow-y-hidden!" : undefined}
       viewportRef={scrollerRef}
     >

@@ -2,6 +2,9 @@ import { GovernanceSettingRowLayout } from "@app/components/pages/workspace/gove
 import { POD_KNOWLEDGE_POLICIES } from "@app/components/workspace/settings/settings_metadata";
 import { usePodKnowledgePolicy } from "@app/hooks/usePodKnowledgePolicy";
 import type { WorkspaceType } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import {
   Button,
   DropdownMenu,
@@ -9,10 +12,7 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 
 type PodKnowledgePolicy = (typeof POD_KNOWLEDGE_POLICIES)[number];
 

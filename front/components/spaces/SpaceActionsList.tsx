@@ -1,12 +1,11 @@
-import { SpaceSearchContext } from "@app/components/spaces/search/SpaceSearchContext";
 import { ACTION_BUTTONS_CONTAINER_ID } from "@app/components/spaces/SpacePageHeaders";
+import { SpaceSearchContext } from "@app/components/spaces/search/SpaceSearchContext";
 import { useActionButtonsPortal } from "@app/hooks/useActionButtonsPortal";
 import { usePaginationFromUrl } from "@app/hooks/usePaginationFromUrl";
 import { useQueryParams } from "@app/hooks/useQueryParams";
 import { getMcpServerViewDisplayName } from "@app/lib/actions/mcp_helper";
 import { getAvatar } from "@app/lib/actions/mcp_icons";
 import type { MCPServerViewType } from "@app/lib/api/mcp";
-import { getMcpServerViewDisplayDescription } from "@app/lib/dust_provided_descriptions";
 import { compareStrings } from "@app/lib/i18n/format";
 import { useAppRouter } from "@app/lib/platform";
 import {
@@ -15,20 +14,21 @@ import {
   useMCPServerViewsNotActivated,
   useRemoveMCPServerViewFromSpace,
 } from "@app/lib/swr/mcp_servers";
+import { getMcpServerViewDisplayDescription } from "@app/lib/uday_provided_descriptions";
 import { removeParamFromRouter } from "@app/lib/utils/router_util";
 import { isDevelopment } from "@app/types/shared/env";
 import { isString } from "@app/types/shared/utils/general";
 import type { SpaceType } from "@app/types/space";
 import type { LightWorkspaceType } from "@app/types/user";
-import type { DataTableSkeletonCellProps } from "@dust-tt/sparkle";
+import { useLingui } from "@lingui/react/macro";
+import type { CellContext, ColumnDef } from "@tanstack/react-table";
+import type { DataTableSkeletonCellProps } from "@uday-tt/sparkle";
 import {
   AvatarCellSkeleton,
   DataTable,
   DataTableSkeleton,
   TextCellSkeleton,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
-import type { CellContext, ColumnDef } from "@tanstack/react-table";
+} from "@uday-tt/sparkle";
 import type { ParsedUrlQuery } from "querystring";
 import * as React from "react";
 
@@ -126,10 +126,7 @@ export const SpaceActionsList = ({
   };
 
   const onRemoveServer = async (sId: string) => {
-    await removeFromSpace(
-      serverViews.find((view) => view.sId === sId)!,
-      space
-    );
+    await removeFromSpace(serverViews.find((view) => view.sId === sId)!, space);
     await mutateMCPServerViews();
     await mutateActivableMCPServerViews();
   };

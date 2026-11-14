@@ -12,8 +12,8 @@ const state = vi.hoisted(() => ({
   failSparklePreload: false,
 }));
 
-vi.mock("@dust-tt/sparkle/i18n", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@dust-tt/sparkle/i18n")>();
+vi.mock("@uday-tt/sparkle/i18n", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@uday-tt/sparkle/i18n")>();
   return {
     ...actual,
     preloadSparkleLocale: (

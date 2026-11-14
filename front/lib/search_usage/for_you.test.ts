@@ -66,8 +66,8 @@ import { ElasticsearchError } from "@app/lib/api/elasticsearch";
 import { USER_USAGE_ORIGINS } from "@app/lib/api/programmatic_usage/common";
 import { GroupResource } from "@app/lib/resources/group_resource";
 import { fetchDiscoveryForYouCandidates } from "@app/lib/search_usage/for_you";
-import { createResourceTest } from "@app/tests/utils/generic_resource_tests";
 import { GroupFactory } from "@app/tests/utils/GroupFactory";
+import { createResourceTest } from "@app/tests/utils/generic_resource_tests";
 import { Err, Ok } from "@app/types/shared/result";
 import type { WorkspaceType } from "@app/types/user";
 
@@ -230,7 +230,7 @@ describe("discovery for-you candidates", () => {
       [groupLarge.sId]: {
         activeUsers: 10,
         agents: [
-          groupCandidateBucket("dust", 10),
+          groupCandidateBucket("uday", 10),
           groupCandidateBucket("agent-unused", 6),
           groupCandidateBucket("agent-used", 9),
         ],
@@ -377,7 +377,7 @@ describe("discovery for-you candidates", () => {
                 agents: {
                   filters: {
                     filters: {
-                      dust: { term: { "agent.attributed_id": "dust" } },
+                      uday: { term: { "agent.attributed_id": "uday" } },
                       "agent-unused": {
                         term: { "agent.attributed_id": "agent-unused" },
                       },

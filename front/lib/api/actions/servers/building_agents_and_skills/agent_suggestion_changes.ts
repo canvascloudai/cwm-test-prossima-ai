@@ -38,7 +38,7 @@ import {
   fetchSuggestableTools,
 } from "@app/lib/api/assistant/suggestable_tools";
 import type { Authenticator } from "@app/lib/auth";
-import { DustError } from "@app/lib/error";
+import { UdayError } from "@app/lib/error";
 import type { AgentResource } from "@app/lib/resources/agent_resource";
 import { AgentSuggestionResource } from "@app/lib/resources/agent_suggestion_resource";
 import type { BatchSuggestionResource } from "@app/lib/resources/batch_suggestion_resource";
@@ -82,18 +82,18 @@ export async function validateAgentNameChange(
 ): Promise<
   Result<
     NameSuggestionType,
-    DustError<"unauthorized" | "invalid_request_error" | "name_conflict">
+    UdayError<"unauthorized" | "invalid_request_error" | "name_conflict">
   >
 > {
   if (!isAuthorizedForAgentSuggestionKind(auth, agent, "name")) {
     return new Err(
-      new DustError("unauthorized", "Only editors of this agent can rename it.")
+      new UdayError("unauthorized", "Only editors of this agent can rename it.")
     );
   }
 
   if (agent.status !== "active") {
     return new Err(
-      new DustError(
+      new UdayError(
         "invalid_request_error",
         "Only active agents can be renamed."
       )
@@ -102,7 +102,7 @@ export async function validateAgentNameChange(
 
   if (name.trim() === agent.name) {
     return new Err(
-      new DustError(
+      new UdayError(
         "invalid_request_error",
         `The agent is already named "${agent.name}".`
       )
@@ -131,14 +131,14 @@ async function validateAgentName(
 ): Promise<
   Result<
     NameSuggestionType,
-    DustError<"invalid_request_error" | "name_conflict">
+    UdayError<"invalid_request_error" | "name_conflict">
   >
 > {
   const trimmedName = name.trim();
   const formatErrorCode = getAgentNameFormatErrorCode(trimmedName);
   if (formatErrorCode) {
     return new Err(
-      new DustError(
+      new UdayError(
         "invalid_request_error",
         AGENT_NAME_FORMAT_ERROR_MESSAGES[formatErrorCode]
       )
@@ -147,7 +147,7 @@ async function validateAgentName(
 
   if (await getAgentIdFromName(auth, trimmedName)) {
     return new Err(
-      new DustError(
+      new UdayError(
         "name_conflict",
         `An agent with the name "${trimmedName}" already exists.`
       )
@@ -163,11 +163,11 @@ export function validateAgentDescriptionChange(
   { description }: { description: string }
 ): Result<
   DescriptionSuggestionType,
-  DustError<"unauthorized" | "invalid_request_error">
+  UdayError<"unauthorized" | "invalid_request_error">
 > {
   if (!isAuthorizedForAgentSuggestionKind(auth, agent, "description")) {
     return new Err(
-      new DustError(
+      new UdayError(
         "unauthorized",
         "Only editors of this agent can change its description."
       )
@@ -176,7 +176,7 @@ export function validateAgentDescriptionChange(
 
   if (agent.status !== "active") {
     return new Err(
-      new DustError(
+      new UdayError(
         "invalid_request_error",
         "Only active agents can have their description changed."
       )
@@ -186,7 +186,7 @@ export function validateAgentDescriptionChange(
   const trimmedDescription = description.trim();
   if (!trimmedDescription) {
     return new Err(
-      new DustError(
+      new UdayError(
         "invalid_request_error",
         "Agent description cannot be empty."
       )
@@ -195,7 +195,7 @@ export function validateAgentDescriptionChange(
 
   if (trimmedDescription === agent.description) {
     return new Err(
-      new DustError(
+      new UdayError(
         "invalid_request_error",
         `The agent is already described as "${agent.description}".`
       )
@@ -211,11 +211,11 @@ export function validateAgentPublishStateChange(
   { scope }: { scope: "hidden" | "visible" }
 ): Result<
   ScopeSuggestionType,
-  DustError<"unauthorized" | "invalid_request_error">
+  UdayError<"unauthorized" | "invalid_request_error">
 > {
   if (!isAuthorizedForAgentSuggestionKind(auth, agent, "scope")) {
     return new Err(
-      new DustError(
+      new UdayError(
         "unauthorized",
         "Only editors of this agent can change its publish state."
       )
@@ -224,7 +224,7 @@ export function validateAgentPublishStateChange(
 
   if (agent.status !== "active") {
     return new Err(
-      new DustError(
+      new UdayError(
         "invalid_request_error",
         "Only active agents can have their publish state changed."
       )
@@ -233,7 +233,7 @@ export function validateAgentPublishStateChange(
 
   if (scope === agent.scope) {
     return new Err(
-      new DustError(
+      new UdayError(
         "invalid_request_error",
         scope === "visible"
           ? "The agent is already published."

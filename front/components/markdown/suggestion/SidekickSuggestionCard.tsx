@@ -38,6 +38,10 @@ import type {
   AgentSuggestionWithRelationsType,
   AgentToolsSuggestionWithRelationsType,
 } from "@app/types/suggestions/agent_suggestion";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg, plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
+import { useEditor } from "@tiptap/react";
 import {
   ActionCardBlock,
   Avatar,
@@ -46,11 +50,7 @@ import {
   Eye,
   Folder,
   LoadingBlock,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg, plural } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
-import { useEditor } from "@tiptap/react";
+} from "@uday-tt/sparkle";
 import { memo, useMemo } from "react";
 import { useController, useFormContext } from "react-hook-form";
 

@@ -57,7 +57,7 @@ export function registerGetAnalyticsViewTool(
     {
       description: DESCRIPTION,
       _meta: {
-        dust: {
+        uday: {
           stake: "never_ask",
           eager: true,
           displayLabels: {

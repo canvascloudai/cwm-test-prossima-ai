@@ -21,6 +21,9 @@ import {
 } from "@app/types/notification_preferences";
 import { MAX_POD_NAME_LENGTH } from "@app/types/space";
 import type { LightWorkspaceType } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Archive,
   Button,
@@ -30,10 +33,7 @@ import {
   Separator,
   TextArea,
   Upload01,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useCallback, useContext, useEffect, useState } from "react";
 
 const NOTIFICATION_CONDITION_LABELS: Record<

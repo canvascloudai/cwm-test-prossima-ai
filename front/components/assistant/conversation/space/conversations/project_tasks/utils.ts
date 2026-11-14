@@ -1,6 +1,6 @@
 import { removeDiacritics } from "@app/lib/utils";
 import type { PodTaskType } from "@app/types/project_task";
-import { cn } from "@dust-tt/sparkle";
+import { cn } from "@uday-tt/sparkle";
 import type React from "react";
 import { useLayoutEffect } from "react";
 
@@ -87,10 +87,10 @@ export const TASK_TEXTAREA_FIELD_CLASS = cn(
   "shadow-none [box-shadow:none]",
   "outline-hidden ring-0 ring-offset-0",
   "focus:shadow-none focus:[box-shadow:none] focus:outline-hidden focus:ring-0 focus:ring-offset-0",
-  // oxlint-disable-next-line dust/noCssImportant -- legacy [no-css-important] — needs cleanup
+  // oxlint-disable-next-line uday/noCssImportant -- legacy [no-css-important] — needs cleanup
   "focus:ring-0! focus:ring-offset-0!",
   "focus-visible:shadow-none focus-visible:outline-hidden focus-visible:ring-0 focus-visible:ring-offset-0",
-  // oxlint-disable-next-line dust/noCssImportant -- legacy [no-css-important] — needs cleanup
+  // oxlint-disable-next-line uday/noCssImportant -- legacy [no-css-important] — needs cleanup
   "focus-visible:ring-0!",
   "placeholder:text-muted-foreground",
   ""

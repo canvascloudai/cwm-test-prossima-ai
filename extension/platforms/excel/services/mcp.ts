@@ -5,7 +5,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 const EXCEL_MCP_CLIENT_NAME = "excel-add-in-client";
 const EXCEL_MCP_SERVER_NAME = "excel-mcp-server";
 const EXCEL_MCP_SERVER_INSTRUCTIONS =
-  "You are running inside a Dust add-in embedded in Microsoft Excel.";
+  "You are running inside a Uday add-in embedded in Microsoft Excel.";
 
 /**
  * Excel-specific implementation of the MCP service.

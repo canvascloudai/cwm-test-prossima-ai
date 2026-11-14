@@ -2,7 +2,7 @@ import { resolveWorkspaceLocale } from "@connectors/lib/bot/workspace_locale";
 import { describe, expect, it } from "vitest";
 
 describe("resolveWorkspaceLocale", () => {
-  it("uses the workspace locale over the locale the user chose in Dust", () => {
+  it("uses the workspace locale over the locale the user chose in Uday", () => {
     expect(
       resolveWorkspaceLocale({
         localisationEnabled: true,
@@ -22,7 +22,7 @@ describe("resolveWorkspaceLocale", () => {
     ).toBe("en-US");
   });
 
-  it("renders en-US when the Dust locales are unknown", () => {
+  it("renders en-US when the Uday locales are unknown", () => {
     expect(resolveWorkspaceLocale(null)).toBe("en-US");
   });
 });

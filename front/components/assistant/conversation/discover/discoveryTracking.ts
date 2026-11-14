@@ -83,7 +83,7 @@ function getDiscoverItemTrackingExtra({
     source,
     item_kind: item.kind,
     item_id: getItemId(item),
-    is_dust_provided: item.isDustProvided,
+    is_uday_provided: item.isUdayProvided,
     ...(catalogQuery && {
       catalog_view: catalogQuery.view,
       catalog_kind: catalogQuery.kind,

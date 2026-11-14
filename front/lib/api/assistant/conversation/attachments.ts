@@ -43,8 +43,8 @@ import { DATA_SOURCE_NODE_ID } from "@app/types/core/content_node";
 import type { AllSupportedFileContentType } from "@app/types/files";
 import { isSupportedDelimitedTextContentType } from "@app/types/files";
 import { assertNever } from "@app/types/shared/utils/assert_never";
-// oxlint-disable-next-line dust/enforceClientTypesInPublicApi -- existing usage
-import { CONTENT_NODE_MIME_TYPES } from "@dust-tt/client";
+// oxlint-disable-next-line uday/enforceClientTypesInPublicApi -- existing usage
+import { CONTENT_NODE_MIME_TYPES } from "@uday-tt/client";
 
 export function isFileAttachmentType(
   attachment: ConversationAttachmentType

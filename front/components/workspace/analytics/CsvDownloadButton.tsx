@@ -1,6 +1,6 @@
-import type { ButtonProps } from "@dust-tt/sparkle";
-import { Button, Download01 } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import type { ButtonProps } from "@uday-tt/sparkle";
+import { Button, Download01 } from "@uday-tt/sparkle";
 
 interface CsvDownloadButtonProps {
   isDownloading: boolean;

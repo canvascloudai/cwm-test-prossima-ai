@@ -143,17 +143,17 @@ msgid "Enable trackers (keyword and smart)"
 msgstr "Enable trackers (keyword and smart)"
 
 #: front/components/data_source/gong/GongOptionComponent.tsx
-msgid "If activated, Dust will sync the list of keyword and smart trackers associated to each call transcript."
-msgstr "If activated, Dust will sync the list of keyword and smart trackers associated to each call transcript."
+msgid "If activated, Uday will sync the list of keyword and smart trackers associated to each call transcript."
+msgstr "If activated, Uday will sync the list of keyword and smart trackers associated to each call transcript."
 
 #: front/components/data_source/gong/GongOptionComponent.tsx
-msgid "Only new transcripts will be affected, please contact us at support@dust.tt if you need to update the existing transcripts."
-msgstr "Only new transcripts will be affected, please contact us at support@dust.tt if you need to update the existing transcripts."
+msgid "Only new transcripts will be affected, please contact us at ashish@prossimatech.com if you need to update the existing transcripts."
+msgstr "Only new transcripts will be affected, please contact us at ashish@prossimatech.com if you need to update the existing transcripts."
 
 #: front/components/data_source/gong/GongOptionComponent.tsx
 msgid "Sync account metadata"
 msgstr "Sync account metadata"
 
 #: front/components/data_source/gong/GongOptionComponent.tsx
-msgid "If activated, Dust will sync the account names from CRM context associated to each call transcript."
-msgstr "If activated, Dust will sync the account names from CRM context associated to each call transcript."
+msgid "If activated, Uday will sync the account names from CRM context associated to each call transcript."
+msgstr "If activated, Uday will sync the account names from CRM context associated to each call transcript."

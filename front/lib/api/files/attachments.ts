@@ -1,6 +1,6 @@
 import { generateSnippet } from "@app/lib/api/files/snippet";
 import type { Authenticator } from "@app/lib/auth";
-import { DustError } from "@app/lib/error";
+import { UdayError } from "@app/lib/error";
 import { isPastedFile } from "@app/lib/files";
 import { FileResource } from "@app/lib/resources/file_resource";
 import { concurrentExecutor } from "@app/lib/utils/async_utils";
@@ -31,7 +31,7 @@ export async function maybeUpsertFileAttachment(
     )[];
     conversation: ConversationWithoutContentType;
   }
-): Promise<Result<undefined, DustError<"audio_transcription_unavailable">>> {
+): Promise<Result<undefined, UdayError<"audio_transcription_unavailable">>> {
   const filesIds = removeNulls(
     contentFragments.map((cf) => {
       if ("fileId" in cf) {
@@ -54,7 +54,7 @@ export async function maybeUpsertFileAttachment(
       })
     ) {
       return new Err(
-        new DustError(
+        new UdayError(
           "audio_transcription_unavailable",
           AUDIO_TRANSCRIPTION_UNAVAILABLE_MESSAGE
         )

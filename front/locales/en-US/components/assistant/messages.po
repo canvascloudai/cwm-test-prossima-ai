@@ -390,8 +390,8 @@ msgid "Welcome to the <0>{workspaceName}</0> workspace."
 msgstr "Welcome to the <0>{workspaceName}</0> workspace."
 
 #: front/components/assistant/WelcomeTourGuide.tsx
-msgid "{stepCount, plural, one {Discover the basics of Dust in # step.} other {Discover the basics of Dust in # steps.}}"
-msgstr "{stepCount, plural, one {Discover the basics of Dust in # step.} other {Discover the basics of Dust in # steps.}}"
+msgid "{stepCount, plural, one {Discover the basics of Uday in # step.} other {Discover the basics of Uday in # steps.}}"
+msgstr "{stepCount, plural, one {Discover the basics of Uday in # step.} other {Discover the basics of Uday in # steps.}}"
 
 #: front/components/assistant/WelcomeTourGuide.tsx
 msgid "Use <0>@mentions</0> to call agents and start a conversation."

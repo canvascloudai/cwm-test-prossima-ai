@@ -16,7 +16,13 @@ import type { ConsumptionScopeFilter } from "@app/types/api/analytics/consumptio
 import type { KeyType } from "@app/types/key";
 import type { ModelId } from "@app/types/shared/model_id";
 import type { WorkspaceType } from "@app/types/user";
-import type { DataTableSkeletonCellProps, MenuItem } from "@dust-tt/sparkle";
+import { Plural, Trans, useLingui } from "@lingui/react/macro";
+import type {
+  ColumnDef,
+  PaginationState,
+  SortingState,
+} from "@tanstack/react-table";
+import type { DataTableSkeletonCellProps, MenuItem } from "@uday-tt/sparkle";
 import {
   Building04,
   Button,
@@ -40,13 +46,7 @@ import {
   SearchInput,
   Tooltip,
   Trash01,
-} from "@dust-tt/sparkle";
-import { Plural, Trans, useLingui } from "@lingui/react/macro";
-import type {
-  ColumnDef,
-  PaginationState,
-  SortingState,
-} from "@tanstack/react-table";
+} from "@uday-tt/sparkle";
 import type { ReactNode } from "react";
 import { useMemo, useState } from "react";
 
@@ -896,7 +896,7 @@ export function APIKeysTable({
           {keys.length === 0 ? (
             <div className="py-8 text-center text-sm text-muted-foreground">
               <Trans>
-                Create an API key to start using Dust programmatically.
+                Create an API key to start using Uday programmatically.
               </Trans>
             </div>
           ) : filteredRows.length === 0 ? (

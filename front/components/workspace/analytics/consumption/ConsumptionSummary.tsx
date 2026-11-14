@@ -13,8 +13,8 @@ import {
   formatCreditValue,
 } from "@app/lib/client/credits";
 import { formatNumber } from "@app/lib/i18n/format";
-import { ArrowUpRight, Button, LoadingBlock } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { ArrowUpRight, Button, LoadingBlock } from "@uday-tt/sparkle";
 
 export interface ConsumptionSummaryProps {
   workspaceId: string;

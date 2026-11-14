@@ -392,7 +392,7 @@ function rankCandidatePool(
  * candidates from the current seven-day window, then one filtered query MUST compute their metrics
  * across all shards when the one-hour workspace cache is populated.
  * A timed-out, partial, or malformed response MUST return an error rather than treating missing data
- * as zero. Agent and skill pools MUST be returned separately, exclude the default Dust agent, and
+ * as zero. Agent and skill pools MUST be returned separately, exclude the default Uday agent, and
  * prefer candidates with at least five current-period users before lower-volume candidates. Within
  * each volume group, results MUST be ordered by growth, current users, then id; non-positive growth
  * remains eligible. Cached metrics MUST remain free of viewer-specific permission filtering.
@@ -415,7 +415,7 @@ export async function fetchDiscoveryTrendingCandidates(
     agents: rankCandidatePool(
       result.value.filter(
         ({ resourceType, resourceId }) =>
-          resourceType === "agent" && resourceId !== GLOBAL_AGENTS_SID.DUST
+          resourceType === "agent" && resourceId !== GLOBAL_AGENTS_SID.UDAY
       )
     ),
     skills: rankCandidatePool(

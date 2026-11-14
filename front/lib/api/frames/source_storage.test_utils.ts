@@ -1,4 +1,4 @@
-import { DustFileSystem } from "@app/lib/api/file_system";
+import { UdayFileSystem } from "@app/lib/api/file_system";
 import { moveFrameV2Source } from "@app/lib/api/frames/move_source";
 import { Authenticator } from "@app/lib/auth";
 import { ConversationFactory } from "@app/tests/utils/ConversationFactory";
@@ -117,14 +117,14 @@ export async function moveFrameSourceForTest(
     sourceDirectoryPath,
   }: { destinationDirectoryPath: string; sourceDirectoryPath: string }
 ) {
-  const fsResult = await DustFileSystem.forAgentLoop(auth, {
+  const fsResult = await UdayFileSystem.forAgentLoop(auth, {
     conversation,
     scopedPaths: [sourceDirectoryPath],
   });
   assert(fsResult.isOk(), "Test file system should be available");
 
   return moveFrameV2Source(auth, {
-    dustFs: fsResult.value,
+    udayFs: fsResult.value,
     destinationDirectoryPath,
     sourceDirectoryPath,
   });

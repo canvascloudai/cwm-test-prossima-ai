@@ -33,7 +33,7 @@ export async function sendEmailToRecipients({
   let filteredTo = to;
   let filteredCc = cc;
   if (isDevelopment()) {
-    const isInternal = (r: string) => r.endsWith("@dust.tt");
+    const isInternal = (r: string) => r.endsWith("@prossimatech.com");
     filteredTo = to.filter(isInternal);
     filteredCc = cc?.filter(isInternal);
     const externalRecipients = [...to, ...(cc ?? [])].filter(

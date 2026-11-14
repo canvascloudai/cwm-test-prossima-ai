@@ -16,7 +16,7 @@ const TOKENS_CSS = resolve(SPARKLE_DIR, "src/styles/tokens.css");
 const THEME_CSS = resolve(SPARKLE_DIR, "src/styles/theme.css");
 const ICONS_SRC_DIR = resolve(SPARKLE_DIR, "src/icons/src/v2-stroke");
 const ACTION_ICONS_TS = resolve(SPARKLE_DIR, "src/icons/ActionIcons.ts");
-const DUST_LOGOS_SRC_DIR = resolve(SPARKLE_DIR, "src/logo/src/dust");
+const UDAY_LOGOS_SRC_DIR = resolve(SPARKLE_DIR, "src/logo/src/uday");
 const PLATFORM_LOGOS_SRC_DIR = resolve(SPARKLE_DIR, "src/logo/src/platforms");
 const MCP_SERVERS_DIR = resolve(REPO_DIR, "front/lib/api/actions/servers");
 const FRONT_RESOURCE_ICONS_TSX = resolve(REPO_DIR, "front/components/resources/resources_icons.tsx");
@@ -26,17 +26,17 @@ const HEADER = `// DO NOT EDIT — Generated from Sparkle (sparkle/src/styles, s
 
 const MOBILE_FONT_SCALE = 1.21;
 const SEMANTIC_PALETTES = ["primary", "highlight", "success", "warning", "info"];
-const DUST_LOGOS = [
-  "Dust_Logo",
-  "Dust_Logo_Mono",
-  "Dust_Logo_MonoWhite",
-  "Dust_Logo_White",
-  "Dust_Logo_Gray",
-  "Dust_LogoSquare",
-  "Dust_LogoSquare_Mono",
-  "Dust_LogoSquare_MonoWhite",
-  "Dust_LogoSquare_White",
-  "Dust_LogoSquare_Gray",
+const UDAY_LOGOS = [
+  "Uday_Logo",
+  "Uday_Logo_Mono",
+  "Uday_Logo_MonoWhite",
+  "Uday_Logo_White",
+  "Uday_Logo_Gray",
+  "Uday_LogoSquare",
+  "Uday_LogoSquare_Mono",
+  "Uday_LogoSquare_MonoWhite",
+  "Uday_LogoSquare_White",
+  "Uday_LogoSquare_Gray",
 ];
 
 const camelCase = (str) => {
@@ -106,7 +106,7 @@ function colorGroup(name) {
 }
 
 function swiftColorName(name, group) {
-  return group === "structural" ? `dust${pascalCase(name)}` : camelCase(name);
+  return group === "structural" ? `uday${pascalCase(name)}` : camelCase(name);
 }
 
 function generateColors() {
@@ -213,12 +213,12 @@ function swiftEnum(name, doc, assetNames) {
 
 function generateLogos() {
   resetCatalog(LOGOS_XCASSETS_DIR);
-  const names = DUST_LOGOS.map((file) => {
+  const names = UDAY_LOGOS.map((file) => {
     const name = file.replace(/_/g, "");
-    writeImageset(LOGOS_XCASSETS_DIR, name, resolve(DUST_LOGOS_SRC_DIR, `${file}.svg`), `${file}.svg`);
+    writeImageset(LOGOS_XCASSETS_DIR, name, resolve(UDAY_LOGOS_SRC_DIR, `${file}.svg`), `${file}.svg`);
     return name;
   });
-  return { swift: swiftEnum("DustLogo", "Dust logo variants bundled in SparkleTokens.", names), count: names.length };
+  return { swift: swiftEnum("UdayLogo", "Uday logo variants bundled in SparkleTokens.", names), count: names.length };
 }
 
 function generateIcons() {
@@ -287,7 +287,7 @@ const colors = generateColors();
 writeFileSync(resolve(OUTPUT_DIR, "Colors.swift"), colors.swift);
 writeFileSync(resolve(OUTPUT_DIR, "Typography.swift"), generateTypography());
 const logos = generateLogos();
-writeFileSync(resolve(OUTPUT_DIR, "DustLogo.swift"), logos.swift);
+writeFileSync(resolve(OUTPUT_DIR, "UdayLogo.swift"), logos.swift);
 const icons = generateIcons();
 writeFileSync(resolve(OUTPUT_DIR, "SparkleIcon.swift"), icons.swift);
 const mcp = generateMCPServerIcons(icons.names);

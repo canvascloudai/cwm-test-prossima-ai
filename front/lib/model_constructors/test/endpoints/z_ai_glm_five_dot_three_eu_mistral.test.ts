@@ -11,7 +11,7 @@ import type { StreamSetup } from "@app/lib/model_constructors/test/setup";
 export const ZAiGlmFiveDotThreeEuropeMistralStreamSetup: StreamSetup = {
   createInstance: () =>
     new ZAiGlmFiveDotThreeEuropeMistralStream({
-      MISTRAL_API_KEY: process.env.DUST_MANAGED_MISTRAL_API_KEY ?? "",
+      MISTRAL_API_KEY: process.env.UDAY_MANAGED_MISTRAL_API_KEY ?? "",
     }),
   // `null` runs the case with its default checkers. Efforts other than
   // low/high/max are rejected by the config schema (see the config mixin).

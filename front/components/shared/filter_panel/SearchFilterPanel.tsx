@@ -13,16 +13,16 @@ import type {
 import {
   getSearchFilterActiveUsersCount,
   getSearchFilterCategoryLabels,
-  getSearchFilterSearchPlaceholders,
   getSearchFilterOptions,
+  getSearchFilterSearchPlaceholders,
   toUsageFilterOption,
 } from "@app/components/shared/filter_panel/searchFilter";
 import { UsageRangeFilter } from "@app/components/shared/filter_panel/UsageRangeFilter";
 import type { FilterPanelState } from "@app/components/shared/filter_panel/useFilterPanel";
 import { useAuth } from "@app/lib/auth/AuthContext";
 import { getSkillIcon } from "@app/lib/skill";
-import { Avatar, Icon } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { Avatar, Icon } from "@uday-tt/sparkle";
 import type { ReactNode } from "react";
 import { useMemo } from "react";
 

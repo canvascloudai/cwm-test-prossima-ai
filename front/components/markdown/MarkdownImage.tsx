@@ -1,6 +1,6 @@
 import { resolveMarkdownImageSource } from "@app/components/markdown/image_source";
 import type { LightWorkspaceType } from "@app/types/user";
-import { cn } from "@dust-tt/sparkle";
+import { cn } from "@uday-tt/sparkle";
 import { useMemo, useState } from "react";
 
 export type ResolveMarkdownImageUrl = (src: string) => string | null;

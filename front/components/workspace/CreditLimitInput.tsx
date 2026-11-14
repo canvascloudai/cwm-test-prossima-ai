@@ -1,6 +1,6 @@
 import { formatNumber } from "@app/lib/i18n/format";
-import { Button, Input, Page, Tooltip } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { Button, Input, Page, Tooltip } from "@uday-tt/sparkle";
 
 interface CreditLimitNumberInputProps {
   value: string;

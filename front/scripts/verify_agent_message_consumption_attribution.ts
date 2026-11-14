@@ -29,7 +29,7 @@ type MissingActionCoverage = {
   actionModelId: ModelId;
   tool: string;
   status: string;
-  dustRunId: string;
+  udayRunId: string;
   runUsageIds: string;
   parentAction: string;
   parentItem: "completed" | "missing" | "pending" | "n/a";
@@ -61,8 +61,8 @@ async function getCoverageSnapshot(
     throw new Error(`Agent message ${agentMessageId} was not found.`);
   }
 
-  const dustRunIds = [...new Set(creditContext.runIds ?? [])];
-  const runs = await RunResource.listByDustRunIds(auth, { dustRunIds });
+  const udayRunIds = [...new Set(creditContext.runIds ?? [])];
+  const runs = await RunResource.listByUdayRunIds(auth, { udayRunIds });
   const usages = await RunResource.listRunUsagesForRuns(auth, {
     includeUnavailable: true,
     runs,
@@ -87,31 +87,31 @@ async function getCoverageSnapshot(
       .map((item) => [item.agentMCPActionId, item])
   );
   const actionById = new Map(actions.map((action) => [action.sId, action]));
-  const dustRunIdByRunModelId = new Map(
-    runs.map((run) => [run.id, run.dustRunId])
+  const udayRunIdByRunModelId = new Map(
+    runs.map((run) => [run.id, run.udayRunId])
   );
-  const runUsageIdsByDustRunId = new Map<string, ModelId[]>();
+  const runUsageIdsByUdayRunId = new Map<string, ModelId[]>();
   for (const usage of usages) {
-    const dustRunId = dustRunIdByRunModelId.get(usage.runModelId);
-    if (!dustRunId) {
+    const udayRunId = udayRunIdByRunModelId.get(usage.runModelId);
+    if (!udayRunId) {
       continue;
     }
-    const runUsageIds = runUsageIdsByDustRunId.get(dustRunId) ?? [];
+    const runUsageIds = runUsageIdsByUdayRunId.get(udayRunId) ?? [];
     runUsageIds.push(usage.runUsageModelId);
-    runUsageIdsByDustRunId.set(dustRunId, runUsageIds);
+    runUsageIdsByUdayRunId.set(udayRunId, runUsageIds);
   }
 
   const attributableActions = actions.filter((action) => {
-    const dustRunId = action.stepContent.dustRunId;
-    return dustRunId && runUsageIdsByDustRunId.has(dustRunId);
+    const udayRunId = action.stepContent.udayRunId;
+    return udayRunId && runUsageIdsByUdayRunId.has(udayRunId);
   });
   const missingActions = attributableActions.flatMap((action) => {
     if (toolItemByActionModelId.has(action.id)) {
       return [];
     }
 
-    const { dustRunId } = action.stepContent;
-    if (!dustRunId) {
+    const { udayRunId } = action.stepContent;
+    if (!udayRunId) {
       return [];
     }
     const childInfo = action.stepContext.sandboxChildActionInfo;
@@ -128,8 +128,8 @@ async function getCoverageSnapshot(
         actionModelId: action.id,
         tool: action.toolConfiguration.originalName,
         status: action.status,
-        dustRunId,
-        runUsageIds: (runUsageIdsByDustRunId.get(dustRunId) ?? []).join(","),
+        udayRunId,
+        runUsageIds: (runUsageIdsByUdayRunId.get(udayRunId) ?? []).join(","),
         parentAction: parentAction?.sId ?? "n/a",
         parentItem: parentAction
           ? parentItem?.completedAt === null

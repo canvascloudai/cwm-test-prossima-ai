@@ -7,7 +7,7 @@ import {
 } from "@app/types/locale";
 import { useSyncExternalStore } from "react";
 
-const LOCALE_OVERRIDE_STORAGE_KEY = "dust_locale_override";
+const LOCALE_OVERRIDE_STORAGE_KEY = "uday_locale_override";
 
 export type LocaleOverride = SupportedLocale | PseudoLocale;
 

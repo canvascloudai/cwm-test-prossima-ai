@@ -2,7 +2,7 @@ import { revokeAndTrackMembership } from "@app/lib/api/membership";
 import type { Authenticator } from "@app/lib/auth";
 import type { ExternalUser, SessionWithUser } from "@app/lib/iam/provider";
 import { UserMessageModel } from "@app/lib/models/agent/conversation";
-import { DustAppSecretModel } from "@app/lib/models/dust_app_secret";
+import { UdayAppSecretModel } from "@app/lib/models/uday_app_secret";
 import { AgentResource } from "@app/lib/resources/agent_resource";
 import { ConversationResource } from "@app/lib/resources/conversation_resource";
 import { GroupResource } from "@app/lib/resources/group_resource";
@@ -243,7 +243,7 @@ export interface UserIdentityMergeTransferCounts {
   userMessages: number;
   contentFragments: number;
   files: number;
-  dustAppSecrets: number;
+  udayAppSecrets: number;
   agentMemories: number;
   groupMemberships: number;
   agentUserRelations: number;
@@ -341,7 +341,7 @@ export async function mergeUserIdentities({
   );
   // Migrate authorship of files from the secondary user to the primary user.
   const [filesCount] = await FileModel.update(userIdValues, userIdOptions);
-  const [dustAppSecretsCount] = await DustAppSecretModel.update(
+  const [udayAppSecretsCount] = await UdayAppSecretModel.update(
     userIdValues,
     userIdOptions
   );
@@ -405,7 +405,7 @@ export async function mergeUserIdentities({
       userMessages: userMessagesCount,
       contentFragments: contentFragmentsCount,
       files: filesCount,
-      dustAppSecrets: dustAppSecretsCount,
+      udayAppSecrets: udayAppSecretsCount,
       agentMemories: agentMemoriesCount,
       groupMemberships: groupMembershipsCount,
       agentUserRelations: agentUserRelationsCount,

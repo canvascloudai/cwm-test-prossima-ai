@@ -33,7 +33,7 @@ export function buildAccessRequestEmailCopy(
   switch (resourceKind) {
     case "data_source":
       subject = i18n._(
-        msg`[Dust] ${requesterName} requests access to the ${resourceName} connection`
+        msg`[Uday] ${requesterName} requests access to the ${resourceName} connection`
       );
       intro = i18n._(
         msg`${requesterName} (${requesterEmail}) sent you a request regarding access to the ${resourceName} connection:`
@@ -41,7 +41,7 @@ export function buildAccessRequestEmailCopy(
       break;
     case "mcp_server":
       subject = i18n._(
-        msg`[Dust] ${requesterName} requests access to the ${resourceName} tools`
+        msg`[Uday] ${requesterName} requests access to the ${resourceName} tools`
       );
       intro = i18n._(
         msg`${requesterName} (${requesterEmail}) sent you a request regarding access to the ${resourceName} tools:`

@@ -1,12 +1,12 @@
 import type { TaskCardSource } from "@connectors/connectors/slack/chat/blocks";
 import { truncate } from "@connectors/types";
+import type { I18n } from "@lingui/core";
 import {
   type AgentActionPublicType,
   type NotificationRunAgentContent,
   NotificationRunAgentContentSchema,
   type ToolNotificationEvent,
-} from "@dust-tt/client";
-import type { I18n } from "@lingui/core";
+} from "@uday-tt/client";
 import { z } from "zod";
 
 export function getAwaitingToolApprovalLabel(i18n: I18n): string {
@@ -26,7 +26,7 @@ export function getActionRunningLabel(
   if (action.internalMCPServerName === "run_agent") {
     return i18n._("Running agent");
   }
-  // Same text as `TOOL_RUNNING_LABEL` of `@dust-tt/client`.
+  // Same text as `TOOL_RUNNING_LABEL` of `@uday-tt/client`.
   return i18n._("Using a tool");
 }
 

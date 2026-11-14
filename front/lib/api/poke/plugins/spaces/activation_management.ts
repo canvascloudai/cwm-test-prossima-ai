@@ -42,7 +42,7 @@ const GOAL_POD_BOOTSTRAP_SESSION_GOAL =
   "Establish the job contract and the first evidence-backed next move, or confirm that none is warranted yet.";
 
 const GOAL_POD_BOOTSTRAP_PLAYBOOK =
-  "This is a newly provisioned Pod. Work areas in the opening block are raw input, not a work area — do not store them verbatim. Interpret them, then decide: durable job contract(s) become Work Areas; operating context (formula, sources, authority, how to judge progress) goes in AGENTS.md; a Skill only if that is the actual highest-value next action after diagnosis, not as a dump of the intent. Time horizons (now / this quarter / this year) may inform diagnosis; they are not separate Work Areas. Diagnose from connected sources. Select one bounded next action only if evidence supports it. Decide ownership (Dust vs human) after selecting the action, then present accordingly. Do not produce a full plan.";
+  "This is a newly provisioned Pod. Work areas in the opening block are raw input, not a work area — do not store them verbatim. Interpret them, then decide: durable job contract(s) become Work Areas; operating context (formula, sources, authority, how to judge progress) goes in AGENTS.md; a Skill only if that is the actual highest-value next action after diagnosis, not as a dump of the intent. Time horizons (now / this quarter / this year) may inform diagnosis; they are not separate Work Areas. Diagnose from connected sources. Select one bounded next action only if evidence supports it. Decide ownership (Uday vs human) after selecting the action, then present accordingly. Do not produce a full plan.";
 
 // A skill or agent the nudge should drive the user toward. Encoded in the
 // picker as "skill:<sId>" / "agent:<sId>" so one control can offer both.
@@ -276,7 +276,7 @@ export const activationManagementPlugin = createPlugin({
     id: "activation-management",
     name: "Activation Management",
     description:
-      "Activation gets dormant or low-fluency users real value from Dust. " +
+      "Activation gets dormant or low-fluency users real value from Uday. " +
       "Each targeted user gets a personal Learning Space, and the system " +
       "periodically checks who still isn't activated and automatically sends " +
       "them an async nudge — a message that opens a guided conversation moving " +
@@ -290,7 +290,7 @@ export const activationManagementPlugin = createPlugin({
       "recreate' to delete and rebuild an existing Pod from scratch. " +
       "Use 'Who to target' to pick specific users, a group, or a deterministic " +
       "percentage cohort of active members who don't have a Pod yet. " +
-      "Choose [Experimental] Goal Pod to keep a job moving instead of training someone on Dust.",
+      "Choose [Experimental] Goal Pod to keep a job moving instead of training someone on Uday.",
     resourceTypes: ["workspaces"],
     warning: "Large groups can take several minutes.",
     args: {
@@ -298,7 +298,7 @@ export const activationManagementPlugin = createPlugin({
         type: "enum",
         label: "Pod type",
         description:
-          "A Learning Space helps someone get going on Dust. A Goal Pod keeps a job moving.",
+          "A Learning Space helps someone get going on Uday. A Goal Pod keeps a job moving.",
         values: [
           { label: "Learning Space", value: "learning", checked: true },
           { label: "[Experimental] Goal Pod", value: "goal" },
@@ -415,7 +415,7 @@ export const activationManagementPlugin = createPlugin({
         type: "text",
         label: "Work Areas",
         description:
-          "Background about the user that Dust keeps in mind across every nudge — " +
+          "Background about the user that Uday keeps in mind across every nudge — " +
           "job title, team, responsibilities, current projects. " +
           "If not provided, the agent will automatically research the user.",
         dependsOn: { field: "guidance", value: "curated" },
@@ -424,7 +424,7 @@ export const activationManagementPlugin = createPlugin({
         type: "text",
         label: "Activation playbook",
         description:
-          "Step-by-step playbook or onboarding instructions for activating this user on Dust",
+          "Step-by-step playbook or onboarding instructions for activating this user on Uday",
         dependsOn: { field: "guidance", value: "curated" },
       },
       forceRecreate: {

@@ -6,8 +6,8 @@ import logger from "@app/logger/logger";
 import { getFileDisplayName, isFrameContentType } from "@app/types/files";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
-// oxlint-disable-next-line dust/enforceClientTypesInPublicApi okay as this is internal API
-import { INTERNAL_MIME_TYPES } from "@dust-tt/client";
+// oxlint-disable-next-line uday/enforceClientTypesInPublicApi okay as this is internal API
+import { INTERNAL_MIME_TYPES } from "@uday-tt/client";
 
 /**
  * Attaches the published Frame as a `TOOL_OUTPUT.FILE` on the parent sandbox

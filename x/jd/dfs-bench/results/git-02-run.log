@@ -116,8 +116,8 @@ rocks {
   },
   "git_mode": "external-gitdir",
   "scope": "full GitHub clone with native-SSD Git database, FUSE working tree and symlink placeholders",
-  "source_url_requested": "git@github.com:dust-tt/dust",
-  "source_url_used": "https://github.com/dust-tt/dust.git",
+  "source_url_requested": "git@github.com:uday-tt/uday",
+  "source_url_used": "https://github.com/prossima-ai/Beta-App-ProssimaAI.git",
   "transport_reason": "Benchmark hosts have no GitHub SSH identity; public HTTPS reaches the same repository without copying credentials.",
   "git_version": "git version 2.43.0",
   "clone_mount_command": [
@@ -147,15 +147,15 @@ rocks {
       "-c",
       "core.symlinks=false",
       "--no-checkout",
-      "https://github.com/dust-tt/dust.git",
-      "/srv/dfs/mount/files/dust"
+      "https://github.com/prossima-ai/Beta-App-ProssimaAI.git",
+      "/srv/dfs/mount/files/uday"
     ],
     "exit_code": 0,
     "elapsed_ms": 673839.83043,
     "checkout_command": [
       "git",
       "-C",
-      "/srv/dfs/mount/files/dust",
+      "/srv/dfs/mount/files/uday",
       "checkout",
       "--detach",
       "d12961dd26b05e97c0c6145d2e80ea8a0ce776b5"
@@ -171,8 +171,8 @@ rocks {
       "-c",
       "core.symlinks=false",
       "--no-checkout",
-      "https://github.com/dust-tt/dust.git",
-      "/srv/dfs/mount/files/dust"
+      "https://github.com/prossima-ai/Beta-App-ProssimaAI.git",
+      "/srv/dfs/mount/files/uday"
     ],
     "exit_code": 0,
     "elapsed_ms": 663760.835494
@@ -181,7 +181,7 @@ rocks {
     "command": [
       "git",
       "-C",
-      "/srv/dfs/mount/files/dust",
+      "/srv/dfs/mount/files/uday",
       "checkout",
       "--detach",
       "d12961dd26b05e97c0c6145d2e80ea8a0ce776b5"
@@ -361,7 +361,7 @@ rocks {
         ]
       },
       {
-        "literal": "dust-tt/dust",
+        "literal": "uday-tt/uday",
         "expected_hits": 10,
         "first_ms": 2.740572,
         "warm_median_ms": 1.908823,
@@ -441,8 +441,8 @@ fdb {
   },
   "git_mode": "external-gitdir",
   "scope": "full GitHub clone with native-SSD Git database, FUSE working tree and symlink placeholders",
-  "source_url_requested": "git@github.com:dust-tt/dust",
-  "source_url_used": "https://github.com/dust-tt/dust.git",
+  "source_url_requested": "git@github.com:uday-tt/uday",
+  "source_url_used": "https://github.com/prossima-ai/Beta-App-ProssimaAI.git",
   "transport_reason": "Benchmark hosts have no GitHub SSH identity; public HTTPS reaches the same repository without copying credentials.",
   "git_version": "git version 2.43.0",
   "clone_mount_command": [
@@ -470,15 +470,15 @@ fdb {
       "-c",
       "core.symlinks=false",
       "--no-checkout",
-      "https://github.com/dust-tt/dust.git",
-      "/srv/dfs/mount/files/dust"
+      "https://github.com/prossima-ai/Beta-App-ProssimaAI.git",
+      "/srv/dfs/mount/files/uday"
     ],
     "exit_code": 0,
     "elapsed_ms": 383836.570542,
     "checkout_command": [
       "git",
       "-C",
-      "/srv/dfs/mount/files/dust",
+      "/srv/dfs/mount/files/uday",
       "checkout",
       "--detach",
       "d12961dd26b05e97c0c6145d2e80ea8a0ce776b5"
@@ -494,8 +494,8 @@ fdb {
       "-c",
       "core.symlinks=false",
       "--no-checkout",
-      "https://github.com/dust-tt/dust.git",
-      "/srv/dfs/mount/files/dust"
+      "https://github.com/prossima-ai/Beta-App-ProssimaAI.git",
+      "/srv/dfs/mount/files/uday"
     ],
     "exit_code": 0,
     "elapsed_ms": 350208.35092
@@ -504,7 +504,7 @@ fdb {
     "command": [
       "git",
       "-C",
-      "/srv/dfs/mount/files/dust",
+      "/srv/dfs/mount/files/uday",
       "checkout",
       "--detach",
       "d12961dd26b05e97c0c6145d2e80ea8a0ce776b5"
@@ -679,7 +679,7 @@ fdb {
         ]
       },
       {
-        "literal": "dust-tt/dust",
+        "literal": "uday-tt/uday",
         "expected_hits": 10,
         "first_ms": 183.876333,
         "warm_median_ms": 186.48306050000002,
@@ -759,8 +759,8 @@ tikv {
   },
   "git_mode": "external-gitdir",
   "scope": "full GitHub clone with native-SSD Git database, FUSE working tree and symlink placeholders",
-  "source_url_requested": "git@github.com:dust-tt/dust",
-  "source_url_used": "https://github.com/dust-tt/dust.git",
+  "source_url_requested": "git@github.com:uday-tt/uday",
+  "source_url_used": "https://github.com/prossima-ai/Beta-App-ProssimaAI.git",
   "transport_reason": "Benchmark hosts have no GitHub SSH identity; public HTTPS reaches the same repository without copying credentials.",
   "git_version": "git version 2.43.0",
   "clone_mount_command": [
@@ -788,15 +788,15 @@ tikv {
       "-c",
       "core.symlinks=false",
       "--no-checkout",
-      "https://github.com/dust-tt/dust.git",
-      "/srv/dfs/mount/files/dust"
+      "https://github.com/prossima-ai/Beta-App-ProssimaAI.git",
+      "/srv/dfs/mount/files/uday"
     ],
     "exit_code": 0,
     "elapsed_ms": 543133.488387,
     "checkout_command": [
       "git",
       "-C",
-      "/srv/dfs/mount/files/dust",
+      "/srv/dfs/mount/files/uday",
       "checkout",
       "--detach",
       "d12961dd26b05e97c0c6145d2e80ea8a0ce776b5"
@@ -812,8 +812,8 @@ tikv {
       "-c",
       "core.symlinks=false",
       "--no-checkout",
-      "https://github.com/dust-tt/dust.git",
-      "/srv/dfs/mount/files/dust"
+      "https://github.com/prossima-ai/Beta-App-ProssimaAI.git",
+      "/srv/dfs/mount/files/uday"
     ],
     "exit_code": 0,
     "elapsed_ms": 507614.140523
@@ -822,7 +822,7 @@ tikv {
     "command": [
       "git",
       "-C",
-      "/srv/dfs/mount/files/dust",
+      "/srv/dfs/mount/files/uday",
       "checkout",
       "--detach",
       "d12961dd26b05e97c0c6145d2e80ea8a0ce776b5"
@@ -997,7 +997,7 @@ tikv {
         ]
       },
       {
-        "literal": "dust-tt/dust",
+        "literal": "uday-tt/uday",
         "expected_hits": 10,
         "first_ms": 179.252127,
         "warm_median_ms": 177.70123949999999,

@@ -1,10 +1,13 @@
 import { SkillBuilderAvailabilityMessage } from "@app/components/skill_builder/SkillBuilderAvailabilityMessage";
-import type { SkillBuilderFormData } from "@app/components/skill_builder/skillBuilderFormSchema";
 import { SkillBuilderSimilarDiscoverableSkills } from "@app/components/skill_builder/SkillBuilderSimilarDiscoverableSkills";
 import { useSkillSpaceRestrictionsContext } from "@app/components/skill_builder/SkillSpaceRestrictionsContext";
+import type { SkillBuilderFormData } from "@app/components/skill_builder/skillBuilderFormSchema";
 import { useWorkspacePermissions } from "@app/lib/swr/permissions";
 import type { SkillAvailability } from "@app/types/assistant/skill_configuration";
 import type { WorkspaceType } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   ContentMessage,
@@ -16,10 +19,7 @@ import {
   Icon,
   InfoCircle,
   LinkExternal01,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useController } from "react-hook-form";
 
 const AVAILABILITY_OPTIONS: {
@@ -149,7 +149,7 @@ export function SkillBuilderAvailabilitySection({
             </li>
             <li>
               <Trans>
-                Any agent with Discover Skills, including Dust, can use it
+                Any agent with Discover Skills, including Uday, can use it
                 automatically. See other skills available to agents in{" "}
                 <Hoverable
                   href={`/w/${owner.sId}/builder/skills?availability=users_and_agents`}

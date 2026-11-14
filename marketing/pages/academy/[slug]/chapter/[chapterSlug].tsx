@@ -4,7 +4,7 @@ import {
   ClipboardCheck,
   cn,
   useCopyToClipboard,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import { LocaleToggle } from "@marketing/components/academy/AcademyComponents";
 import { AcademyQuiz } from "@marketing/components/academy/AcademyQuiz";
 import {
@@ -131,7 +131,7 @@ export const getServerSideProps: GetServerSideProps<ChapterPageProps> = async (
 
 const WIDE_CLASSES = cn("col-span-12", "lg:col-span-10 lg:col-start-2");
 
-// oxlint-disable-next-line dust/nextjsPageComponentNaming -- pre-existing
+// oxlint-disable-next-line uday/nextjsPageComponentNaming -- pre-existing
 export default function ChapterPage({
   chapter,
   chapters,
@@ -147,8 +147,9 @@ export default function ChapterPage({
   quizSettings,
 }: ChapterPageProps) {
   const [isCopied, copyToClipboard] = useCopyToClipboard();
-  const ogImageUrl = courseImage?.url ?? "https://dust.tt/static/og_image.png";
-  const canonicalUrl = `https://dust.tt/academy/${courseSlug}/chapter/${chapter.slug}`;
+  const ogImageUrl =
+    courseImage?.url ?? "https://uday.prossimatech.com/static/og_image.png";
+  const canonicalUrl = `https://uday.prossimatech.com/academy/${courseSlug}/chapter/${chapter.slug}`;
   const tocItems = extractTableOfContents(chapter.chapterContent);
   const browserId = useAcademyBrowserId();
   const anonBrowserId = academyUser ? undefined : browserId;
@@ -204,7 +205,7 @@ export default function ChapterPage({
         </div>
       )}
       <Head>
-        <title>{`${chapter.title} | ${courseTitle} | Dust Academy`}</title>
+        <title>{`${chapter.title} | ${courseTitle} | Uday Academy`}</title>
         {preview && <meta name="robots" content="noindex, nofollow" />}
         {chapter.description && (
           <meta name="description" content={chapter.description} />
@@ -218,7 +219,7 @@ export default function ChapterPage({
         <meta property="og:type" content="article" />
         <meta property="og:image" content={ogImageUrl} />
         <meta property="og:url" content={canonicalUrl} />
-        <meta property="og:site_name" content="Dust" />
+        <meta property="og:site_name" content="Uday" />
 
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:title" content={chapter.title} />

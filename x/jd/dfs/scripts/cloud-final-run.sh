@@ -5,7 +5,7 @@ server=dfs-poc-jd-20260930
 client=dfs-poc-client-jd-20260930
 remote() { bash scripts/cloud-command.sh "$@"; }
 copy() {
-  gcloud compute scp "$@" --project=dust-dev --zone=us-central1-a --plain \
+  gcloud compute scp "$@" --project=uday-dev --zone=us-central1-a --plain \
     --scp-flag=-icloud/ssh-key --scp-flag=-oUserKnownHostsFile=cloud/known_hosts
 }
 remote "$server" 'cd ~/x/jd/dfs && for attempt in $(seq 1 300); do if test -f results/network-ready.txt; then exit 0; fi; sleep 1; done; exit 1'
@@ -25,8 +25,8 @@ remote "$client" 'cd ~/x/jd/dfs && for attempt in $(seq 1 180); do if test -f ru
 python3 - <<'PY'
 import json, time
 from pathlib import Path
-Path('results/power-reset-request.json').write_text(json.dumps({'reset_requested_ms': time.time_ns()//1000000, 'project':'dust-dev', 'instance':'dfs-poc-jd-20260930', 'mechanism':'gcloud compute instances reset'},indent=2)+'\n')
+Path('results/power-reset-request.json').write_text(json.dumps({'reset_requested_ms': time.time_ns()//1000000, 'project':'uday-dev', 'instance':'dfs-poc-jd-20260930', 'mechanism':'gcloud compute instances reset'},indent=2)+'\n')
 PY
-gcloud compute instances reset "$server" --project=dust-dev --zone=us-central1-a > results/power-reset-command.log 2>&1
+gcloud compute instances reset "$server" --project=uday-dev --zone=us-central1-a > results/power-reset-command.log 2>&1
 remote "$client" 'cd ~/x/jd/dfs && for attempt in $(seq 1 600); do if test -f runtime/network/power-completed.txt; then cat runtime/network/power-verification.json; exit 0; fi; sleep 1; done; cat results/power-client.log; exit 1'
 echo success > results/cloud-final-completed.txt

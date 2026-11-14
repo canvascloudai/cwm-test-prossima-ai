@@ -75,7 +75,7 @@ export interface ToolEntry {
   readonly usage?: string;
   readonly returns?: string;
   readonly runtime: ToolRuntime;
-  readonly isDustTool?: boolean;
+  readonly isUdayTool?: boolean;
   readonly profile?: ToolProfile | readonly ToolProfile[];
 }
 
@@ -137,8 +137,8 @@ export interface NetworkPolicy {
 export const PROXY_ONLY_NETWORK_POLICY: NetworkPolicy = {
   mode: "deny_all",
   allowlist: [
-    // Dust API — the database filesystem daemon runs as root
-    "dust.tt",
+    // Uday API — the database filesystem daemon runs as root
+    "uday.prossimatech.com",
     // GCS — gcsfuse mounts run as root
     "storage.googleapis.com",
     // Datadog EU — sandbox telemetry runs as root
@@ -146,9 +146,9 @@ export const PROXY_ONLY_NETWORK_POLICY: NetworkPolicy = {
     "api.datadoghq.eu",
     // Regional egress proxy — the forwarder (root) connects by resolved IP,
     // but E2B's domain-based allowOut needs the wildcard too.
-    "*.sandbox-egress.dust.tt",
-    "104.199.4.80/32", // eu.sandbox-egress.dust.tt
-    "104.154.146.142/32", // us.sandbox-egress.dust.tt
+    "*.uday.prossimatech.com",
+    "104.199.4.80/32", // uday.prossimatech.com
+    "104.154.146.142/32", // us.uday.prossimatech.com
   ],
 };
 

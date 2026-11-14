@@ -19,7 +19,7 @@ import {
 import type { SlackWebhookEventPayload } from "@connectors/connectors/slack/temporal/webhook_event";
 import { SlackWebhookEventPayloadSchema } from "@connectors/connectors/slack/temporal/webhook_event";
 import { dataSourceConfigFromConnector } from "@connectors/lib/api/data_source_config";
-import { getDustAPI } from "@connectors/lib/api/dust_api";
+import { getUdayAPI } from "@connectors/lib/api/uday_api";
 import { concurrentExecutor } from "@connectors/lib/async_utils";
 import { getBotI18nForWorkspace } from "@connectors/lib/bot/workspace_locale";
 import { upsertDataSourceFolder } from "@connectors/lib/data_sources";
@@ -31,7 +31,7 @@ import { ConnectorResource } from "@connectors/resources/connector_resource";
 import { SlackConfigurationResource } from "@connectors/resources/slack_configuration_resource";
 import type { ModelId } from "@connectors/types";
 import { INTERNAL_MIME_TYPES, normalizeError } from "@connectors/types";
-import { assertNever, removeNulls } from "@dust-tt/client";
+import { assertNever, removeNulls } from "@uday-tt/client";
 import { Op } from "sequelize";
 import { fromError } from "zod-validation-error";
 
@@ -129,7 +129,7 @@ async function listSyncableConnectors(
       async (candidate) => {
         // /exists does no work beyond authentication and errors when the
         // workspace is gone, relocated or in maintenance.
-        const existsRes = await getDustAPI(
+        const existsRes = await getUdayAPI(
           dataSourceConfigFromConnector(candidate.connector)
         ).exists();
         if (existsRes.isErr()) {
@@ -401,7 +401,7 @@ async function announceBotJoinedPrivateChannel(
       slackClient.chat.postMessage({
         channel: channelId,
         text: i18n._(
-          "You can now talk to Dust in this channel. ⚠️ If private channel synchronization has been allowed on your Dust workspace, admins will now be able to synchronize data from this channel."
+          "You can now talk to Uday in this channel. ⚠️ If private channel synchronization has been allowed on your Uday workspace, admins will now be able to synchronize data from this channel."
         ),
       })
     );

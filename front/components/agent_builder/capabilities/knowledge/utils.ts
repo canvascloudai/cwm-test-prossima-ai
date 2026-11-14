@@ -15,14 +15,14 @@ import { SEARCH_SERVER } from "@app/lib/api/actions/servers/search/metadata";
 import type { MCPServerViewType } from "@app/lib/api/mcp";
 import type { TemplateActionPreset } from "@app/types/assistant/templates";
 import { asDisplayToolName } from "@app/types/shared/utils/string_utils";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
 import {
   ArrowCircleBrokenRight,
   Scan,
   SearchMd,
   Table,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
+} from "@uday-tt/sparkle";
 import isEmpty from "lodash/isEmpty";
 import type { ComponentType } from "react";
 

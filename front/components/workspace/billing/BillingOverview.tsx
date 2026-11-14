@@ -1,18 +1,18 @@
 import type { BillingPeriod } from "@app/types/plan";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Calendar,
   ClockRewind,
   Icon,
   Spinner,
   Upload01,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
-import { formatAmount } from "./seatTypeUtils";
+} from "@uday-tt/sparkle";
 import { SubscriptionActionButtons } from "./SubscriptionActionButtons";
 import { useSubscriptionContext } from "./SubscriptionContext";
 import { SubscriptionStatusChip } from "./SubscriptionStatusChip";
+import { formatAmount } from "./seatTypeUtils";
 
 const FREQUENCY_LABELS: Record<BillingPeriod, MessageDescriptor> = {
   monthly: msg`Frequency: Monthly`,

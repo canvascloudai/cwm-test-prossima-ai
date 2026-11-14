@@ -32,7 +32,7 @@ import {
   File02,
   Heart,
   Icon,
-  IntersectDust,
+  IntersectUday,
   LayersThree01,
   Lightbulb04,
   Link01,
@@ -63,7 +63,7 @@ import {
   XClose,
   Zap,
   ZapOff,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import { cn } from "@sparkle/lib/utils";
 import {
   useCallback,
@@ -1806,7 +1806,7 @@ function PeopleAgent() {
       onValueChange={(v) => setActiveTab(v as "chat" | "build" | "admin")}
     >
       <NavTabPillList>
-        <NavTabPillTrigger value="chat" icon={IntersectDust}>
+        <NavTabPillTrigger value="chat" icon={IntersectUday}>
           Work
         </NavTabPillTrigger>
         <NavTabPillTrigger value="build" icon={LayersThree01}>

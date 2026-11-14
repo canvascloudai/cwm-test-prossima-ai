@@ -1,5 +1,5 @@
-import { cn } from "@dust-tt/sparkle";
 import { Trans } from "@lingui/react/macro";
+import { cn } from "@uday-tt/sparkle";
 
 interface CharacterCountProps {
   count: number;

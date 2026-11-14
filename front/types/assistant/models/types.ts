@@ -164,7 +164,7 @@ export const ModelConfigurationSchema = z.object({
   }),
   // If true, the model is served through the dedicated EAP (Early Access
   // Program) Anthropic API key (ANTHROPIC_EAP_API_KEY) instead of the
-  // workspace's Dust-managed / BYOK credentials, for models hosted in a
+  // workspace's Uday-managed / BYOK credentials, for models hosted in a
   // separate Anthropic workspace. Only consulted for Anthropic models;
   // ignored for other providers.
   useEapKey: z.boolean().optional(),

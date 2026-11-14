@@ -14,6 +14,7 @@ import { useMarkdownFileEditor } from "@app/components/file_explorer/useMarkdown
 import { getFileTypeIcon } from "@app/lib/file_icon_utils";
 import { isEditableTarget } from "@app/lib/utils/dom";
 import type { LightWorkspaceType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import {
   Button,
   ChevronLeft,
@@ -27,8 +28,7 @@ import {
   DialogTitle,
   Download01,
   XClose,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useEffect, useState } from "react";
 
 interface FilePreviewDialogProps {

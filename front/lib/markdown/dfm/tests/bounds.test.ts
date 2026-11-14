@@ -111,13 +111,12 @@ describe("dfm-bounded-input", () => {
   });
 
   // Wrapped in a block, a byte order mark no longer opens the text and reads as content.
-  it.each(OUT_OF_BOUNDS.filter(([name]) => !name.includes("byte order mark")))(
-    "refuses a suggestion block over the %s bound",
-    (_, text, message) => {
-      expectError(suggestionBlock(text), message);
-      expect(parsed(text)).toBe(false);
-    }
-  );
+  it.each(
+    OUT_OF_BOUNDS.filter(([name]) => !name.includes("byte order mark"))
+  )("refuses a suggestion block over the %s bound", (_, text, message) => {
+    expectError(suggestionBlock(text), message);
+    expect(parsed(text)).toBe(false);
+  });
 
   it("locates a bound in the body on its source line", () => {
     expectError(parseDfm(`---\na: b\n---\n\n${DEEP}`), "nests deeper than", 5);

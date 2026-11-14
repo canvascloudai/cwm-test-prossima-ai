@@ -2,14 +2,14 @@ import type {
   BlockSuggestion,
   BlockInsertDropdownView as DropdownView,
 } from "@app/components/agent_builder/instructions/useBlockInsertDropdown";
+import { Trans } from "@lingui/react/macro";
 import {
   cn,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
-} from "@dust-tt/sparkle";
-import { Trans } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import type React from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 

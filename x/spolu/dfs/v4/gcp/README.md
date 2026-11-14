@@ -1,4 +1,4 @@
-# v4 on the existing dust-dev fixture
+# v4 on the existing uday-dev fixture
 
 Reuse the manually provisioned [v2 nodes](../../v2/gcp/README.md), without changing FDB or cloud
 resources. FUSE and dfs-server run together on the workload VM; durable FDB transactions cross the

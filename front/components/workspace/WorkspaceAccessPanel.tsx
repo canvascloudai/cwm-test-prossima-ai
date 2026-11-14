@@ -2,8 +2,8 @@ import { ConfirmContext } from "@app/components/Confirm";
 import { AdminSectionAnchor } from "@app/components/layouts/AdminSectionAnchor";
 import { AuditLogsSection } from "@app/components/workspace/AuditLogsSection";
 import UserProvisioning from "@app/components/workspace/DirectorySync";
-import { AutoJoinToggle } from "@app/components/workspace/sso/AutoJoinToggle";
 import SSOConnection from "@app/components/workspace/SSOConnection";
+import { AutoJoinToggle } from "@app/components/workspace/sso/AutoJoinToggle";
 import { ADMIN_SECTION_IDS } from "@app/lib/admin/adminSectionIds";
 import { useFeatureFlags, useWorkspace } from "@app/lib/auth/AuthContext";
 import { isSCIMEnabled } from "@app/lib/plans/scim";
@@ -14,6 +14,8 @@ import {
 import type { PlanType } from "@app/types/plan";
 import type { LightWorkspaceType } from "@app/types/user";
 import type { WorkspaceDomain } from "@app/types/workspace";
+import { Trans, useLingui } from "@lingui/react/macro";
+import type { CellContext } from "@tanstack/react-table";
 import {
   Button,
   Chip,
@@ -24,9 +26,7 @@ import {
   Plus,
   Separator,
   XClose,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
-import type { CellContext } from "@tanstack/react-table";
+} from "@uday-tt/sparkle";
 import type { Organization } from "@workos-inc/node";
 import React from "react";
 

@@ -1,4 +1,4 @@
-# Benchmark results — dfs v3 dust-dev
+# Benchmark results — dfs v3 uday-dev
 
 2026-10-06. Networked evaluation of source `0cadffb669` (same runtime code as `f858a9ebb5`).
 Both bounds use the unchanged full v3 benchmark and the same 10,000-file corpus as
@@ -6,7 +6,7 @@ Both bounds use the unchanged full v3 benchmark and the same 10,000-file corpus 
 
 ## Fixture and method
 
-- Reuse the five existing `dfs-v2-spolu-*` VMs in **dust-dev**. Each is `n2-standard-8`
+- Reuse the five existing `dfs-v2-spolu-*` VMs in **uday-dev**. Each is `n2-standard-8`
   (8 vCPU, 32 GiB); no cloud resources are created or deleted.
 - FDB 7.3.69: 18 processes across four hosts and three zones (`us-central1-a`, `b`, `f`),
   double replication, three coordinators, native latency settings. Storage/log hosts use local
@@ -40,7 +40,7 @@ Reports: `/var/log/dfs-bench/v3/full-0cadffb669-20261006/{1000,8000}/run.json` o
 with cluster snapshots and supervisor outcome alongside them. Credentials, raw JSON, and logs
 remain outside Git. See [README.md](README.md) for the setup and reproduction commands.
 
-## dfs v3 [dust-dev, D = 1s]
+## dfs v3 [uday-dev, D = 1s]
 
 All 24 checks passed, including both full-content SHA-256 passes; zero publication failures.
 Untar: **107.184s**, followed by **30ms** remaining drain.
@@ -78,7 +78,7 @@ Untar: **107.184s**, followed by **30ms** remaining drain.
 +--------------+------------------------------------------------+-------+------------+--------+
 ```
 
-## dfs v3 [dust-dev, D = 8s]
+## dfs v3 [uday-dev, D = 8s]
 
 All 24 checks passed, including both full-content SHA-256 passes; zero publication failures.
 Untar: **105.170s**, followed by **21ms** remaining drain.

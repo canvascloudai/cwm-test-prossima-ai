@@ -22,8 +22,8 @@ import {
   normalizeError,
 } from "@connectors/types";
 import { redisClient } from "@connectors/types/shared/redis_client";
-import type { ConnectorProvider, Result } from "@dust-tt/client";
-import { DustAPI, Err, Ok } from "@dust-tt/client";
+import type { ConnectorProvider, Result } from "@uday-tt/client";
+import { Err, Ok, UdayAPI } from "@uday-tt/client";
 import type { Attributes, ModelStatic, Transaction } from "sequelize";
 
 const AUTO_GROUP_IDS_CACHE_TTL_MS = 5 * 60 * 1000;
@@ -36,13 +36,13 @@ async function fetchAutoGroupIdsForSpaces(
     spaceIds,
   }: { workspaceId: string; workspaceAPIKey: string; spaceIds: string[] }
 ): Promise<Result<string[], Error>> {
-  const dustAPI = new DustAPI(
-    { url: apiConfig.getDustFrontAPIUrl() },
+  const udayAPI = new UdayAPI(
+    { url: apiConfig.getUdayFrontAPIUrl() },
     { workspaceId, apiKey: workspaceAPIKey },
     logger
   );
 
-  const groupIdsRes = await dustAPI.getAutoGroupIdsForSpaces({ spaceIds });
+  const groupIdsRes = await udayAPI.getAutoGroupIdsForSpaces({ spaceIds });
   if (groupIdsRes.isErr()) {
     return new Err(new Error(groupIdsRes.error.message));
   }
@@ -81,7 +81,8 @@ export type WhitelistedBotType = {
 // Attributes are marked as read-only to reflect the stateless nature of our Resource.
 // This design will be moved up to BaseResource once we transition away from Sequelize.
 
-export interface SlackConfigurationResource extends ReadonlyAttributesType<SlackConfigurationModel> {}
+export interface SlackConfigurationResource
+  extends ReadonlyAttributesType<SlackConfigurationModel> {}
 export class SlackConfigurationResource extends BaseResource<SlackConfigurationModel> {
   static model: ModelStatic<SlackConfigurationModel> = SlackConfigurationModel;
 
@@ -404,11 +405,11 @@ export class SlackConfigurationResource extends BaseResource<SlackConfigurationM
         {
           slackTeamId: this.slackTeamId,
         },
-        "Another Dust workspace has already enabled the slack bot for your Slack workspace."
+        "Another Uday workspace has already enabled the slack bot for your Slack workspace."
       );
       return new Err(
         new Error(
-          "Another Dust workspace has already enabled the slack bot for your Slack workspace."
+          "Another Uday workspace has already enabled the slack bot for your Slack workspace."
         )
       );
     }

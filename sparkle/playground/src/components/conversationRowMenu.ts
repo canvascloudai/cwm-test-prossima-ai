@@ -4,7 +4,7 @@ import {
   DotStroke,
   LogOut01,
   type MenuItem,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 
 interface ConversationRowMenuArgs {
   /** Where the row stands now, which decides which way the toggle reads. */

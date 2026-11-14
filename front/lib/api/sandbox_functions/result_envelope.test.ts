@@ -248,7 +248,7 @@ describe("normalizeSandboxFunctionResult", () => {
 describe("extractResultSpillPointer", () => {
   const pointer = {
     ok: true,
-    resultFile: "/tmp/dust-fn-results/abc.json",
+    resultFile: "/tmp/uday-fn-results/abc.json",
     resultBytes: 300_000,
   };
 

@@ -19,7 +19,7 @@ export type SeatAutoUpgradedPayloadType = z.infer<
 /**
  * Email a workspace's admins that a member's seat was automatically upgraded
  * after they hit their credit limit. One Novu event is triggered per admin
- * (subscribed by their Dust user sId), deduped via a `transactionId` keyed on
+ * (subscribed by their Uday user sId), deduped via a `transactionId` keyed on
  * the member sId and the new seat type so redeliveries don't re-send.
  * Fire-and-forget — errors are logged but don't block the caller.
  */

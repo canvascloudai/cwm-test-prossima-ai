@@ -31,8 +31,8 @@ import { isMentionRequiringValidation } from "@app/types/assistant/conversation"
 import { isContentNodeContentFragment } from "@app/types/content_fragment";
 import { isSupportedImageContentType } from "@app/types/files";
 import type { UserType } from "@app/types/user";
-import { cn } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { cn } from "@uday-tt/sparkle";
 import { useVirtuosoMethods } from "@virtuoso.dev/message-list";
 import React, { useMemo } from "react";
 

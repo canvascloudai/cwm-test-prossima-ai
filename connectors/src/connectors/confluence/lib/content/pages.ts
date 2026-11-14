@@ -33,8 +33,8 @@ import logger from "@connectors/logger/logger";
 import type { ConnectorResource } from "@connectors/resources/connector_resource";
 import type { DataSourceConfig, ModelId } from "@connectors/types";
 import { ConfluenceClientError, INTERNAL_MIME_TYPES } from "@connectors/types";
-import { removeNulls } from "@dust-tt/client";
 import { Context } from "@temporalio/activity";
+import { removeNulls } from "@uday-tt/client";
 import { Op } from "sequelize";
 
 // Pages that Confluence keeps failing to return in time stop blocking the sync after this many
@@ -372,7 +372,7 @@ async function deletePage(
   const documentId = makePageInternalId(pageId);
   localLogger.info(
     { documentId },
-    "Deleting Confluence page from Dust data source."
+    "Deleting Confluence page from Uday data source."
   );
 
   await deleteDataSourceDocument(dataSourceConfig, documentId, {

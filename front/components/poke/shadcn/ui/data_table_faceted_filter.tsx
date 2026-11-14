@@ -9,15 +9,15 @@ import {
   PokeCommandSeparator,
 } from "@app/components/poke/shadcn/ui/command";
 import { isString } from "@app/types/shared/utils/general";
+import { Separator } from "@radix-ui/react-select";
+import type { Column } from "@tanstack/react-table";
 import {
   Check,
   PlusCircle,
   PopoverContent,
   PopoverRoot,
   PopoverTrigger,
-} from "@dust-tt/sparkle";
-import { Separator } from "@radix-ui/react-select";
-import type { Column } from "@tanstack/react-table";
+} from "@uday-tt/sparkle";
 import type * as React from "react";
 
 interface PokeDataTableFacetedFilterProps<TData, TValue> {

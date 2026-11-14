@@ -54,8 +54,9 @@ describe("startEventLoopStallWatchdog", () => {
     vi.resetModules();
     const { default: logger } = await import("@app/logger/logger");
     warn = vi.spyOn(logger, "warn").mockImplementation(() => undefined);
-    watchdog =
-      await import("@app/temporal/agent_loop/lib/event_loop_stall_watchdog");
+    watchdog = await import(
+      "@app/temporal/agent_loop/lib/event_loop_stall_watchdog"
+    );
     watchdog.startEventLoopStallWatchdog();
   });
 

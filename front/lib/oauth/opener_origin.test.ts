@@ -1,51 +1,51 @@
 import config from "@app/lib/api/config";
 import {
   connectionPayloadForOpener,
-  isTrustedDustOpenerOrigin,
+  isTrustedUdayOpenerOrigin,
   resolveOAuthPostMessageTargetOrigin,
 } from "@app/lib/oauth/opener_origin";
 import type { OAuthConnectionType } from "@app/types/oauth/lib";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-describe("isTrustedDustOpenerOrigin", () => {
+describe("isTrustedUdayOpenerOrigin", () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
   it.each([
-    "https://app.dust.tt",
-    "https://dust.tt",
-    "https://eu.dust.tt",
-    "https://front-edge.dust.tt",
-    "https://eu.front-edge.dust.tt",
-    "https://front-ext.dust.tt",
-    "https://pr-123.preview.dust.tt",
-  ])("accepts trusted Dust origin %s", (origin) => {
-    expect(isTrustedDustOpenerOrigin(origin)).toBe(true);
+    "https://uday.prossimatech.com",
+    "https://uday.prossimatech.com",
+    "https://uday.prossimatech.com",
+    "https://uday.prossimatech.com",
+    "https://uday.prossimatech.com",
+    "https://front-ext.uday.prossimatech.com",
+    "https://pr-123.preview.uday.prossimatech.com",
+  ])("accepts trusted Uday origin %s", (origin) => {
+    expect(isTrustedUdayOpenerOrigin(origin)).toBe(true);
   });
 
   it.each([
     "https://attacker.example",
     "https://evil.com",
-    "https://dust.tt.evil.com",
-    "https://preview.dust.tt.evil.com",
-    "https://app.dust.tt/path",
-    "https://app.dust.tt?x=1",
-    "https://user:pass@app.dust.tt",
-    "https://docs.dust.tt",
+    "https://uday.prossimatech.com.evil.com",
+    "https://preview.uday.prossimatech.com.evil.com",
+    "https://uday.prossimatech.com/path",
+    "https://uday.prossimatech.com?x=1",
+    "https://user:pass@uday.prossimatech.com",
+    "https://uday.prossimatech.com/docs",
     "https://make.powerautomate.com",
     "chrome-extension://fnkfcndbgingjcbdhaofkcnhcjpljhdn",
     "not-a-url",
     "",
-  ])("rejects attacker-controlled or non-Dust origin %s", (origin) => {
-    expect(isTrustedDustOpenerOrigin(origin)).toBe(false);
+  ])("rejects attacker-controlled or non-Uday origin %s", (origin) => {
+    expect(isTrustedUdayOpenerOrigin(origin)).toBe(false);
   });
 
   it("accepts the configured app URL origin even when not in the static list", () => {
     vi.spyOn(config, "getAppUrl").mockReturnValue(
-      "https://custom-cell.dust.example"
+      "https://custom-cell.uday.example"
     );
-    expect(isTrustedDustOpenerOrigin("https://custom-cell.dust.example")).toBe(
+    expect(isTrustedUdayOpenerOrigin("https://custom-cell.uday.example")).toBe(
       true
     );
   });
@@ -55,19 +55,19 @@ describe("resolveOAuthPostMessageTargetOrigin", () => {
   it("uses a trusted stored opener origin", () => {
     expect(
       resolveOAuthPostMessageTargetOrigin(
-        "https://dust.tt",
-        "https://app.dust.tt"
+        "https://uday.prossimatech.com",
+        "https://uday.prossimatech.com"
       )
-    ).toBe("https://dust.tt");
+    ).toBe("https://uday.prossimatech.com");
   });
 
   it("falls back to the page origin when stored opener is attacker-controlled", () => {
     expect(
       resolveOAuthPostMessageTargetOrigin(
         "https://attacker.example",
-        "https://app.dust.tt"
+        "https://uday.prossimatech.com"
       )
-    ).toBe("https://app.dust.tt");
+    ).toBe("https://uday.prossimatech.com");
   });
 
   it("returns null when neither stored nor fallback origin is trusted", () => {
@@ -88,9 +88,9 @@ describe("connectionPayloadForOpener", () => {
       provider: "github",
       status: "finalized",
       related_credential_id: "cred_1",
-      redirect_uri: "https://app.dust.tt/oauth/github/finalize",
+      redirect_uri: "https://uday.prossimatech.com/oauth/github/finalize",
       metadata: {
-        opener_origin: "https://app.dust.tt",
+        opener_origin: "https://uday.prossimatech.com",
         workspace_id: "w_victim",
         user_id: "user_victim",
         client_secret: "should-not-leak",

@@ -1,11 +1,11 @@
+import { useLingui } from "@lingui/react/macro";
 import {
   Counter,
   cn,
   NavigationList,
   NavigationListItem,
   NavigationListLabel,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import type { ReactNode } from "react";
 
 interface FilterCategoryNavProps<Category extends string> {

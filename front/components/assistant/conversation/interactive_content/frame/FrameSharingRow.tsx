@@ -1,5 +1,5 @@
-import { Avatar, Button, ListItem, User01, XClose } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { Avatar, Button, ListItem, User01, XClose } from "@uday-tt/sparkle";
 import type { ComponentProps, ReactNode } from "react";
 
 interface FrameSharingRowProps {

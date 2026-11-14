@@ -1,10 +1,10 @@
 /**
- * High-level file system operations that combine DustFileSystem (GCS) with
+ * High-level file system operations that combine UdayFileSystem (GCS) with
  * FileResource (DB) sync. Used by the unified `/files/path/` endpoint and the
  * files MCP tools.
  */
 
-import { DustFileSystem } from "@app/lib/api/file_system";
+import { UdayFileSystem } from "@app/lib/api/file_system";
 import {
   readFileWithRevision,
   writeFileWithRevision,
@@ -21,10 +21,10 @@ import {
   validateFrameV2Name,
 } from "@app/types/api/frame_manifest";
 import {
-  DustFileSystemError,
-  isDustFileSystemError,
+  isUdayFileSystemError,
   SCOPED_PREFIX_CONVERSATION,
   SCOPED_PREFIX_POD,
+  UdayFileSystemError,
 } from "@app/types/file_system";
 import type { FileUseCase, FileUseCaseMetadata } from "@app/types/files";
 import {
@@ -74,10 +74,10 @@ class ThumbnailError extends Error {
  */
 export async function streamThumbnail(
   auth: Authenticator,
-  dustFs: DustFileSystem,
+  udayFs: UdayFileSystem,
   canonicalPath: string
 ): Promise<Result<ThumbnailStreamResult, ThumbnailError>> {
-  const statResult = await dustFs.stat(canonicalPath);
+  const statResult = await udayFs.stat(canonicalPath);
   if (statResult.isErr()) {
     return new Err(new ThumbnailError("internal", statResult.error.message));
   }
@@ -99,7 +99,7 @@ export async function streamThumbnail(
   }
 
   // Attempt to find a FileResource so we can serve its processed (resized) version.
-  const gcsPath = dustFs.toMountFilePath(canonicalPath);
+  const gcsPath = udayFs.toMountFilePath(canonicalPath);
   if (gcsPath) {
     const candidates = [gcsPath];
     // Also probe the legacy projects/ mirror path for pod files written before
@@ -132,7 +132,7 @@ export async function streamThumbnail(
   }
 
   // No FileResource found, stream raw GCS object (sandbox-generated image).
-  const readResult = await dustFs.read(canonicalPath);
+  const readResult = await udayFs.read(canonicalPath);
   if (readResult.isErr()) {
     return new Err(new ThumbnailError("internal", readResult.error.message));
   }
@@ -158,7 +158,7 @@ export async function streamThumbnail(
  */
 export async function enrichListWithFileResourceIds(
   auth: Authenticator,
-  dustFs: DustFileSystem,
+  udayFs: UdayFileSystem,
   entries: FileSystemEntry[]
 ): Promise<FileSystemEntry[]> {
   const fileEntries = entries.filter((e) => !e.isDirectory);
@@ -169,7 +169,7 @@ export async function enrichListWithFileResourceIds(
   // Collect all GCS paths to probe, including legacy projects/ variants for pod files.
   const mountPaths: string[] = [];
   for (const entry of fileEntries) {
-    const gcsPath = dustFs.toMountFilePath(entry.path);
+    const gcsPath = udayFs.toMountFilePath(entry.path);
     if (gcsPath) {
       mountPaths.push(gcsPath);
       const legacyPath = gcsPath.replace(/\/pods\//, "/projects/");
@@ -207,7 +207,7 @@ export async function enrichListWithFileResourceIds(
     if (entry.isDirectory) {
       return entry;
     }
-    const gcsPath = dustFs.toMountFilePath(entry.path);
+    const gcsPath = udayFs.toMountFilePath(entry.path);
     if (!gcsPath) {
       return entry;
     }
@@ -230,10 +230,10 @@ export async function enrichListWithFileResourceIds(
 
 export async function fetchLinkedFileResource(
   auth: Authenticator,
-  dustFs: DustFileSystem,
+  udayFs: UdayFileSystem,
   scopedPath: string
 ): Promise<FileResource | undefined> {
-  const gcsPath = dustFs.toMountFilePath(scopedPath);
+  const gcsPath = udayFs.toMountFilePath(scopedPath);
   if (!gcsPath) {
     return undefined;
   }
@@ -307,10 +307,10 @@ function inferDestMountInfo(
  */
 async function isDestinationRegistered(
   auth: Authenticator,
-  dustFs: DustFileSystem,
+  udayFs: UdayFileSystem,
   dest: string
 ): Promise<boolean> {
-  const destGcsPath = dustFs.toMountFilePath(dest);
+  const destGcsPath = udayFs.toMountFilePath(dest);
   if (!destGcsPath) {
     return false;
   }
@@ -320,8 +320,8 @@ async function isDestinationRegistered(
   return registered !== undefined;
 }
 
-function registeredDestinationError(): DustFileSystemError {
-  return new DustFileSystemError(
+function registeredDestinationError(): UdayFileSystemError {
+  return new UdayFileSystemError(
     "already_exists",
     "A registered file already uses the destination path."
   );
@@ -334,30 +334,30 @@ function registeredDestinationError(): DustFileSystemError {
  * alone splits it from its package and repoints the Frame through the generic file path, which
  * drops the publication its share link serves. The Frame moves only with its folder.
  */
-function frameManifestMoveError(scopedPath: string): DustFileSystemError {
-  return new DustFileSystemError(
+function frameManifestMoveError(scopedPath: string): UdayFileSystemError {
+  return new UdayFileSystemError(
     "frame_manifest_move",
     `\`${scopedPath}\` is the manifest of a Frame and cannot be moved or renamed on its own. ` +
       "Move or rename the Frame's folder instead."
   );
 }
 
-function toDustFileSystemError(
+function toUdayFileSystemError(
   error: MoveFrameV2SourceError
-): DustFileSystemError {
-  if (isDustFileSystemError(error)) {
+): UdayFileSystemError {
+  if (isUdayFileSystemError(error)) {
     return error;
   }
 
   const { code } = error;
   switch (code) {
     case "conflict":
-      return new DustFileSystemError("already_exists", error.message);
+      return new UdayFileSystemError("already_exists", error.message);
     case "invalid_source":
-      return new DustFileSystemError("invalid_path", error.message);
+      return new UdayFileSystemError("invalid_path", error.message);
     case "commit_failed":
     case "copy_failed":
-      return new DustFileSystemError("internal", error.message);
+      return new UdayFileSystemError("internal", error.message);
     default:
       assertNever(code);
   }
@@ -366,10 +366,10 @@ function toDustFileSystemError(
 /** The registered Frames v2 package rooted at `folderScopedPath`, or null if there is none. */
 async function fetchFrameV2PackageAt(
   auth: Authenticator,
-  dustFs: DustFileSystem,
+  udayFs: UdayFileSystem,
   folderScopedPath: string
 ): Promise<FileResource | null> {
-  const manifestMountPath = dustFs.toMountFilePath(
+  const manifestMountPath = udayFs.toMountFilePath(
     path.posix.join(folderScopedPath, FRAME_MANIFEST_FILE)
   );
   if (!manifestMountPath) {
@@ -401,12 +401,12 @@ async function fetchFrameV2PackageAt(
  */
 async function moveFrameV2PackageFolder(
   auth: Authenticator,
-  dustFs: DustFileSystem,
+  udayFs: UdayFileSystem,
   {
     sourceDirectoryPath,
     destinationDirectoryPath,
   }: { sourceDirectoryPath: string; destinationDirectoryPath: string }
-): Promise<Result<{ sourceDeletionFailed: boolean }, DustFileSystemError>> {
+): Promise<Result<{ sourceDeletionFailed: boolean }, UdayFileSystemError>> {
   // The destination folder becomes the Frame's name, so it has to be a name a Frame can have.
   // Move to the validated name rather than the requested one: validation trims, so passing the
   // raw destination through would let trailing whitespace carry a name past its length bound.
@@ -414,11 +414,11 @@ async function moveFrameV2PackageFolder(
     path.posix.basename(destinationDirectoryPath)
   );
   if (validated.isErr()) {
-    return new Err(new DustFileSystemError("invalid_path", validated.error));
+    return new Err(new UdayFileSystemError("invalid_path", validated.error));
   }
 
   const moved = await moveFrameV2Source(auth, {
-    dustFs,
+    udayFs,
     destinationDirectoryPath: path.posix.join(
       path.posix.dirname(destinationDirectoryPath),
       validated.value
@@ -426,7 +426,7 @@ async function moveFrameV2PackageFolder(
     sourceDirectoryPath,
   });
   if (moved.isErr()) {
-    return new Err(toDustFileSystemError(moved.error));
+    return new Err(toUdayFileSystemError(moved.error));
   }
 
   return new Ok({ sourceDeletionFailed: moved.value.sourceDeletionFailed });
@@ -436,18 +436,18 @@ async function moveFrameV2PackageFolder(
  * Rename a file at `scopedPath` to `newFileName` (same directory) and sync the
  * linked FileResource record if one exists.
  *
- * Returns the same result shape as `DustFileSystem.rename()`.
+ * Returns the same result shape as `UdayFileSystem.rename()`.
  */
 export async function renameCanonicalFile(
   auth: Authenticator,
-  dustFs: DustFileSystem,
+  udayFs: UdayFileSystem,
   requestedScopedPath: string,
   newFileName: string
 ): Promise<
-  Result<{ dest: string; sourceDeletionFailed: boolean }, DustFileSystemError>
+  Result<{ dest: string; sourceDeletionFailed: boolean }, UdayFileSystemError>
 > {
   const resolvedScopedPath =
-    DustFileSystem.resolveScopedPath(requestedScopedPath);
+    UdayFileSystem.resolveScopedPath(requestedScopedPath);
   if (resolvedScopedPath.isErr()) {
     return resolvedScopedPath;
   }
@@ -455,24 +455,24 @@ export async function renameCanonicalFile(
 
   // Verify access before any lookup, so a refusal cannot reveal what is registered in a mount the
   // caller cannot reach. The destination is a sibling, so it lives in the same mount.
-  const writable = dustFs.checkWriteAccess(scopedPath);
+  const writable = udayFs.checkWriteAccess(scopedPath);
   if (writable.isErr()) {
     return writable;
   }
 
   // A Frames v2 package is a folder whose registered resource is the manifest inside it, so a
   // plain folder rename would move the bytes and leave that resource pointing at nothing.
-  if (await fetchFrameV2PackageAt(auth, dustFs, scopedPath)) {
+  if (await fetchFrameV2PackageAt(auth, udayFs, scopedPath)) {
     const validated = validateFrameV2Name(newFileName);
     if (validated.isErr()) {
-      return new Err(new DustFileSystemError("invalid_path", validated.error));
+      return new Err(new UdayFileSystemError("invalid_path", validated.error));
     }
 
     const destinationDirectoryPath = path.posix.join(
       path.posix.dirname(scopedPath),
       validated.value
     );
-    const moved = await moveFrameV2PackageFolder(auth, dustFs, {
+    const moved = await moveFrameV2PackageFolder(auth, udayFs, {
       sourceDirectoryPath: scopedPath,
       destinationDirectoryPath,
     });
@@ -485,14 +485,14 @@ export async function renameCanonicalFile(
         });
   }
 
-  const validName = DustFileSystem.validateFileName(newFileName);
+  const validName = UdayFileSystem.validateFileName(newFileName);
   if (validName.isErr()) {
     return validName;
   }
 
   // Resolve the full destination the way the file system will, so the lookup and the row update
   // agree with where the bytes land (control characters are stripped, `.` segments collapsed).
-  const resolvedDest = DustFileSystem.resolveScopedPath(
+  const resolvedDest = UdayFileSystem.resolveScopedPath(
     path.posix.join(path.posix.dirname(scopedPath), newFileName)
   );
   if (resolvedDest.isErr()) {
@@ -503,27 +503,27 @@ export async function renameCanonicalFile(
     return new Ok({ dest, sourceDeletionFailed: false });
   }
 
-  const isDestRegistered = await isDestinationRegistered(auth, dustFs, dest);
+  const isDestRegistered = await isDestinationRegistered(auth, udayFs, dest);
   if (isDestRegistered) {
     return new Err(registeredDestinationError());
   }
 
   const linkedFileResource = await fetchLinkedFileResource(
     auth,
-    dustFs,
+    udayFs,
     scopedPath
   );
   if (linkedFileResource?.isFrameV2) {
     return new Err(frameManifestMoveError(scopedPath));
   }
 
-  const renameResult = await dustFs.rename(scopedPath, newFileName);
+  const renameResult = await udayFs.rename(scopedPath, newFileName);
   if (renameResult.isErr()) {
     return renameResult;
   }
 
   if (linkedFileResource) {
-    const destGcsPath = dustFs.toMountFilePath(dest);
+    const destGcsPath = udayFs.toMountFilePath(dest);
     const destInfo = inferDestMountInfo(dest);
 
     if (destGcsPath && destInfo) {
@@ -546,19 +546,19 @@ export async function renameCanonicalFile(
  * Move a file from `src` to `dest` and sync the linked FileResource record
  * (if any) to reflect the new path, filename, use-case, and use-case metadata.
  *
- * Returns the same result shape as `DustFileSystem.move()`.
+ * Returns the same result shape as `UdayFileSystem.move()`.
  */
 export async function moveCanonicalFile(
   auth: Authenticator,
-  dustFs: DustFileSystem,
+  udayFs: UdayFileSystem,
   requestedSrc: string,
   requestedDest: string
-): Promise<Result<{ sourceDeletionFailed: boolean }, DustFileSystemError>> {
-  const resolvedSrc = DustFileSystem.resolveScopedPath(requestedSrc);
+): Promise<Result<{ sourceDeletionFailed: boolean }, UdayFileSystemError>> {
+  const resolvedSrc = UdayFileSystem.resolveScopedPath(requestedSrc);
   if (resolvedSrc.isErr()) {
     return resolvedSrc;
   }
-  const resolvedDest = DustFileSystem.resolveScopedPath(requestedDest);
+  const resolvedDest = UdayFileSystem.resolveScopedPath(requestedDest);
   if (resolvedDest.isErr()) {
     return resolvedDest;
   }
@@ -567,41 +567,41 @@ export async function moveCanonicalFile(
 
   // Verify access before any lookup, so a refusal cannot reveal what is registered in a mount the
   // caller cannot reach.
-  const srcWritable = dustFs.checkWriteAccess(src);
+  const srcWritable = udayFs.checkWriteAccess(src);
   if (srcWritable.isErr()) {
     return srcWritable;
   }
-  const destWritable = dustFs.checkWriteAccess(dest);
+  const destWritable = udayFs.checkWriteAccess(dest);
   if (destWritable.isErr()) {
     return destWritable;
   }
 
-  if (await fetchFrameV2PackageAt(auth, dustFs, src)) {
-    return moveFrameV2PackageFolder(auth, dustFs, {
+  if (await fetchFrameV2PackageAt(auth, udayFs, src)) {
+    return moveFrameV2PackageFolder(auth, udayFs, {
       sourceDirectoryPath: src,
       destinationDirectoryPath: dest,
     });
   }
 
-  const isDestRegistered = await isDestinationRegistered(auth, dustFs, dest);
+  const isDestRegistered = await isDestinationRegistered(auth, udayFs, dest);
   if (isDestRegistered) {
     return new Err(registeredDestinationError());
   }
 
   // Look up the linked FileResource before the bytes move.
-  const linkedFileResource = await fetchLinkedFileResource(auth, dustFs, src);
+  const linkedFileResource = await fetchLinkedFileResource(auth, udayFs, src);
   if (linkedFileResource?.isFrameV2) {
     return new Err(frameManifestMoveError(src));
   }
 
-  const moveResult = await dustFs.move({ src, dest });
+  const moveResult = await udayFs.move({ src, dest });
   if (moveResult.isErr()) {
     return moveResult;
   }
 
   // Update the FileResource to point to the new location.
   if (linkedFileResource) {
-    const destGcsPath = dustFs.toMountFilePath(dest);
+    const destGcsPath = udayFs.toMountFilePath(dest);
     const destInfo = inferDestMountInfo(dest);
 
     if (destGcsPath && destInfo) {
@@ -624,15 +624,15 @@ export async function moveCanonicalFile(
  * available, it MUST identify exactly the streamed bytes. Other backends omit it.
  */
 export async function readCanonicalFileContent(
-  dustFs: DustFileSystem,
+  udayFs: UdayFileSystem,
   scopedPath: string
 ): Promise<
   Result<
     { stream: Readable; contentType: string; revision?: string } | null,
-    DustFileSystemError
+    UdayFileSystemError
   >
 > {
-  const statResult = await dustFs.stat(scopedPath);
+  const statResult = await udayFs.stat(scopedPath);
   if (statResult.isErr()) {
     return statResult;
   }
@@ -640,14 +640,14 @@ export async function readCanonicalFileContent(
     return new Ok(null);
   }
 
-  const normalizedPath = DustFileSystem.normalizeScopedPath(scopedPath);
+  const normalizedPath = UdayFileSystem.normalizeScopedPath(scopedPath);
   const mountFilePath =
-    normalizedPath && dustFs.toMountFilePath(normalizedPath);
+    normalizedPath && udayFs.toMountFilePath(normalizedPath);
   if (mountFilePath) {
     return readFileWithRevision(mountFilePath);
   }
 
-  const readResult = await dustFs.read(scopedPath);
+  const readResult = await udayFs.read(scopedPath);
   if (readResult.isErr()) {
     return readResult;
   }
@@ -729,7 +729,7 @@ function validatePathWritableContentType(
  */
 export async function writeCanonicalFileContent(
   _auth: Authenticator,
-  dustFs: DustFileSystem,
+  udayFs: UdayFileSystem,
   scopedPath: string,
   content: Uint8Array,
   contentTypeFromRequest?: string,
@@ -737,7 +737,7 @@ export async function writeCanonicalFileContent(
 ): Promise<
   Result<
     { created: boolean; revision?: string },
-    DustFileSystemError | WriteCanonicalFileContentError
+    UdayFileSystemError | WriteCanonicalFileContentError
   >
 > {
   if (content.byteLength > WRITE_CANONICAL_FILE_CONTENT_MAX_BYTES) {
@@ -751,7 +751,7 @@ export async function writeCanonicalFileContent(
 
   const contentBuffer = Buffer.from(decodeBuffer(content), "utf8");
 
-  const statResult = await dustFs.stat(scopedPath);
+  const statResult = await udayFs.stat(scopedPath);
   if (statResult.isErr()) {
     return statResult;
   }
@@ -767,14 +767,14 @@ export async function writeCanonicalFileContent(
     return validationResult;
   }
 
-  const writeAccess = dustFs.checkWriteAccess(scopedPath);
+  const writeAccess = udayFs.checkWriteAccess(scopedPath);
   if (writeAccess.isErr()) {
     return writeAccess;
   }
 
-  const normalizedPath = DustFileSystem.normalizeScopedPath(scopedPath);
+  const normalizedPath = UdayFileSystem.normalizeScopedPath(scopedPath);
   const mountFilePath =
-    normalizedPath && dustFs.toMountFilePath(normalizedPath);
+    normalizedPath && udayFs.toMountFilePath(normalizedPath);
   if (mountFilePath) {
     const writeResult = await writeFileWithRevision(mountFilePath, {
       content: contentBuffer,
@@ -803,7 +803,7 @@ export async function writeCanonicalFileContent(
     );
   }
 
-  const writeResult = await dustFs.write(
+  const writeResult = await udayFs.write(
     scopedPath,
     contentBuffer,
     contentType
@@ -868,11 +868,11 @@ type OfficePdfResult = {
  * caller is responsible for checking it is configured before calling this.
  */
 export async function convertCanonicalFileToPdf(
-  dustFs: DustFileSystem,
+  udayFs: UdayFileSystem,
   canonicalPath: string,
   rendererUrl: string
 ): Promise<Result<OfficePdfResult, OfficePdfError>> {
-  const statResult = await dustFs.stat(canonicalPath);
+  const statResult = await udayFs.stat(canonicalPath);
   if (statResult.isErr()) {
     return new Err(new OfficePdfError("internal", statResult.error.message));
   }
@@ -905,7 +905,7 @@ export async function convertCanonicalFileToPdf(
 
   // TODO: Consider streaming the GCS read directly into Gotenberg's multipart body and piping its
   // response back to the client to avoid buffering the full file in memory.
-  const readResult = await dustFs.read(canonicalPath);
+  const readResult = await udayFs.read(canonicalPath);
   if (readResult.isErr()) {
     return new Err(new OfficePdfError("internal", readResult.error.message));
   }
@@ -953,29 +953,29 @@ export async function convertCanonicalFileToPdf(
  */
 export async function deleteCanonicalFile(
   auth: Authenticator,
-  dustFs: DustFileSystem,
+  udayFs: UdayFileSystem,
   scopedPath: string
-): Promise<Result<void, DustFileSystemError>> {
+): Promise<Result<void, UdayFileSystemError>> {
   // FileResource.delete does not check mount permissions. Refuse before the lookup so a
   // read-only caller neither deletes the linked file nor learns that one is registered.
-  const writable = dustFs.checkWriteAccess(scopedPath);
+  const writable = udayFs.checkWriteAccess(scopedPath);
   if (writable.isErr()) {
     return writable;
   }
 
   const linkedFileResource = await fetchLinkedFileResource(
     auth,
-    dustFs,
+    udayFs,
     scopedPath
   );
   if (!linkedFileResource) {
-    return dustFs.delete(scopedPath);
+    return udayFs.delete(scopedPath);
   }
 
   const deleteResult = await linkedFileResource.delete(auth);
   if (deleteResult.isErr()) {
     return new Err(
-      new DustFileSystemError("internal", deleteResult.error.message)
+      new UdayFileSystemError("internal", deleteResult.error.message)
     );
   }
 

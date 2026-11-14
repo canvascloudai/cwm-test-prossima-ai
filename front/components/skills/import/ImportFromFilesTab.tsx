@@ -3,6 +3,7 @@ import type { FilesImportFormValues } from "@app/components/skills/import/formSc
 import { isImportableSkillStatus } from "@app/lib/skill_detection";
 import { useDetectSkillsFromFiles } from "@app/lib/swr/skill_configurations";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   ContentMessage,
@@ -12,8 +13,7 @@ import {
   InfoCircle,
   Plus,
   Spinner,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useFormContext } from "react-hook-form";
 

@@ -58,17 +58,22 @@ describe("frame embed directive", () => {
     expect(findFrameEmbedDirective('::embed_frame{path="a"}')).toBe(-1);
   });
 
-  it.each([0, -1, 1.5, 100000, "abc", null])(
-    "refuses the height %j",
-    (height) => {
-      expect(parseFrameEmbedHeight(height)).toBeNull();
-    }
-  );
+  it.each([
+    0,
+    -1,
+    1.5,
+    100000,
+    "abc",
+    null,
+  ])("refuses the height %j", (height) => {
+    expect(parseFrameEmbedHeight(height)).toBeNull();
+  });
 
-  it.each(["", "pod-abc/a\nb.tsx", "pod-abc/a\rb.tsx"])(
-    "refuses the path %j",
-    (path) => {
-      expect(isFrameEmbedPath(path)).toBe(false);
-    }
-  );
+  it.each([
+    "",
+    "pod-abc/a\nb.tsx",
+    "pod-abc/a\rb.tsx",
+  ])("refuses the path %j", (path) => {
+    expect(isFrameEmbedPath(path)).toBe(false);
+  });
 });

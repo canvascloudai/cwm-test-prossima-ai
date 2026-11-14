@@ -105,14 +105,13 @@ describe("conversation-unread workflow business logic", () => {
     system_activation: false,
   };
   describe("shouldSendNotificationForAgentAnswer", () => {
-    it.each(Object.entries(userMessageOriginRecord))(
-      'should for origin "%s" return %s',
-      (origin, expected) => {
-        expect(
-          shouldSendNotificationForAgentAnswer(origin as UserMessageOrigin)
-        ).toBe(expected);
-      }
-    );
+    it.each(
+      Object.entries(userMessageOriginRecord)
+    )('should for origin "%s" return %s', (origin, expected) => {
+      expect(
+        shouldSendNotificationForAgentAnswer(origin as UserMessageOrigin)
+      ).toBe(expected);
+    });
   });
 
   describe("getUserNotificationDelay", () => {
@@ -627,8 +626,9 @@ describe("conversation-unread workflow business logic", () => {
 
     it("should return false when action is required from user", async () => {
       // First ensure the participant record exists, then set actionRequired=true
-      const { ConversationParticipantModel } =
-        await import("@app/lib/models/agent/conversation");
+      const { ConversationParticipantModel } = await import(
+        "@app/lib/models/agent/conversation"
+      );
 
       const conversation = await ConversationResource.fetchById(
         auth,
@@ -754,8 +754,9 @@ describe("conversation-unread workflow business logic", () => {
       }
 
       // Add user as participant
-      const { ConversationParticipantModel } =
-        await import("@app/lib/models/agent/conversation");
+      const { ConversationParticipantModel } = await import(
+        "@app/lib/models/agent/conversation"
+      );
       await ConversationParticipantModel.create({
         conversationId: conversationResource.id,
         userId: user.id,
@@ -896,8 +897,9 @@ describe("conversation-unread workflow business logic", () => {
 
     it("should call getNovuClient when there are unread participants", async () => {
       // Make sure participants exist and have unread messages
-      const { ConversationParticipantModel } =
-        await import("@app/lib/models/agent/conversation");
+      const { ConversationParticipantModel } = await import(
+        "@app/lib/models/agent/conversation"
+      );
       const conversation = await ConversationResource.fetchById(
         auth,
         conversationId
@@ -974,8 +976,9 @@ describe("conversation-unread workflow business logic", () => {
       );
 
       // Make sure participants exist and have unread messages
-      const { ConversationParticipantModel } =
-        await import("@app/lib/models/agent/conversation");
+      const { ConversationParticipantModel } = await import(
+        "@app/lib/models/agent/conversation"
+      );
       const conversation = await ConversationResource.fetchById(
         auth,
         conversationId
@@ -1013,8 +1016,9 @@ describe("conversation-unread workflow business logic", () => {
     });
 
     it("should skip notifications for email-origin user messages", async () => {
-      const { ConversationParticipantModel } =
-        await import("@app/lib/models/agent/conversation");
+      const { ConversationParticipantModel } = await import(
+        "@app/lib/models/agent/conversation"
+      );
       const agent = await AgentConfigurationFactory.createTestAgent(auth, {
         name: "Email Agent",
         description: "Test",
@@ -1057,8 +1061,9 @@ describe("conversation-unread workflow business logic", () => {
     });
 
     it("should skip notifications for agent replies to email-origin user messages", async () => {
-      const { ConversationParticipantModel } =
-        await import("@app/lib/models/agent/conversation");
+      const { ConversationParticipantModel } = await import(
+        "@app/lib/models/agent/conversation"
+      );
       const agent = await AgentConfigurationFactory.createTestAgent(auth, {
         name: "Email Agent",
         description: "Test",
@@ -1776,25 +1781,25 @@ describe("conversation unread copy localization", () => {
     ];
 
     expect(buildConversationUnreadEmailSubject(i18n, conversations)).toBe(
-      '[Dust] New conversations in "Roadmap"'
+      '[Uday] New conversations in "Roadmap"'
     );
     expect(
       buildConversationUnreadEmailSubject(
         await getNotificationI18n("fr-FR"),
         conversations.slice(0, 1)
       )
-    ).toBe("[Dust] Nouvelle conversation dans «\u00a0Roadmap\u00a0»");
+    ).toBe("[Uday] Nouvelle conversation dans «\u00a0Roadmap\u00a0»");
   });
 
   it("translates only the fixed text of the Slack message", async () => {
     const message = buildConversationUnreadSlackMessage(
       await getNotificationI18n("fr-FR"),
       details,
-      "https://dust.tt/c"
+      "https://uday.prossimatech.com/c"
     );
 
     expect(message).toBe(
-      "Nouveau message de Ada dans «\u00a0Q3 plan\u00a0»\n> Hello\n<https://dust.tt/c|Voir la conversation>"
+      "Nouveau message de Ada dans «\u00a0Q3 plan\u00a0»\n> Hello\n<https://uday.prossimatech.com/c|Voir la conversation>"
     );
   });
 

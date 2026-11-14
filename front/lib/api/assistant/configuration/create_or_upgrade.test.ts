@@ -50,7 +50,8 @@ function agentBody(modelId: ModelIdType): AgentConfigurationAssistantPayload {
     name: "custom-model-save-test",
     description: "Agent save test.",
     instructions: "Be helpful.",
-    pictureUrl: "https://dust.tt/static/systemavatar/dust_avatar_full.png",
+    pictureUrl:
+      "https://uday.prossimatech.com/static/systemavatar/uday_avatar_full.png",
     status: "active",
     scope: "hidden",
     model: {

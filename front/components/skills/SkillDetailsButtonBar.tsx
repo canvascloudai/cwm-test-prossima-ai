@@ -14,6 +14,7 @@ import {
 } from "@app/lib/utils/router";
 import type { GetSkillWithRelationsResponseBody } from "@app/types/api/skills";
 import type { WorkspaceType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import {
   Button,
   Clipboard,
@@ -27,8 +28,7 @@ import {
   MessagePlusCircle,
   Trash01,
   useCopyToClipboard,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useState } from "react";
 
 interface SkillDetailsButtonBarProps {

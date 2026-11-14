@@ -8,19 +8,19 @@ import type {
 } from "./devModeConfig";
 import { ALL_TOKENS, ALL_TYPO_TOKENS, TYPO_PROP_CSS } from "./devModeConfig";
 
-const COLOR_OVERRIDES_KEY = "dust_color_overrides";
-const COLOR_STYLE_ID = "dust-dev-color-overrides";
+const COLOR_OVERRIDES_KEY = "uday_color_overrides";
+const COLOR_STYLE_ID = "uday-dev-color-overrides";
 
-const TYPO_OVERRIDES_KEY = "dust_typo_overrides";
-const TYPO_STYLE_ID = "dust-dev-typo-overrides";
+const TYPO_OVERRIDES_KEY = "uday_typo_overrides";
+const TYPO_STYLE_ID = "uday-dev-typo-overrides";
 
-const FONT_FAMILY_OVERRIDES_KEY = "dust_font_family_overrides";
-const FONT_FAMILY_STYLE_ID = "dust-dev-font-family-overrides";
-const FONT_FAMILY_LINK_ID = "dust-dev-google-font";
+const FONT_FAMILY_OVERRIDES_KEY = "uday_font_family_overrides";
+const FONT_FAMILY_STYLE_ID = "uday-dev-font-family-overrides";
+const FONT_FAMILY_LINK_ID = "uday-dev-google-font";
 
-export const PANEL_POS_KEY = "dust_dev_panel_pos";
-export const DOCK_MODE_KEY = "dust_dev_dock_mode";
-export const DOCKED_PANEL_POS_KEY = "dust_dev_docked_panel_pos";
+export const PANEL_POS_KEY = "uday_dev_panel_pos";
+export const DOCK_MODE_KEY = "uday_dev_dock_mode";
+export const DOCKED_PANEL_POS_KEY = "uday_dev_docked_panel_pos";
 
 export type ColorOverrides = Record<string, string>;
 
@@ -96,11 +96,11 @@ export function injectColorStyles(overrides: ColorOverrides): void {
       for (const suffix of variantSuffixes) {
         const className = `${prop}-${cssName}${suffix}`;
         rules.push(
-          // oxlint-disable-next-line dust/noCssImportant -- dev-only overrides must win over app styles.
+          // oxlint-disable-next-line uday/noCssImportant -- dev-only overrides must win over app styles.
           `.${className} { ${cssProperty}: ${color} !important; }`
         );
         rules.push(
-          // oxlint-disable-next-line dust/noCssImportant -- dev-only overrides must win over app styles.
+          // oxlint-disable-next-line uday/noCssImportant -- dev-only overrides must win over app styles.
           `.s\\:${className} { ${cssProperty}: ${color} !important; }`
         );
       }
@@ -176,7 +176,7 @@ export function injectTypoStyles(overrides: TypoOverrides): void {
     const declarations = Object.entries(props)
       .map(
         ([prop, value]) =>
-          // oxlint-disable-next-line dust/noCssImportant -- dev-only overrides must win over app styles.
+          // oxlint-disable-next-line uday/noCssImportant -- dev-only overrides must win over app styles.
           `${TYPO_PROP_CSS[prop as TypoProp]}: ${value} !important`
       )
       .join("; ");
@@ -264,23 +264,23 @@ export function injectFontFamilyStyles(overrides: FontFamilyOverrides): void {
   const rules: string[] = [];
   if (overrides.sans) {
     rules.push(
-      // oxlint-disable-next-line dust/noCssImportant -- dev-only overrides must win over app styles.
+      // oxlint-disable-next-line uday/noCssImportant -- dev-only overrides must win over app styles.
       `body { font-family: "${overrides.sans}", sans-serif !important; }`
     );
     rules.push(
-      // oxlint-disable-next-line dust/noCssImportant -- dev-only overrides must win over app styles.
+      // oxlint-disable-next-line uday/noCssImportant -- dev-only overrides must win over app styles.
       `body :not(.s\\:font-mono):not(code):not(pre):not(kbd):not(samp):not([class*="heading-mono"]):not([class*="icon"]):not([class*="Icon"]) { font-family: inherit !important; }`
     );
     if (!overrides.mono) {
       rules.push(
-        // oxlint-disable-next-line dust/noCssImportant -- dev-only overrides must win over app styles.
+        // oxlint-disable-next-line uday/noCssImportant -- dev-only overrides must win over app styles.
         `.s\\:font-mono, code, pre, kbd, samp, [class*="heading-mono"] { font-family: "Geist Mono", monospace !important; }`
       );
     }
   }
   if (overrides.mono) {
     rules.push(
-      // oxlint-disable-next-line dust/noCssImportant -- dev-only overrides must win over app styles.
+      // oxlint-disable-next-line uday/noCssImportant -- dev-only overrides must win over app styles.
       `.s\\:font-mono, code, pre, kbd, samp, [class*="heading-mono"] { font-family: "${overrides.mono}", monospace !important; }`
     );
   }

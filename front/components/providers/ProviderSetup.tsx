@@ -1,6 +1,9 @@
 import { clientFetch } from "@app/lib/egress/client";
 import { checkProvider } from "@app/lib/providers";
 import type { WorkspaceType } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Dialog,
   DialogContainer,
@@ -10,10 +13,7 @@ import {
   DialogHeader,
   DialogTitle,
   Input,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import type React from "react";
 import type { MouseEvent } from "react";
 import { useEffect, useState } from "react";
@@ -95,7 +95,7 @@ function AnthropicInstructions() {
           >
             here
           </a>{" "}
-          (you can create a new key specifically for Dust).
+          (you can create a new key specifically for Uday).
         </Trans>
       </p>
       <p className="mt-2">
@@ -121,7 +121,7 @@ function MistralInstructions() {
           >
             here
           </a>{" "}
-          (you can create a new key specifically for Dust).
+          (you can create a new key specifically for Uday).
         </Trans>
       </p>
       <p className="mt-2">
@@ -147,7 +147,7 @@ function GoogleAIStudioInstructions() {
           >
             here
           </a>{" "}
-          (you can create a new key specifically for Dust).
+          (you can create a new key specifically for Uday).
         </Trans>
       </p>
       <p className="mt-2">

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-test "$(curl -fsS -H 'Metadata-Flavor: Google' http://metadata.google.internal/computeMetadata/v1/project/project-id)" = dust-dev
+test "$(curl -fsS -H 'Metadata-Flavor: Google' http://metadata.google.internal/computeMetadata/v1/project/project-id)" = uday-dev
 source "$HOME/.cargo/env"
 while systemctl is-active --quiet dfs-cache-baseline-build; do sleep 5; done
 test "$(systemctl show dfs-cache-baseline-build -p Result --value)" = success

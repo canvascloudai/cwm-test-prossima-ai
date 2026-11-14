@@ -1,4 +1,4 @@
-import { DustError } from "@app/lib/error";
+import { UdayError } from "@app/lib/error";
 import type { SkillAvailability } from "@app/types/assistant/skill_configuration_constants";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
@@ -27,14 +27,14 @@ type SkillSuggestionEditsInput = Pick<
 
 function editsForSuggestion(
   suggestion: SkillSuggestionEditsInput
-): Result<SkillEdits, DustError<"skill_suggestion_invalid">> {
+): Result<SkillEdits, UdayError<"skill_suggestion_invalid">> {
   const parsed = SkillSuggestionDataSchema.safeParse({
     kind: suggestion.kind,
     suggestion: suggestion.suggestion,
   });
   if (!parsed.success) {
     return new Err(
-      new DustError("skill_suggestion_invalid", "Unsupported skill suggestion.")
+      new UdayError("skill_suggestion_invalid", "Unsupported skill suggestion.")
     );
   }
 
@@ -45,7 +45,7 @@ function editsForSuggestion(
 
     case "create":
       return new Err(
-        new DustError(
+        new UdayError(
           "skill_suggestion_invalid",
           "Skill creation suggestions cannot be applied to the skill yet."
         )
@@ -78,7 +78,7 @@ function editsForSuggestion(
     default:
       assertNeverAndIgnore(data);
       return new Err(
-        new DustError(
+        new UdayError(
           "skill_suggestion_invalid",
           "Unsupported skill suggestion."
         )
@@ -151,7 +151,7 @@ function mergeSkillEdits(edits: SkillEdits[]): SkillEdits {
 
 export function mergeSkillSuggestionEdits(
   suggestions: SkillSuggestionEditsInput[]
-): Result<SkillEdits, DustError<"skill_suggestion_invalid">> {
+): Result<SkillEdits, UdayError<"skill_suggestion_invalid">> {
   const perSuggestionEdits: SkillEdits[] = [];
 
   for (const suggestion of suggestions) {

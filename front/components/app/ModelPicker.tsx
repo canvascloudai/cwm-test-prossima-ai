@@ -1,6 +1,7 @@
 import { filterModelProviders, getProviderLLMModels } from "@app/lib/providers";
 import { useProviders } from "@app/lib/swr/apps";
 import type { WorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   DropdownMenu,
@@ -11,8 +12,7 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useCallback, useState } from "react";
 
 export default function ModelPicker({

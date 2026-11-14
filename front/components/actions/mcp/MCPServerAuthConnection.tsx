@@ -15,6 +15,9 @@ import {
   isSupportedOAuthCredential,
 } from "@app/types/oauth/lib";
 import type { LightWorkspaceType } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Card,
@@ -31,10 +34,7 @@ import {
   Planet,
   Tooltip,
   User01,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import type {
   ForwardRefExoticComponent,
   RefAttributes,

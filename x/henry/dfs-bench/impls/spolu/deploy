@@ -3,7 +3,7 @@
 # and a session for the mounts, and the `bench` directory rounds run in. Re-run after bin/clear. Writes .state/runs/<run_id>/spolu/
 # {endpoint,server.key,tenant.json,session.json}. Sessions expire after an hour.
 source "$(dirname "$0")/../../bin/lib.sh"
-require_dust_dev
+require_uday_dev
 
 RUN_ID="${1:-$(current_run)}"
 BUILD="$STATE_DIR/impls/spolu/latest"

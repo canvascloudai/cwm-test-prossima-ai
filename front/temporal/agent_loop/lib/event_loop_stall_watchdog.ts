@@ -29,7 +29,9 @@ const inFlightActivities = new Map<Info, TrackedActivity>();
 let activitiesCompletedSinceLastCheck: TrackedActivity[] = [];
 let watchdogStarted = false;
 
-export class StallTrackingActivityInterceptor implements ActivityInboundCallsInterceptor {
+export class StallTrackingActivityInterceptor
+  implements ActivityInboundCallsInterceptor
+{
   constructor(private readonly info: Info) {}
 
   async execute(

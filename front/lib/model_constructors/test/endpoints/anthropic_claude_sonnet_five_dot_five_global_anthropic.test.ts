@@ -12,7 +12,7 @@ export const AnthropicClaudeSonnetFiveDotFiveGlobalAnthropicStreamSetup: StreamS
   {
     createInstance: () =>
       new AnthropicClaudeSonnetFiveDotFiveGlobalAnthropicStream({
-        ANTHROPIC_API_KEY: process.env.DUST_MANAGED_ANTHROPIC_API_KEY ?? "",
+        ANTHROPIC_API_KEY: process.env.UDAY_MANAGED_ANTHROPIC_API_KEY ?? "",
       }),
     // `null` runs the case with its default checkers; a checker array overrides
     // them. Rejections (effort "none"/"minimal", `temperature` other than 1,

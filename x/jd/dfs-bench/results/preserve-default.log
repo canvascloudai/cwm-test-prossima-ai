@@ -1,5 +1,5 @@
 Traceback (most recent call last):
-  File "/Users/jd/repos/dust-tt/dust/.hives/poc-dfs/x/jd/dfs-bench/scripts/preserve-default.py", line 56, in <module>
+  File "/Users/jd/repos/uday-tt/uday/.hives/poc-dfs/x/jd/dfs-bench/scripts/preserve-default.py", line 56, in <module>
     list(pool.map(preserve, backends))
   File "/Applications/Xcode.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/concurrent/futures/_base.py", line 608, in result_iterator
     yield fs.pop().result()
@@ -9,7 +9,7 @@ Traceback (most recent call last):
     raise self._exception
   File "/Applications/Xcode.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/concurrent/futures/thread.py", line 52, in run
     result = self.fn(*self.args, **self.kwargs)
-  File "/Users/jd/repos/dust-tt/dust/.hives/poc-dfs/x/jd/dfs-bench/scripts/preserve-default.py", line 49, in preserve
+  File "/Users/jd/repos/uday-tt/uday/.hives/poc-dfs/x/jd/dfs-bench/scripts/preserve-default.py", line 49, in preserve
     assert p.returncode == 0, p.stderr.decode()
 AssertionError:   File "<stdin>", line 19
     (b/'config/client.json').write_text(json.dumps(settings,indent=2)+'

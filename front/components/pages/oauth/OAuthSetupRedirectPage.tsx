@@ -7,8 +7,8 @@ import type {
   OAuthUseCase,
 } from "@app/types/oauth/lib";
 import { isOAuthProvider, isOAuthUseCase } from "@app/types/oauth/lib";
-import { Spinner } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { Spinner } from "@uday-tt/sparkle";
 import { useEffect } from "react";
 
 export function OAuthSetupRedirectPage() {

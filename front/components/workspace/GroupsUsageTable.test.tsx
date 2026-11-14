@@ -23,8 +23,9 @@ vi.mock("@app/components/workspace/EditGroupUsageDialog", () => ({
 }));
 
 vi.mock("@app/lib/swr/groups", async () => {
-  const { LightGroupFactory } =
-    await import("@app/tests/utils/LightGroupFactory");
+  const { LightGroupFactory } = await import(
+    "@app/tests/utils/LightGroupFactory"
+  );
   const groups = [
     LightGroupFactory.build({ sId: "sales", name: "Sales", memberCount: 3 }),
   ];
@@ -32,8 +33,9 @@ vi.mock("@app/lib/swr/groups", async () => {
 });
 
 vi.mock("@app/hooks/useGroupsUsage", async () => {
-  const { makeSharedUsageLimitUsage } =
-    await import("@app/tests/utils/SharedUsageLimitUsageFactory");
+  const { makeSharedUsageLimitUsage } = await import(
+    "@app/tests/utils/SharedUsageLimitUsageFactory"
+  );
   return {
     useGroupsUsage: () => ({
       usageByGroupId: new Map([
@@ -74,17 +76,18 @@ describe("GroupsUsageTable group budget pace", () => {
       usageTarget: "critical" as const,
       colorClass: "text-red-500",
       tooltip:
-        "At this rate, this group will use its whole budget before the cycle ends and its members will lose access to Dust until it resets.",
+        "At this rate, this group will use its whole budget before the cycle ends and its members will lose access to Uday until it resets.",
     },
-  ])(
-    "shows the pace icon and its tooltip when the budget is $usageTarget",
-    async ({ usageTarget, colorClass, tooltip }) => {
-      const icon = renderTable(usageTarget).querySelector(`.${colorClass}`);
-      expect(icon).not.toBeNull();
+  ])("shows the pace icon and its tooltip when the budget is $usageTarget", async ({
+    usageTarget,
+    colorClass,
+    tooltip,
+  }) => {
+    const icon = renderTable(usageTarget).querySelector(`.${colorClass}`);
+    expect(icon).not.toBeNull();
 
-      await userEvent.hover(icon!);
+    await userEvent.hover(icon!);
 
-      expect(await screen.findByRole("tooltip")).toHaveTextContent(tooltip);
-    }
-  );
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(tooltip);
+  });
 });

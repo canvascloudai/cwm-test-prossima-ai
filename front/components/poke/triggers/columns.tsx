@@ -6,8 +6,8 @@ import type { TriggerStatus } from "@app/types/assistant/triggers";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
 import { pluralize } from "@app/types/shared/utils/string_utils";
 import type { LightWorkspaceType } from "@app/types/user";
-import { LinkWrapper, SliderToggle, Tooltip } from "@dust-tt/sparkle";
 import type { ColumnDef } from "@tanstack/react-table";
+import { LinkWrapper, SliderToggle, Tooltip } from "@uday-tt/sparkle";
 
 export interface PokeTriggerTableRow extends AutomationTriggerRow {
   displayStatus: TriggerStatus;

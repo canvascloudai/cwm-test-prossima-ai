@@ -12,10 +12,10 @@ export const OAUTH_FINALIZE_NONCE_METADATA_KEY = "finalize_nonce_hash";
 /** Lifetime of the HttpOnly finalize-nonce cookie (matches WorkOS login nonce). */
 export const OAUTH_FINALIZE_NONCE_MAX_AGE_SECONDS = 600;
 
-const COOKIE_PREFIX = "dust_oauth_finalize_";
+const COOKIE_PREFIX = "uday_oauth_finalize_";
 
 // Public MAC context: the nonce is the HMAC key (high-entropy random token).
-const FINALIZE_NONCE_MAC_CONTEXT = "dust.oauth.finalize.nonce.v1";
+const FINALIZE_NONCE_MAC_CONTEXT = "uday.oauth.finalize.nonce.v1";
 
 /**
  * Generates a cryptographically random nonce used to bind an OAuth setup to the

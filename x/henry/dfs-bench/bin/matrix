@@ -5,7 +5,7 @@
 # the work on sandbox A's local disk). Env: MATRIX_IMPLS (default "spolu henry"). One log per round
 # under .state/matrix/<run_id>/; results go where bin/bench puts them.
 source "$(dirname "$0")/lib.sh"
-require_dust_dev
+require_uday_dev
 
 RUN_ID="${1:-$(current_run)}"
 OUT="$STATE_DIR/matrix/$RUN_ID"

@@ -3,8 +3,8 @@ import {
   getItemId,
 } from "@app/components/assistant/conversation/discover/catalog";
 import { useCatalogSearch } from "@app/lib/swr/catalog_search";
-import type { FetcherWithBodyFn } from "@app/lib/swr/fetcher";
 import { FetcherProvider } from "@app/lib/swr/FetcherContext";
+import type { FetcherWithBodyFn } from "@app/lib/swr/fetcher";
 import { LightWorkspaceFactory } from "@app/tests/utils/LightWorkspaceFactory";
 import type { SearchAgentsResponseBody } from "@app/types/agent_search/agent_search";
 import type { SkillListItemType } from "@app/types/assistant/skill_configuration";
@@ -20,7 +20,8 @@ const agent: SearchAgentsResponseBody["agents"][number] = {
   description: "Writes reports",
   status: "active",
   scope: "visible",
-  pictureUrl: "https://dust.tt/static/droidavatar/Droid_Yellow_1.jpg",
+  pictureUrl:
+    "https://uday.prossimatech.com/static/droidavatar/Droid_Yellow_1.jpg",
   model: {
     providerId: "anthropic",
     modelId: "claude-sonnet-5",

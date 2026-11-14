@@ -1,6 +1,6 @@
-# Group management QA — Dust (EU)
+# Group management QA — Uday (EU)
 
-Test in **Dust (EU), `xt80HLpd1C`**, using the existing groups and members below.
+Test in **Uday (EU), `xt80HLpd1C`**, using the existing groups and members below.
 This checklist covers the [product behavior](group-management.md) and [implementation plan](group-management-plan.md).
 The inventory was checked through read-only EU production database queries on **1 October 2026**;
 the tests themselves have not been run. Assume `group_management` stays on.

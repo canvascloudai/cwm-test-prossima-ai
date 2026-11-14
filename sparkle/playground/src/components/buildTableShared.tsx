@@ -18,7 +18,7 @@ import {
   Label,
   PuzzlePiece01,
   Robot,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import type {
   CellContext,
   ColumnDef,

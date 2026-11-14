@@ -1,5 +1,3 @@
-import { GlobalErrorFallback } from "@dust-tt/front/components/error_boundary/GlobalErrorFallback";
-import Custom404 from "@dust-tt/front/components/pages/Custom404";
 import { AgentSurfaceRouterLayout } from "@spa/app/layouts/AgentSurfaceRouterLayout";
 import { AppContentRouterLayout } from "@spa/app/layouts/AppContentRouterLayout";
 import { RootRouterLayout } from "@spa/app/layouts/RootRouterLayout";
@@ -29,15 +27,17 @@ import {
   spacesRoutes,
 } from "@spa/app/routes/spacesRoutes";
 import { withSuspense } from "@spa/app/routes/withSuspense";
+import { GlobalErrorFallback } from "@uday-tt/front/components/error_boundary/GlobalErrorFallback";
+import Custom404 from "@uday-tt/front/components/pages/Custom404";
 import type { RouteObject } from "react-router-dom";
 import { useLocation } from "react-router-dom";
 
 const MaintenancePage = withSuspense(
-  () => import("@dust-tt/front/components/pages/MaintenancePage"),
+  () => import("@uday-tt/front/components/pages/MaintenancePage"),
   "MaintenancePage"
 );
 
-// Redirect /poke/* to the poke app (poke.dust.tt)
+// Redirect /poke/* to the poke app (poke.uday.prossimatech.com)
 function PokeRedirect() {
   const location = useLocation();
   const pokePath = location.pathname.replace(/^\/poke/, "");
@@ -97,7 +97,7 @@ export const routes: RouteObject[] = [
       },
       // Login (authenticated routes + logout)
       ...loginAuthenticatedRoutes,
-      // Redirect /poke/* to the poke app (e.g., poke.dust.tt)
+      // Redirect /poke/* to the poke app (e.g., poke.uday.prossimatech.com)
       { path: "/poke/*", element: <PokeRedirect /> },
       // Login (unauthenticated routes)
       ...loginUnauthenticatedRoutes,

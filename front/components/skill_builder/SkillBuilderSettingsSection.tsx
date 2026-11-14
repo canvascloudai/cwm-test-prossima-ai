@@ -7,8 +7,8 @@ import { SkillBuilderUserFacingDescriptionSection } from "@app/components/skill_
 import { parseGitHubRepoUrl } from "@app/lib/skill_detection";
 import type { SkillType } from "@app/types/assistant/skill_configuration";
 import type { WorkspaceType } from "@app/types/user";
-import { Icon, LinkExternal01, LinkWrapper } from "@dust-tt/sparkle";
 import { Trans } from "@lingui/react/macro";
+import { Icon, LinkExternal01, LinkWrapper } from "@uday-tt/sparkle";
 
 interface SkillBuilderSettingsSectionProps {
   skill?: SkillType;

@@ -125,7 +125,7 @@ export const ROLE_REGISTRY: Record<
   models_tier: {
     use: { verbs: ["use"], levels: ["instance"] },
   },
-  dust_app: {
+  uday_app: {
     admin: { verbs: ["admin"], levels: ["type"] },
   },
   trigger: {

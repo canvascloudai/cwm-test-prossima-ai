@@ -18,8 +18,8 @@ msgid "API key created"
 msgstr "Clé API créée"
 
 #: front/components/workspace/api-keys/APIKeyCreationSheet.tsx
-msgid "Your API key will remain visible for 10 minutes only. You can use it to authenticate with the Dust API."
-msgstr "Votre clé API ne restera visible que 10 minutes. Vous pouvez l’utiliser pour vous authentifier auprès de l’API Dust."
+msgid "Your API key will remain visible for 10 minutes only. You can use it to authenticate with the Uday API."
+msgstr "Votre clé API ne restera visible que 10 minutes. Vous pouvez l’utiliser pour vous authentifier auprès de l’API Uday."
 
 #: front/components/workspace/api-keys/APIKeyCreationSheet.tsx
 #: front/components/workspace/api-keys/APIKeysTable.tsx
@@ -192,8 +192,8 @@ msgid "Failed to load API keys."
 msgstr "Impossible de charger les clés API."
 
 #: front/components/workspace/api-keys/APIKeysTable.tsx
-msgid "Create an API key to start using Dust programmatically."
-msgstr "Créez une clé API pour commencer à utiliser Dust via l’API."
+msgid "Create an API key to start using Uday programmatically."
+msgstr "Créez une clé API pour commencer à utiliser Uday via l’API."
 
 #: front/components/workspace/api-keys/APIKeysTable.tsx
 msgid "No API keys match these filters."

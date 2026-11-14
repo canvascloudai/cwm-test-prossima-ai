@@ -2,12 +2,12 @@
   {
     "sId": "ConvBuildingConv01",
     "title": "Improve MeetingNotesFormatter",
-    "agentName": "Dust",
+    "agentName": "Uday",
     "exchanges": [
       {
         "user": {
           "sId": "ConvBuildingUMsg01",
-          "content": ":mention[Dust]{sId=dust} Can you review the MeetingNotesFormatter skill? Action items keep coming back without dates, and agents don't pick the skill up when I paste a call transcript."
+          "content": ":mention[Uday]{sId=uday} Can you review the MeetingNotesFormatter skill? Action items keep coming back without dates, and agents don't pick the skill up when I paste a call transcript."
         },
         "agent": {
           "sId": "ConvBuildingAMsg01",
@@ -79,12 +79,12 @@
   {
     "sId": "ConvBuildingConv02",
     "title": "Batch suggestions on StandupDigest",
-    "agentName": "Dust",
+    "agentName": "Uday",
     "exchanges": [
       {
         "user": {
           "sId": "ConvBuildingUMsg08",
-          "content": ":mention[Dust]{sId=dust} Action items from our standups get lost after the digest. Can we track them in their own skill, and have StandupDigest hand them over?"
+          "content": ":mention[Uday]{sId=uday} Action items from our standups get lost after the digest. Can we track them in their own skill, and have StandupDigest hand them over?"
         },
         "agent": {
           "sId": "ConvBuildingAMsg08",
@@ -106,12 +106,12 @@
   {
     "sId": "ConvBuildingConv03",
     "title": "Skill and agent references in agent changes",
-    "agentName": "Dust",
+    "agentName": "Uday",
     "exchanges": [
       {
         "user": {
           "sId": "ConvBuildingUMsg10",
-          "content": ":mention[Dust]{sId=dust} Decisions from our meetings get lost. Can you create a DecisionLog skill, add it to :mention[TeamAssistant]{sId=__TEAM_ASSISTANT_AGENT_SID__}, and set up a MeetingPrep agent that uses it too and that TeamAssistant can call?"
+          "content": ":mention[Uday]{sId=uday} Decisions from our meetings get lost. Can you create a DecisionLog skill, add it to :mention[TeamAssistant]{sId=__TEAM_ASSISTANT_AGENT_SID__}, and set up a MeetingPrep agent that uses it too and that TeamAssistant can call?"
         },
         "agent": {
           "sId": "ConvBuildingAMsg10",
@@ -121,7 +121,7 @@
       {
         "user": {
           "sId": "ConvBuildingUMsg11",
-          "content": ":mention[Dust]{sId=dust} Sales questions mix pricing and everything else. Can you create a SalesLead agent that hands pricing to a new PricingHelper agent and the rest to :mention[TeamAssistant]{sId=__TEAM_ASSISTANT_AGENT_SID__}?"
+          "content": ":mention[Uday]{sId=uday} Sales questions mix pricing and everything else. Can you create a SalesLead agent that hands pricing to a new PricingHelper agent and the rest to :mention[TeamAssistant]{sId=__TEAM_ASSISTANT_AGENT_SID__}?"
         },
         "agent": {
           "sId": "ConvBuildingAMsg11",

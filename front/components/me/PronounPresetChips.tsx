@@ -1,7 +1,7 @@
-import { Chip, InputTypingAnimation } from "@dust-tt/sparkle";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
+import { Chip, InputTypingAnimation } from "@uday-tt/sparkle";
 import { useReducedMotion } from "framer-motion";
 import type { RefObject } from "react";
 import { useCallback, useState } from "react";

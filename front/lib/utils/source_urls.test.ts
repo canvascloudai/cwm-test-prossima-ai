@@ -58,7 +58,7 @@ describe("isSafeHref", () => {
   it.each([
     "https://example.com/doc",
     "http://example.com",
-    "mailto:support@dust.tt?subject=hi",
+    "mailto:ashish@prossimatech.com?subject=hi",
     "/w/abc/spaces",
     "relative/path",
     "?page=2",

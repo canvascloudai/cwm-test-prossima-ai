@@ -46,8 +46,10 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-const USER_AVATAR_URL = "https://dust.tt/static/droidavatar/Droid_Lime_1.jpg";
-const AGENT_AVATAR_URL = "https://dust.tt/static/droidavatar/Droid_Pink_3.jpg";
+const USER_AVATAR_URL =
+  "https://uday.prossimatech.com/static/droidavatar/Droid_Lime_1.jpg";
+const AGENT_AVATAR_URL =
+  "https://uday.prossimatech.com/static/droidavatar/Droid_Pink_3.jpg";
 
 const agentReplyMarkdown = `
 Highlights from this week:

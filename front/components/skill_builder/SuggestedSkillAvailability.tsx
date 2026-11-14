@@ -2,8 +2,8 @@ import { SuggestedChangeRow } from "@app/components/shared/SuggestedChangeRow";
 import { SKILL_AVAILABILITY_DISPLAY } from "@app/components/skills/skillAvailabilityDisplay";
 import { useSkill } from "@app/lib/swr/skill_configurations";
 import type { SkillAvailabilitySuggestionType } from "@app/types/suggestions/skill_suggestion";
-import { LoadingBlock } from "@dust-tt/sparkle";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { LoadingBlock } from "@uday-tt/sparkle";
 
 interface SuggestedSkillAvailabilityProps {
   suggestion: SkillAvailabilitySuggestionType;

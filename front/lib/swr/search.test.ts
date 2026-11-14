@@ -1,7 +1,7 @@
 import { useAttachContextSlashMenuItems } from "@app/components/editor/extensions/shared/slash_suggestion/useAttachContextSlashMenuItems";
 import type { ToolSearchResult } from "@app/lib/search/tools/types";
-import { fetcher, fetcherWithBody } from "@app/lib/swr/fetcher";
 import { FetcherProvider } from "@app/lib/swr/FetcherContext";
+import { fetcher, fetcherWithBody } from "@app/lib/swr/fetcher";
 import { useUnifiedSearch } from "@app/lib/swr/search";
 import { makeContentNodeFixture } from "@app/tests/utils/content_node_test_fixtures";
 import { LightWorkspaceFactory } from "@app/tests/utils/LightWorkspaceFactory";
@@ -239,7 +239,10 @@ describe("conversation search requests", () => {
     await waitFor(() => expect(result.current.hasMore).toBe(true));
     await act(async () => result.current.nextPage());
     expect(clientFetch).toHaveBeenCalledTimes(2);
-    const pageUrl = new URL(clientFetch.mock.calls[1][0], "https://dust.tt");
+    const pageUrl = new URL(
+      clientFetch.mock.calls[1][0],
+      "https://uday.prossimatech.com"
+    );
     expect(pageUrl.searchParams.get("cursor")).toBe("next");
     expect(pageUrl.searchParams.get("includeTools")).toBe("false");
     expect(
@@ -319,7 +322,7 @@ describe("slash-menu search", () => {
     const searches: { query: string | null; signal: RequestInit["signal"] }[] =
       [];
     clientFetch.mockImplementation((url: string, init: RequestInit) => {
-      const parsed = new URL(url, "https://dust.tt");
+      const parsed = new URL(url, "https://uday.prossimatech.com");
       if (parsed.pathname.endsWith("/spaces")) {
         return Promise.resolve(Response.json({ spaces: [] }));
       }

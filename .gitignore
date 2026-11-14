@@ -16,8 +16,8 @@ oauth-api-keys.json
 **/.claude/*
 !**/.claude/skills/
 **/.claude/skills/*
-!**/.claude/skills/dust-*/
-**/.claude/skills/dust-hive/
+!**/.claude/skills/uday-*/
+**/.claude/skills/uday-hive/
 **/.codex
 **/.yalc
 yalc.lock
@@ -35,7 +35,7 @@ node_modules
 thoughts/*
 .superpowers/
 
-# dust-hive worktrees
+# uday-hive worktrees
 .hives/
 .worktrees/
 

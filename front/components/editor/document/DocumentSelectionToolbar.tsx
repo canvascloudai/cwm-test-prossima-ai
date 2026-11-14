@@ -1,6 +1,12 @@
 import { BLOCKS } from "@app/components/editor/document/blocks";
 import { documentCommentsPluginKey } from "@app/components/editor/document/DocumentComments";
 import { validateUrl } from "@app/types/shared/utils/url_utils";
+import { useLingui } from "@lingui/react/macro";
+import type { Editor } from "@tiptap/core";
+import { isTextSelection } from "@tiptap/core";
+import { useEditorState } from "@tiptap/react";
+import type { BubbleMenuProps } from "@tiptap/react/menus";
+import { BubbleMenu } from "@tiptap/react/menus";
 import {
   Bold01,
   Button,
@@ -17,13 +23,7 @@ import {
   Strikethrough01,
   Trash01,
   Underline01,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
-import type { Editor } from "@tiptap/core";
-import { isTextSelection } from "@tiptap/core";
-import { useEditorState } from "@tiptap/react";
-import type { BubbleMenuProps } from "@tiptap/react/menus";
-import { BubbleMenu } from "@tiptap/react/menus";
+} from "@uday-tt/sparkle";
 import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 

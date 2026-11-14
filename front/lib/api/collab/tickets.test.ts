@@ -3,7 +3,7 @@ import {
   mintCollabTicket,
   redeemCollabTicket,
 } from "@app/lib/api/collab/tickets";
-import { DustFileSystem, DustFileSystemError } from "@app/lib/api/file_system";
+import { UdayFileSystem, UdayFileSystemError } from "@app/lib/api/file_system";
 import { Authenticator } from "@app/lib/auth";
 import { WorkspaceResource } from "@app/lib/resources/workspace_resource";
 import { FeatureFlagFactory } from "@app/tests/utils/FeatureFlagFactory";
@@ -96,8 +96,8 @@ describe("live tickets", () => {
     const { authenticator: auth } = await createResourceTest({});
     await FeatureFlagFactory.basic(auth, "co_edition");
     const path = await writeUserFile(auth, "notes.md", "# Notes\n");
-    vi.spyOn(DustFileSystem.prototype, "checkWriteAccess").mockReturnValue(
-      new Err(new DustFileSystemError("internal", "Read-only mount."))
+    vi.spyOn(UdayFileSystem.prototype, "checkWriteAccess").mockReturnValue(
+      new Err(new UdayFileSystemError("internal", "Read-only mount."))
     );
 
     const ticket = await mintCollabTicket(auth, path);

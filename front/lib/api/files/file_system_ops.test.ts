@@ -1,6 +1,6 @@
 // @vitest-environment node
 
-import { DustFileSystem } from "@app/lib/api/file_system";
+import { UdayFileSystem } from "@app/lib/api/file_system";
 import {
   moveCanonicalFile,
   renameCanonicalFile,
@@ -21,7 +21,7 @@ async function setup() {
     podId: projectId,
   });
 
-  const fsResult = await DustFileSystem.forAgentLoop(auth, {
+  const fsResult = await UdayFileSystem.forAgentLoop(auth, {
     conversation: conversation.toJSON(),
     scopedPaths: [`pod-${projectId}/a.txt`],
   });
@@ -49,7 +49,7 @@ async function setup() {
   const copyFile = vi.spyOn(storage, "copyFile");
   copyFile.mockClear();
 
-  return { auth, dustFs: fsResult.value, projectId, basePath, moved, copyFile };
+  return { auth, udayFs: fsResult.value, projectId, basePath, moved, copyFile };
 }
 
 beforeEach(() => {
@@ -59,12 +59,12 @@ beforeEach(() => {
 
 describe("moving onto a path a FileResource still claims", () => {
   it("moveCanonicalFile refuses with already_exists and moves nothing", async () => {
-    const { auth, dustFs, projectId, basePath, moved, copyFile } =
+    const { auth, udayFs, projectId, basePath, moved, copyFile } =
       await setup();
 
     const result = await moveCanonicalFile(
       auth,
-      dustFs,
+      udayFs,
       `pod-${projectId}/a.txt`,
       `pod-${projectId}/archive/a.txt`
     );
@@ -77,11 +77,11 @@ describe("moving onto a path a FileResource still claims", () => {
   });
 
   it("moveCanonicalFile refuses an unnormalized spelling of a registered path", async () => {
-    const { auth, dustFs, projectId, copyFile } = await setup();
+    const { auth, udayFs, projectId, copyFile } = await setup();
 
     const result = await moveCanonicalFile(
       auth,
-      dustFs,
+      udayFs,
       `pod-${projectId}/a.txt`,
       `pod-${projectId}/dir/../archive/a.txt`
     );
@@ -92,11 +92,11 @@ describe("moving onto a path a FileResource still claims", () => {
   });
 
   it("moveCanonicalFile rejects a destination escaping the namespace", async () => {
-    const { auth, dustFs, projectId, copyFile } = await setup();
+    const { auth, udayFs, projectId, copyFile } = await setup();
 
     const result = await moveCanonicalFile(
       auth,
-      dustFs,
+      udayFs,
       `pod-${projectId}/a.txt`,
       `../pod-${projectId}/a.txt`
     );
@@ -107,12 +107,12 @@ describe("moving onto a path a FileResource still claims", () => {
   });
 
   it("moveCanonicalFile checks access to the destination before looking anything up", async () => {
-    const { auth, dustFs, projectId, copyFile } = await setup();
+    const { auth, udayFs, projectId, copyFile } = await setup();
     const lookup = vi.spyOn(FileResource, "fetchByMountFilePaths");
 
     const result = await moveCanonicalFile(
       auth,
-      dustFs,
+      udayFs,
       `pod-${projectId}/a.txt`,
       "pod-vlt_notmounted/archive/a.txt"
     );
@@ -124,12 +124,12 @@ describe("moving onto a path a FileResource still claims", () => {
   });
 
   it("renameCanonicalFile refuses with already_exists and moves nothing", async () => {
-    const { auth, dustFs, projectId, basePath, moved, copyFile } =
+    const { auth, udayFs, projectId, basePath, moved, copyFile } =
       await setup();
 
     const result = await renameCanonicalFile(
       auth,
-      dustFs,
+      udayFs,
       `pod-${projectId}/a.txt`,
       "b.txt"
     );
@@ -143,12 +143,12 @@ describe("moving onto a path a FileResource still claims", () => {
   });
 
   it("renameCanonicalFile rejects a name with a separator before looking up the destination", async () => {
-    const { auth, dustFs, projectId, basePath, copyFile } = await setup();
+    const { auth, udayFs, projectId, basePath, copyFile } = await setup();
     const lookup = vi.spyOn(FileResource, "fetchByMountFilePaths");
 
     const result = await renameCanonicalFile(
       auth,
-      dustFs,
+      udayFs,
       `pod-${projectId}/a.txt`,
       "sub/b.txt"
     );
@@ -160,11 +160,11 @@ describe("moving onto a path a FileResource still claims", () => {
   });
 
   it("renameCanonicalFile is a no-op when the name resolves to the current one", async () => {
-    const { auth, dustFs, projectId, copyFile } = await setup();
+    const { auth, udayFs, projectId, copyFile } = await setup();
 
     const result = await renameCanonicalFile(
       auth,
-      dustFs,
+      udayFs,
       `pod-${projectId}/a.txt`,
       "a\t.txt"
     );
@@ -175,11 +175,11 @@ describe("moving onto a path a FileResource still claims", () => {
   });
 
   it("renameCanonicalFile resolves control characters before checking registration", async () => {
-    const { auth, dustFs, projectId, copyFile } = await setup();
+    const { auth, udayFs, projectId, copyFile } = await setup();
 
     const result = await renameCanonicalFile(
       auth,
-      dustFs,
+      udayFs,
       `pod-${projectId}/a.txt`,
       "b\t.txt"
     );

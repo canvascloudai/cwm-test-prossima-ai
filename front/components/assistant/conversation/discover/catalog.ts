@@ -1,8 +1,8 @@
+import { isUdayProvidedSkill } from "@app/lib/skill";
 import {
   getAgentDisplayDescription,
   getSkillDisplayDescription,
-} from "@app/lib/dust_provided_descriptions";
-import { isDustProvidedSkill } from "@app/lib/skill";
+} from "@app/lib/uday_provided_descriptions";
 import type {
   AgentSearchFilters,
   SearchAgentsResponseBody,
@@ -21,7 +21,7 @@ type CatalogSkill = Pick<
 
 interface CatalogMetadata {
   authors: readonly string[];
-  isDustProvided: boolean;
+  isUdayProvided: boolean;
   activeUsersCount: number | null;
   isFavorite: boolean;
 }
@@ -120,7 +120,7 @@ export function toSearchAgentCatalogItem(
     kind: "agent",
     agent,
     authors: agent.editors.map((editor) => editor.fullName),
-    isDustProvided: agent.scope === "global",
+    isUdayProvided: agent.scope === "global",
     activeUsersCount: agent.activeUsersCount,
     isFavorite: agent.userFavorite,
   };
@@ -133,7 +133,7 @@ export function toSearchSkillCatalogItem(
     kind: "skill",
     skill,
     authors: skill.editors.map((editor) => editor.fullName),
-    isDustProvided: isDustProvidedSkill(skill),
+    isUdayProvided: isUdayProvidedSkill(skill),
     activeUsersCount: skill.activeUsersCount,
     isFavorite: skill.isFavorite,
   };

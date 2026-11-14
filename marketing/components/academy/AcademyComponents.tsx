@@ -6,7 +6,7 @@ import {
   Eye,
   SearchInput,
   Tooltip,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import { Grid, H2, P } from "@marketing/components/home/ContentComponents";
 import { setAcademyLocaleCookie } from "@marketing/lib/contentful/client";
 import { contentfulImageLoader } from "@marketing/lib/contentful/imageLoader";

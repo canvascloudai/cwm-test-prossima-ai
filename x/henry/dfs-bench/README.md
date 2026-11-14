@@ -1,6 +1,6 @@
 # dfs-bench
 
-Real-world test bench for DFS implementations: a temporary GKE cluster on `dust-dev`
+Real-world test bench for DFS implementations: a temporary GKE cluster on `uday-dev`
 (us-central1, 3 zones) with a multi-host FoundationDB, DFS server replicas, and E2B sandboxes
 (US cluster) mounting subtrees. Everything is created per run and destroyed after.
 
@@ -18,7 +18,7 @@ bin/down            # teardown; fails loudly if anything is left
 `bin/sweep` tears down runs older than 6 h, cleans resources of runs whose cluster is gone, and
 kills bench sandboxes older than 3 h. Run it whenever in doubt.
 
-Scripts run as the dust-dev service account (`~/.config/dust-dev/sa-key.json`) from an
+Scripts run as the uday-dev service account (`~/.config/uday-dev/sa-key.json`) from an
 isolated gcloud config in `.state/`, so they work whatever your active gcloud login is.
 
 ## Benchmarking an implementation
@@ -47,7 +47,7 @@ every client reports its max commit delays (client only, commit RPC, end to end;
 capped 20% above (`MOUNT_MEMORY_MB` in `orchestrator/bench.ts`): going over it gets the client
 OOM-killed and the round invalid. `bin/clear` wipes the deployment too: re-run `deploy` after it.
 
-`bin/bench henry git` runs the `git` round instead: A clones dust from GitHub natively and into its
+`bin/bench henry git` runs the `git` round instead: A clones uday from GitHub natively and into its
 mount and times `git status`; B runs `git status` on A's clone through its own mount and checks every
 tracked file against its blob.
 
@@ -59,14 +59,14 @@ a real request proves reachability).
 
 - `terraform/`: regional GKE Standard cluster, node pools `fdb` (2 × n2-standard-8 per zone),
   `server` (1 × n2-highmem-8 per zone), `tools` (1 × n2-standard-4 per zone). State lives in
-  `gs://dust-dev-dfs-bench/runs/<run_id>/tfstate`.
+  `gs://uday-dev-dfs-bench/runs/<run_id>/tfstate`.
 - `k8s/`: namespaces, labeled `pd-ssd` storage class, FDB cluster (7.3, triple, redwood,
   6 storage / 4 log / 5 stateless processes) managed by the fdb-kubernetes-operator.
 - `bin/`: up, down, clear, status, bench, leak-check, sweep, bootstrap.
 - `impls/<impl>/`: how to build and deploy an implementation. `orchestrator/impls.ts`: how to
   mount it in a sandbox.
 - `orchestrator/`: the E2B side (Node 24 runs the TypeScript directly). `orchestrator/template.ts`
-  builds the `dfs-bench` sandbox template, modeled on prod's `dust-base` (Ubuntu noble, Python
+  builds the `dfs-bench` sandbox template, modeled on prod's `uday-base` (Ubuntu noble, Python
   3.14, Node 24, the same search tools, 2 vCPU / 2 GB, no sudo) plus fuse3. `workloads/`: what
   runs inside sandboxes.
 

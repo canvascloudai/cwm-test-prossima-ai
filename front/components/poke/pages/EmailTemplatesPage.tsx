@@ -16,8 +16,8 @@ import {
 import { getNotificationI18n } from "@app/lib/notifications/i18n";
 import { usePokePageMetadata } from "@app/poke/swr/currentPage";
 import { DEFAULT_LOCALE } from "@app/types/locale";
-import { Button, Input, TextArea } from "@dust-tt/sparkle";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { Button, Input, TextArea } from "@uday-tt/sparkle";
 import type { JSONSchema7 } from "json-schema";
 import { useEffect, useMemo, useState } from "react";
 import { useFieldArray, useForm } from "react-hook-form";

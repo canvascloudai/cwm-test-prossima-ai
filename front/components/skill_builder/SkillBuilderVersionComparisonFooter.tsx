@@ -1,8 +1,8 @@
 import { getDefaultMCPAction } from "@app/components/shared/tools_picker/formDefaults";
-import type { SkillBuilderFormData } from "@app/components/skill_builder/skillBuilderFormSchema";
 import { useSkillVersionComparisonContext } from "@app/components/skill_builder/SkillBuilderVersionContext";
-import { Button, ReverseLeft, Separator } from "@dust-tt/sparkle";
+import type { SkillBuilderFormData } from "@app/components/skill_builder/skillBuilderFormSchema";
 import { useLingui } from "@lingui/react/macro";
+import { Button, ReverseLeft, Separator } from "@uday-tt/sparkle";
 import { useFormContext, useFormState } from "react-hook-form";
 
 export function SkillBuilderVersionComparisonFooter() {

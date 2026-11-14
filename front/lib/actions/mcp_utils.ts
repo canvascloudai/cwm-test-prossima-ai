@@ -43,9 +43,9 @@ import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import { assertNever } from "@app/types/shared/utils/assert_never";
 import { hasNullUnicodeCharacter } from "@app/types/shared/utils/string_utils";
-// oxlint-disable-next-line dust/enforceClientTypesInPublicApi -- existing usage
-import { isSupportedImageContentType } from "@dust-tt/client";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+// oxlint-disable-next-line uday/enforceClientTypesInPublicApi -- existing usage
+import { isSupportedImageContentType } from "@uday-tt/client";
 import assert from "assert";
 import { basename, extname } from "path";
 

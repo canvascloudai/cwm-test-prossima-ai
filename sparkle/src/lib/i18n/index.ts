@@ -1,4 +1,4 @@
-// Entry point of `@dust-tt/sparkle/i18n`. The provider loads sparkle's catalogs itself; apps
+// Entry point of `@uday-tt/sparkle/i18n`. The provider loads sparkle's catalogs itself; apps
 // preload a locale to switch to it in the same render as their own messages.
 export { preloadSparkleLocale } from "@sparkle/lib/i18n/catalogs";
 export {

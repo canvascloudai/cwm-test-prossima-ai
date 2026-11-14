@@ -14,7 +14,7 @@ A standalone Rust filesystem service: RocksDB owns filesystem state, tonic serve
 
 ## Build and test
 
-**Run builds, correctness checks and benchmarks on GCP in project `dust-dev`.** Local work is limited to editing, upload preparation, orchestration and reviewing exported evidence. Linux requires Rust, Clang/libclang, CMake, a C++ compiler and FUSE 3 with `/dev/fuse`.
+**Run builds, correctness checks and benchmarks on GCP in project `uday-dev`.** Local work is limited to editing, upload preparation, orchestration and reviewing exported evidence. Linux requires Rust, Clang/libclang, CMake, a C++ compiler and FUSE 3 with `/dev/fuse`.
 
 Run from this directory on the GCP VM:
 

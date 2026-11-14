@@ -1,14 +1,14 @@
 import type { ConversationError } from "@app/types/assistant/conversation";
 import { isAPIErrorResponse } from "@app/types/error";
 import { safeParseJSON } from "@app/types/shared/utils/json_utils";
+import { useLingui } from "@lingui/react/macro";
 import {
   AlertCircle,
   Button,
   Icon,
   LinkWrapper,
   LogIn01,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import type { ComponentType } from "react";
 
 interface ConversationErrorProps {

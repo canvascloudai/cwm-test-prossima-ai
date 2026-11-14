@@ -41,7 +41,7 @@ export async function getMCPServerViewsForGlobalAgents(
   auth: Authenticator,
   variant: AgentFetchVariant
 ): Promise<MCPServerViewsForGlobalAgentsMap> {
-  // The light variant still resolves the `agent_memory` view, read-only: `dust`'s instructions
+  // The light variant still resolves the `agent_memory` view, read-only: `uday`'s instructions
   // depend on it, and light configurations must carry the same instructions as full ones.
   const viewsByName =
     variant === "full"
@@ -108,10 +108,10 @@ export function _getDefaultWebActionsForGlobalAgent({
       childAgentId: null,
       additionalConfiguration: {},
       timeFrame: null,
-      dustAppConfiguration: null,
+      udayAppConfiguration: null,
       jsonSchema: null,
       secretName: null,
-      dustProject: null,
+      udayProject: null,
     },
   ];
 }
@@ -144,10 +144,10 @@ export function _getToolsetsToolsConfiguration({
       childAgentId: null,
       additionalConfiguration: {},
       timeFrame: null,
-      dustAppConfiguration: null,
+      udayAppConfiguration: null,
       jsonSchema: null,
       secretName: null,
-      dustProject: null,
+      udayProject: null,
     },
   ];
 }
@@ -178,10 +178,10 @@ export function _getAgentRouterToolsConfiguration({
       childAgentId: null,
       additionalConfiguration: {},
       timeFrame: null,
-      dustAppConfiguration: null,
+      udayAppConfiguration: null,
       jsonSchema: null,
       secretName: null,
-      dustProject: null,
+      udayProject: null,
     },
   ];
 }

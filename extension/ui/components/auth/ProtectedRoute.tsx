@@ -1,6 +1,5 @@
 import { UserLocaleSync } from "@app/components/app/UserLocaleSync";
 import { CommandPaletteProvider } from "@app/components/command_palette/CommandPaletteContext";
-import { cn, Spinner } from "@dust-tt/sparkle";
 import { usePlatform } from "@extension/shared/context/PlatformContext";
 import type { RouteChangeMesssage } from "@extension/shared/messages";
 import { useExtensionAuth } from "@extension/ui/components/auth/AuthProvider";
@@ -8,6 +7,7 @@ import { ExtensionCommandPalette } from "@extension/ui/components/command_palett
 import { ExtensionClientSideMCPServerProvider } from "@extension/ui/components/conversation/ExtensionClientSideMCPServerProvider";
 import { ExtensionInputBarProvider } from "@extension/ui/components/conversation/ExtensionInputBarProvider";
 import { ExtensionQuickActionsProvider } from "@extension/ui/components/quick_actions/ExtensionQuickActionsProvider";
+import { cn, Spinner } from "@uday-tt/sparkle";
 import { useCallback, useEffect, useState } from "react";
 import { Outlet, useNavigate } from "react-router-dom";
 

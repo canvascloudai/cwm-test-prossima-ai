@@ -104,7 +104,7 @@ function assertValidRunUsage(usage: RunUsageForAttribution): void {
   }
 }
 
-/** Converts provider cost into millionths of a Dust credit. */
+/** Converts provider cost into millionths of a Uday credit. */
 function creditAmountMicroFromCostMicroUsd(costMicroUsd: number): number {
   return Math.round(
     (costMicroUsd * MICRO_CREDITS_PER_CREDIT) /

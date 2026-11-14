@@ -5,6 +5,7 @@ import {
 } from "@app/lib/swr/agent_memories";
 import type { AgentConfigurationType } from "@app/types/assistant/agent";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Card,
   CardActionButton,
@@ -17,8 +18,7 @@ import {
   Page,
   Spinner,
   Trash01,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useState } from "react";
 
 type DeleteMemoryDialogProps = {

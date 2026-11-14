@@ -200,7 +200,7 @@ export const PEOPLE: Record<string, TeamMember> = {
     name: "Faateh Dhillon",
     title: "Senior Account Executive",
     image: "https://ca.slack-edge.com/T050RH73H9P-U093VA8B7E0-e078a8e04a44-512",
-    github: "https://github.com/faateh-dust",
+    github: "https://github.com/faateh-uday",
     linkedIn: "https://www.linkedin.com/in/faatehalidhillon",
   },
   lauriane: {
@@ -285,7 +285,7 @@ export const PEOPLE: Record<string, TeamMember> = {
     title: "AI Deployment Strategist",
     image: "https://avatars.githubusercontent.com/u/235716301?v=4",
     linkedIn: "https://www.linkedin.com/in/gianna-gard/",
-    github: "https://github.com/giga-dust",
+    github: "https://github.com/giga-uday",
   },
   margherita: {
     name: "Margherita Zama",
@@ -306,7 +306,7 @@ export const PEOPLE: Record<string, TeamMember> = {
     title: "Account Executive",
     image: "https://ca.slack-edge.com/T050RH73H9P-U09SB8Q2DU6-65b85b4b1f83-72",
     linkedIn: "https://www.linkedin.com/in/nsiegle/",
-    github: "https://github.com/nicdust",
+    github: "https://github.com/nicuday",
   },
   bmurray: {
     name: "Bruno Murray",
@@ -411,7 +411,7 @@ export const PEOPLE: Record<string, TeamMember> = {
     title: "Growth Marketing",
     image: "https://avatars.githubusercontent.com/u/259041606?v=4",
     linkedIn: "https://www.linkedin.com/in/martin-boudon/",
-    github: "https://github.com/martindust",
+    github: "https://github.com/martinuday",
   },
   akabbadj: {
     name: "Ali Kabbadj",
@@ -439,7 +439,7 @@ export const PEOPLE: Record<string, TeamMember> = {
     title: "Account Executive",
     image: "https://avatars.githubusercontent.com/u/265247911?v=4",
     linkedIn: "https://www.linkedin.com/in/simon-bernat-5a5604156/",
-    github: "https://github.com/simon-dust",
+    github: "https://github.com/simon-uday",
   },
   lacuna: {
     name: "Lilibeth Acuña",
@@ -523,7 +523,7 @@ export const PEOPLE: Record<string, TeamMember> = {
     title: "Support Engineer",
     image: "https://ca.slack-edge.com/T050RH73H9P-U0B8T316E87-cfa841a9b6b9-512",
     linkedIn: "https://www.linkedin.com/in/tarishisingh",
-    github: "https://github.com/tarishi-dust",
+    github: "https://github.com/tarishi-uday",
   },
   janethgermann: {
     name: "Janet Gehrmann",

@@ -6,7 +6,7 @@ import {
   oauthFinalizeNonceCookieName,
   oauthFinalizeNonceCookieOptions,
 } from "@app/lib/api/oauth/finalize_binding";
-import { isTrustedDustOpenerOrigin } from "@app/lib/oauth/opener_origin";
+import { isTrustedUdayOpenerOrigin } from "@app/lib/oauth/opener_origin";
 import type { GetOAuthSetupResponseBody } from "@app/types/api/oauth";
 import {
   ExtraConfigTypeSchema,
@@ -29,8 +29,8 @@ const SetupQuerySchema = z.object({
   extraConfig: z.string().optional(),
   openerOrigin: z
     .string()
-    .refine(isTrustedDustOpenerOrigin, {
-      message: "must be an explicitly trusted Dust origin",
+    .refine(isTrustedUdayOpenerOrigin, {
+      message: "must be an explicitly trusted Uday origin",
     })
     .optional(),
 });

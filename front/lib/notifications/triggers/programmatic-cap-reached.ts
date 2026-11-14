@@ -1,5 +1,5 @@
 import type { Authenticator } from "@app/lib/auth";
-import { DustError } from "@app/lib/error";
+import { UdayError } from "@app/lib/error";
 import { getNovuClient } from "@app/lib/notifications/novu-client";
 import { PROGRAMMATIC_CAP_REACHED_TRIGGER_ID } from "@app/types/notification_preferences";
 import type { Result } from "@app/types/shared/result";
@@ -56,7 +56,7 @@ export async function triggerProgrammaticCapReachedNotifications(
     reason: ProgrammaticCapNotificationReason;
     idempotencyKey: string;
   }
-): Promise<Result<void, DustError<"internal_error">>> {
+): Promise<Result<void, UdayError<"internal_error">>> {
   if (admins.length === 0) {
     return new Ok(undefined);
   }
@@ -91,7 +91,7 @@ export async function triggerProgrammaticCapReachedNotifications(
         .map(({ error }) => error?.join("; "))
         .join("; ");
       return new Err(
-        new DustError(
+        new UdayError(
           "internal_error",
           `Failed to trigger programmatic cap reached notification: ${eventErrors}`
         )
@@ -99,7 +99,7 @@ export async function triggerProgrammaticCapReachedNotifications(
     }
   } catch (err) {
     return new Err(
-      new DustError(
+      new UdayError(
         "internal_error",
         `Failed to trigger programmatic cap reached notification: ${normalizeError(err).message}`
       )

@@ -68,7 +68,7 @@ app.get(
 
     let auth = ctx.get("auth");
     if (workspaceId) {
-      auth = await Authenticator.fromDustSuperUser({
+      auth = await Authenticator.fromUdaySuperUser({
         user: auth.user(),
         wId: workspaceId,
         pokePrincipal: auth.getPokePrincipal(),

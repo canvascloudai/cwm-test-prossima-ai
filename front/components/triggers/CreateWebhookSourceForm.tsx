@@ -6,6 +6,9 @@ import {
 } from "@app/lib/triggers/webhooks";
 import type { WebhookProvider } from "@app/types/triggers/webhooks";
 import type { LightWorkspaceType } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg, plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   ChevronDown,
@@ -24,10 +27,7 @@ import {
   SliderToggle,
   TextArea,
   XClose,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg, plural } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import type { useForm } from "react-hook-form";
 import { Controller, useWatch } from "react-hook-form";
 import { z } from "zod";
@@ -330,7 +330,7 @@ export function CreateWebhookSourceFormContent({
                           <Button
                             label={field.value}
                             variant="outline"
-                            // oxlint-disable-next-line dust/noCssImportant -- legacy [no-css-important]
+                            // oxlint-disable-next-line uday/noCssImportant -- legacy [no-css-important]
                             className="mt-0!"
                             icon={ChevronDown}
                           />

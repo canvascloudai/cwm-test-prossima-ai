@@ -1,5 +1,5 @@
 import type { Authenticator } from "@app/lib/auth";
-import { DustError } from "@app/lib/error";
+import { UdayError } from "@app/lib/error";
 import { GroupPermissionResource } from "@app/lib/resources/group_permission_resource";
 import { GroupResource } from "@app/lib/resources/group_resource";
 import { MembershipResource } from "@app/lib/resources/membership_resource";
@@ -22,7 +22,7 @@ export async function createGroup(
 ) {
   if (managerIds.length > 0 && !auth.isManager()) {
     return new Err(
-      new DustError(
+      new UdayError(
         "unauthorized",
         "Only workspace admins and managers can appoint group managers."
       )
@@ -39,7 +39,7 @@ export async function createGroup(
     memberships.length !== managers.length
   ) {
     return new Err(
-      new DustError(
+      new UdayError(
         "user_not_found",
         "All group managers must be active workspace members."
       )

@@ -242,7 +242,7 @@ function buildMessageConsumptionDetails({
 export function buildLatestAvailableMessageConsumptionDetails({
   actions,
   billedCredits,
-  dustRunIds,
+  udayRunIds,
   items,
   runs,
   toolDetailsOverridesByActionModelId,
@@ -251,7 +251,7 @@ export function buildLatestAvailableMessageConsumptionDetails({
 }: {
   actions: AgentMCPActionResource[];
   billedCredits: number | null;
-  dustRunIds: string[];
+  udayRunIds: string[];
   items: AgentMessageConsumptionItemResource[];
   runs: RunResource[];
   toolDetailsOverridesByActionModelId?: ReadonlyMap<
@@ -264,7 +264,7 @@ export function buildLatestAvailableMessageConsumptionDetails({
   const allocationResult = buildLatestMessageConsumptionAllocation({
     actions,
     billedCredits,
-    dustRunIds,
+    udayRunIds,
     hasUnbilledExecution: false,
     items,
     runs,

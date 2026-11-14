@@ -19,7 +19,7 @@ vi.mock("@app/lib/swr/oauth", () => ({
   useFinalize: () => mocks.doFinalize,
 }));
 
-vi.mock("@dust-tt/sparkle", () => ({
+vi.mock("@uday-tt/sparkle", () => ({
   Spinner: () => <div role="status" />,
 }));
 
@@ -42,8 +42,8 @@ describe("OAuthFinalizePage postMessage target origin", () => {
       configurable: true,
       value: {
         ...originalLocation,
-        origin: "https://app.dust.tt",
-        href: "https://app.dust.tt/oauth/github/finalize",
+        origin: "https://uday.prossimatech.com",
+        href: "https://uday.prossimatech.com/oauth/github/finalize",
       },
     });
     vi.spyOn(window, "close").mockImplementation(() => undefined);
@@ -67,8 +67,8 @@ describe("OAuthFinalizePage postMessage target origin", () => {
       configurable: true,
       value: {
         ...window.location,
-        origin: "https://app.dust.tt",
-        href: "https://app.dust.tt/oauth/github/finalize",
+        origin: "https://uday.prossimatech.com",
+        href: "https://uday.prossimatech.com/oauth/github/finalize",
         assign,
       },
     });
@@ -89,7 +89,7 @@ describe("OAuthFinalizePage postMessage target origin", () => {
     expect(postMessage).not.toHaveBeenCalled();
   });
 
-  it("posts to a legitimate Dust opener origin and omits connection metadata", async () => {
+  it("posts to a legitimate Uday opener origin and omits connection metadata", async () => {
     mocks.doFinalize.mockResolvedValue(
       new Ok({
         type: "finalized",
@@ -99,7 +99,7 @@ describe("OAuthFinalizePage postMessage target origin", () => {
           provider: "github",
           status: "finalized",
           metadata: {
-            opener_origin: "https://dust.tt",
+            opener_origin: "https://uday.prossimatech.com",
             workspace_id: "w_1",
             user_id: "user_1",
           },
@@ -126,7 +126,7 @@ describe("OAuthFinalizePage postMessage target origin", () => {
           metadata: {},
         },
       },
-      "https://dust.tt"
+      "https://uday.prossimatech.com"
     );
   });
 
@@ -163,7 +163,7 @@ describe("OAuthFinalizePage postMessage target origin", () => {
           metadata: {},
         }),
       }),
-      "https://app.dust.tt"
+      "https://uday.prossimatech.com"
     );
     expect(postMessage.mock.calls[0][1]).not.toBe("https://attacker.example");
   });
@@ -183,7 +183,7 @@ describe("OAuthFinalizePage postMessage target origin", () => {
 
     expect(postMessage).toHaveBeenCalledWith(
       { type: "connection_finalized", apiError, provider: "github" },
-      "https://app.dust.tt"
+      "https://uday.prossimatech.com"
     );
   });
 });

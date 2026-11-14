@@ -6,7 +6,7 @@ import {
   DropdownMenuSearchbar,
   DropdownMenuTrigger,
   File02,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import { useMemo, useState, type ReactNode } from "react";
 
 import type { DataSource } from "../data/types";

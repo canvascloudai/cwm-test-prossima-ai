@@ -5,6 +5,9 @@ import type {
   PlanType,
 } from "@app/types/plan";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg, plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Attachment01,
   Icon,
@@ -14,15 +17,12 @@ import {
   SheetContent,
   SheetHeader,
   SheetTitle,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg, plural } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 
 type Translate = (descriptor: MessageDescriptor) => string;
 
 const PROGRAMMATIC_USAGE_URL =
-  "https://dust-tt.notion.site/Programmatic-usage-at-Dust-2b728599d94181ceb124d8585f794e2e";
+  "https://uday-tt.notion.site/Programmatic-usage-at-Uday-2b728599d94181ceb124d8585f794e2e";
 
 // The per-seat fair-use limit for a plan: if the plan sets maxAwuCredits it's a
 // credit limit, otherwise it's a max number of messages.
@@ -165,18 +165,18 @@ function getFairUseContent(t: Translate, seatLimit?: FairUseSeatLimit): string {
   return `
 # **${t(msg`Fair use principles for user seats`)}**
 
-${t(msg`Each user seat at Dust is tied to a specific human user, and is destined to be used by that person only, for the purposes of typing and sending messages manually (as opposed to using programmatic methods such as scripts, API calls, etc. which is covered separately).`)}
+${t(msg`Each user seat at Uday is tied to a specific human user, and is destined to be used by that person only, for the purposes of typing and sending messages manually (as opposed to using programmatic methods such as scripts, API calls, etc. which is covered separately).`)}
 
 ${t(msg`To prevent abuse, a "fair use" limit applies to each user seat.`)} ${limitLine}
 
 ${t(msg`This limit should be understood as a way to prevent abuse, not as an allowed quota.`)} ${t(msg`In particular, it is considered unfair to share a single seat between multiple people.`)}
 
 ___
-# **${t(msg`Can messages be sent programmatically with Dust?`)}**
+# **${t(msg`Can messages be sent programmatically with Uday?`)}**
 
 ${t(msg`Yes, and this usage is encouraged.`)} ${t(msg`However, such messages are not covered by individual user seats and fair use limits, and are billed separately.`)}
 
-${t(msg`Dust plans already include monthly credits for programmatic usage, and more credits can be purchased if needed, see [Programmatic usage at Dust](${PROGRAMMATIC_USAGE_URL}).`)}
+${t(msg`Uday plans already include monthly credits for programmatic usage, and more credits can be purchased if needed, see [Programmatic usage at Uday](${PROGRAMMATIC_USAGE_URL}).`)}
 
 `;
 }
@@ -199,7 +199,7 @@ export function FairUsageModal({
       <SheetContent>
         <SheetHeader>
           <SheetTitle>
-            <Trans>Dust's fair use policy</Trans>
+            <Trans>Uday's fair use policy</Trans>
           </SheetTitle>
         </SheetHeader>
         <SheetContainer>

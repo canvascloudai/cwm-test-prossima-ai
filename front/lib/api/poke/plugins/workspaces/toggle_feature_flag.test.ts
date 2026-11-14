@@ -1,7 +1,7 @@
 import { autoInternalMCPServerNameToSId } from "@app/lib/actions/mcp_helper";
 import { toggleFeatureFlagPlugin } from "@app/lib/api/poke/plugins/workspaces/toggle_feature_flag";
 import { Authenticator } from "@app/lib/auth";
-import { DUST_COMPANY_PLAN_CODE } from "@app/lib/plans/plan_codes";
+import { UDAY_COMPANY_PLAN_CODE } from "@app/lib/plans/plan_codes";
 import { FeatureFlagResource } from "@app/lib/resources/feature_flag_resource";
 import { MCPServerViewResource } from "@app/lib/resources/mcp_server_view_resource";
 import { PlanFactory } from "@app/tests/utils/PlanFactory";
@@ -13,16 +13,16 @@ import {
 } from "@app/types/shared/feature_flags";
 import { describe, expect, it, vi } from "vitest";
 
-function findFeatureFlagByDustOnlyStatus(dustOnly: boolean) {
+function findFeatureFlagByUdayOnlyStatus(udayOnly: boolean) {
   const feature = WHITELISTABLE_FEATURES.find(
     (feature) =>
-      (WHITELISTABLE_FEATURES_CONFIG[feature].stage === "dust_only") ===
-      dustOnly
+      (WHITELISTABLE_FEATURES_CONFIG[feature].stage === "uday_only") ===
+      udayOnly
   );
 
   if (!feature) {
     throw new Error(
-      `Expected at least one ${dustOnly ? "Dust-only" : "non-Dust-only"} feature flag.`
+      `Expected at least one ${udayOnly ? "Uday-only" : "non-Uday-only"} feature flag.`
     );
   }
 
@@ -31,7 +31,7 @@ function findFeatureFlagByDustOnlyStatus(dustOnly: boolean) {
 
 describe("toggleFeatureFlagPlugin.execute", () => {
   it("ensures auto MCP server views when enabling a feature flag", async () => {
-    const plan = await PlanFactory.enterprise(DUST_COMPANY_PLAN_CODE);
+    const plan = await PlanFactory.enterprise(UDAY_COMPANY_PLAN_CODE);
     const workspace = await WorkspaceFactory.fromPlan(plan);
     const auth = await Authenticator.internalAdminForWorkspace(workspace.sId);
     await SpaceFactory.defaults(auth);
@@ -110,13 +110,13 @@ describe("toggleFeatureFlagPlugin.execute", () => {
     expect(globalViewAfterReenable?.sId).toBe(globalViewAfterEnable?.sId);
   });
 
-  it("rejects enabling Dust-only feature flags on other plans", async () => {
+  it("rejects enabling Uday-only feature flags on other plans", async () => {
     const workspace = await WorkspaceFactory.basic();
     const auth = await Authenticator.internalAdminForWorkspace(workspace.sId);
-    const dustOnlyFeature = findFeatureFlagByDustOnlyStatus(true);
+    const udayOnlyFeature = findFeatureFlagByUdayOnlyStatus(true);
 
     const result = await toggleFeatureFlagPlugin.execute(auth, null, {
-      features: [dustOnlyFeature],
+      features: [udayOnlyFeature],
     });
 
     expect(result.isErr()).toBe(true);
@@ -124,61 +124,61 @@ describe("toggleFeatureFlagPlugin.execute", () => {
       throw new Error("Expected enabling the feature flag to fail.");
     }
     expect(result.error.message).toContain(
-      "Dust-only feature flags can only be enabled on Dust or Friends & Family plans."
+      "Uday-only feature flags can only be enabled on Uday or Friends & Family plans."
     );
     await expect(
-      FeatureFlagResource.isEnabledForWorkspace(workspace, dustOnlyFeature)
+      FeatureFlagResource.isEnabledForWorkspace(workspace, udayOnlyFeature)
     ).resolves.toBe(false);
   });
 
-  it("allows enabling Dust-only feature flags on Friends & Family plans", async () => {
+  it("allows enabling Uday-only feature flags on Friends & Family plans", async () => {
     const plan = await PlanFactory.enterprise("FREE_FRIENDSAMILY");
     const workspace = await WorkspaceFactory.fromPlan(plan);
     const auth = await Authenticator.internalAdminForWorkspace(workspace.sId);
-    const dustOnlyFeature = findFeatureFlagByDustOnlyStatus(true);
+    const udayOnlyFeature = findFeatureFlagByUdayOnlyStatus(true);
 
     const result = await toggleFeatureFlagPlugin.execute(auth, null, {
-      features: [dustOnlyFeature],
+      features: [udayOnlyFeature],
     });
 
     expect(result.isOk()).toBe(true);
     await expect(
-      FeatureFlagResource.isEnabledForWorkspace(workspace, dustOnlyFeature)
+      FeatureFlagResource.isEnabledForWorkspace(workspace, udayOnlyFeature)
     ).resolves.toBe(true);
   });
 
-  it("allows enabling Dust-only feature flags on any plan in development", async () => {
+  it("allows enabling Uday-only feature flags on any plan in development", async () => {
     vi.stubEnv("IS_DEVELOPMENT", "true");
     try {
       const workspace = await WorkspaceFactory.basic();
       const auth = await Authenticator.internalAdminForWorkspace(workspace.sId);
-      const dustOnlyFeature = findFeatureFlagByDustOnlyStatus(true);
+      const udayOnlyFeature = findFeatureFlagByUdayOnlyStatus(true);
 
       const result = await toggleFeatureFlagPlugin.execute(auth, null, {
-        features: [dustOnlyFeature],
+        features: [udayOnlyFeature],
       });
 
       expect(result.isOk()).toBe(true);
       await expect(
-        FeatureFlagResource.isEnabledForWorkspace(workspace, dustOnlyFeature)
+        FeatureFlagResource.isEnabledForWorkspace(workspace, udayOnlyFeature)
       ).resolves.toBe(true);
     } finally {
       vi.unstubAllEnvs();
     }
   });
 
-  it("allows enabling non-Dust-only feature flags on other plans", async () => {
+  it("allows enabling non-Uday-only feature flags on other plans", async () => {
     const workspace = await WorkspaceFactory.basic();
     const auth = await Authenticator.internalAdminForWorkspace(workspace.sId);
-    const nonDustOnlyFeature = findFeatureFlagByDustOnlyStatus(false);
+    const nonUdayOnlyFeature = findFeatureFlagByUdayOnlyStatus(false);
 
     const result = await toggleFeatureFlagPlugin.execute(auth, null, {
-      features: [nonDustOnlyFeature],
+      features: [nonUdayOnlyFeature],
     });
 
     expect(result.isOk()).toBe(true);
     await expect(
-      FeatureFlagResource.isEnabledForWorkspace(workspace, nonDustOnlyFeature)
+      FeatureFlagResource.isEnabledForWorkspace(workspace, nonUdayOnlyFeature)
     ).resolves.toBe(true);
   });
 });

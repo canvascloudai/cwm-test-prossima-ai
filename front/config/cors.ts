@@ -1,36 +1,36 @@
 const STATIC_ALLOWED_ORIGINS = [
   // Front edge.
-  "https://front-edge.dust.tt",
-  "https://eu.front-edge.dust.tt",
+  "https://uday.prossimatech.com",
+  "https://uday.prossimatech.com",
   // Marketing edge.
-  "https://marketing-edge.dust.tt",
+  "https://marketing-edge.uday.prossimatech.com",
   // Front extension.
-  "https://front-ext.dust.tt",
+  "https://front-ext.uday.prossimatech.com",
   // Chrome extension.
   "chrome-extension://okjldflokifdjecnhbmkdanjjbnmlihg",
   "chrome-extension://fnkfcndbgingjcbdhaofkcnhcjpljhdn",
   // Documentation website.
-  "https://docs.dust.tt",
+  "https://uday.prossimatech.com/docs",
   // Microsoft Power Automate.
   "https://make.powerautomate.com",
-  "https://office-addins.dust.tt",
+  "https://office-addins.uday.prossimatech.com",
   // Poke SPA (backoffice).
-  "https://poke.dust.tt",
+  "https://poke.uday.prossimatech.com",
   // Main app (front-spa).
-  "https://app.dust.tt",
+  "https://uday.prossimatech.com",
   // Next.js server (landing page, OAuth, API routes).
-  "https://dust.tt",
-  "https://eu.dust.tt",
-  "https://eu2.dust.tt",
+  "https://uday.prossimatech.com",
+  "https://uday.prossimatech.com",
+  "https://eu2.uday.prossimatech.com",
   // Marketing edge (standalone marketing Next.js app).
-  "https://marketing-edge.dust.tt",
+  "https://marketing-edge.uday.prossimatech.com",
 ] as const;
 
 const ALLOWED_ORIGIN_PATTERNS = [
   // Zendesk domains
   new RegExp("^https://.+\\.zendesk\\.com$"),
-  // Staging apps - allow all builds from *.preview.dust.tt .
-  new RegExp("^https://.*\\.preview\\.dust\\.tt$"),
+  // Staging apps - allow all builds from *.preview.uday.prossimatech.com .
+  new RegExp("^https://.*\\.preview\\.uday\\.tt$"),
   // Firefox Internal UUID is not stable, allow all moz-extension origins.
   new RegExp("^moz-extension://"),
 ] as const;
@@ -46,7 +46,7 @@ export function isAllowedOrigin(origin: string): boolean {
 
 /**
  * @cc [owner:flvndvd,label:api] conditional-file-write-preflight
- * Browser preflights MUST allow X-Dust-If-Revision-Match for revision-checked file saves.
+ * Browser preflights MUST allow X-Uday-If-Revision-Match for revision-checked file saves.
  */
 export const ALLOWED_HEADERS = [
   "authorization",
@@ -54,8 +54,8 @@ export const ALLOWED_HEADERS = [
   "mcp-protocol-version",
   "mcp-session-id",
   "x-commit-hash",
-  "x-dust-extension-version",
-  "x-dust-if-revision-match",
+  "x-uday-extension-version",
+  "x-uday-if-revision-match",
   "x-build-date",
   "x-hackerone-research",
   "x-request-origin",

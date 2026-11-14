@@ -84,7 +84,7 @@ function detectServerImportsPlugin(): Plugin {
     // The blake3-dependent functions (generateRandomModelSId, generateSecureSecret) have been
     // moved to string_ids_server.ts which is not imported from the SPA.
     "front/lib/resources/string_ids.ts",
-    // run.ts uses fs/path for Dust app execution. Only imported transitively, never called in SPA.
+    // run.ts uses fs/path for Uday app execution. Only imported transitively, never called in SPA.
     "fs",
     "path",
     // Buffer is used by sdks/js (client.esm.js) for file download. Shimmed via globalThis.Buffer in HTML.
@@ -315,7 +315,7 @@ export default defineConfig(({ mode }) => {
       port: appDefinition.port,
       host: true,
       allowedHosts: ["host.docker.internal"],
-      // No proxy - client calls API directly using VITE_DUST_API_URL.
+      // No proxy - client calls API directly using VITE_UDAY_API_URL.
       fs: {
         // Allow serving files from the front directory (for shared code)
         allow: [
@@ -351,9 +351,9 @@ export default defineConfig(({ mode }) => {
           find: "@app",
           replacement: path.resolve(__dirname, "../front"),
         },
-        // @dust-tt/front maps to the front workspace
+        // @uday-tt/front maps to the front workspace
         {
-          find: "@dust-tt/front",
+          find: "@uday-tt/front",
           replacement: path.resolve(__dirname, "../front"),
         },
         // Resolve SDK dependencies from root node_modules (hoisted by npm workspaces)

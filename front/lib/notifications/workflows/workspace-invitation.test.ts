@@ -18,9 +18,9 @@ describe("buildWorkspaceInvitationEmailCopy", () => {
       payload
     );
 
-    expect(fr.subject).toBe("[Dust] Ada vous invite à rejoindre Acme");
+    expect(fr.subject).toBe("[Uday] Ada vous invite à rejoindre Acme");
     expect(fr.actionLabel).toBe("Accepter l’invitation");
-    expect(en.subject).toBe("[Dust] Ada invited you to join Acme");
+    expect(en.subject).toBe("[Uday] Ada invited you to join Acme");
   });
 
   it("uses the reminder copy without naming the inviter", async () => {
@@ -29,6 +29,6 @@ describe("buildWorkspaceInvitationEmailCopy", () => {
       { workspaceName: "Acme", inviterName: null, isReminder: true }
     );
 
-    expect(en.subject).toBe("[Dust] Reminder: you're invited to join Acme");
+    expect(en.subject).toBe("[Uday] Reminder: you're invited to join Acme");
   });
 });

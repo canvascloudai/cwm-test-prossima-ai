@@ -4,15 +4,15 @@ import { PodSettingsGeneralTab } from "@app/components/pod/settings/PodSettingsG
 import { PodSettingsParticipantsTab } from "@app/components/pod/settings/PodSettingsParticipantsTab";
 import type { RichSpaceType } from "@app/types/api/spaces";
 import type { LightWorkspaceType } from "@app/types/user";
+import { msg } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   ContentMessage,
   Tabs,
   TabsContent,
   TabsList,
   TabsTrigger,
-} from "@dust-tt/sparkle";
-import { msg } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useState } from "react";
 
 const POD_SETTINGS_TABS = [

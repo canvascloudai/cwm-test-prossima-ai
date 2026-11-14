@@ -58,7 +58,7 @@ describe("isStaleMirroredDefaultAgentParam", () => {
   });
 
   it("treats null and a concrete id as a default change for a mirrored null-era param", () => {
-    // Workspace/pod default unset (null → @dust fallback elsewhere) then set.
+    // Workspace/pod default unset (null → @Uday fallback elsewhere) then set.
     expect(
       isStaleMirroredDefaultAgentParam({
         agentSearchParam: null,

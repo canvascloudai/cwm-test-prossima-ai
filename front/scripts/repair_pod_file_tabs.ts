@@ -19,7 +19,7 @@
  * The script is intentionally scoped to one Pod and is dry-run by default.
  */
 
-import { DustFileSystem } from "@app/lib/api/file_system";
+import { UdayFileSystem } from "@app/lib/api/file_system";
 import { Authenticator } from "@app/lib/auth";
 import { ProjectMetadataResource } from "@app/lib/resources/project_metadata_resource";
 import { SpaceResource } from "@app/lib/resources/space_resource";
@@ -287,7 +287,7 @@ makeScript(
       return;
     }
 
-    const fsResult = await DustFileSystem.forPod(auth, pod);
+    const fsResult = await UdayFileSystem.forPod(auth, pod);
     if (fsResult.isErr()) {
       throw new Error(
         `Failed to initialize Pod file system: ${fsResult.error.message}`

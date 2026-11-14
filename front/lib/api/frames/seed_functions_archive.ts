@@ -52,7 +52,7 @@ export async function seedFramePublicationFunctionsArchive(
       timeoutMs: SEED_TIMEOUT_MS,
       user: "agent-proxied",
       envVars: {
-        DUST_FUNCTIONS_DIR: functionsDirectory,
+        UDAY_FUNCTIONS_DIR: functionsDirectory,
       },
     });
     if (execResult.isErr()) {

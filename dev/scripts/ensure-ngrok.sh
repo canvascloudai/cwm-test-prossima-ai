@@ -8,7 +8,7 @@
 # Soft-fails when auth is missing.
 set -euo pipefail
 
-DUST_DEV_SCRIPT_NAME=ensure-ngrok
+UDAY_DEV_SCRIPT_NAME=ensure-ngrok
 # shellcheck source=dev/scripts/common.sh
 source "$(dirname "$0")/common.sh"
 # shellcheck source=dev/scripts/env.sh
@@ -17,27 +17,27 @@ source "$(dirname "$0")/env.sh"
 NGROK_API_URL="${NGROK_API_URL:-http://127.0.0.1:4040}"
 NGROK_FRONT_ADDR="${NGROK_FRONT_ADDR:-http://localhost:3000}"
 NGROK_VIZ_ADDR="${NGROK_VIZ_ADDR:-http://localhost:3007}"
-SBX_DEV_FRONT_URL_FILE="${SBX_DEV_FRONT_URL_FILE:-${DUST_INFRA_LOG_DIR}/sbx-dev-front-url}"
-SBX_DEV_VIZ_URL_FILE="${SBX_DEV_VIZ_URL_FILE:-${DUST_INFRA_LOG_DIR}/sbx-dev-viz-url}"
-NGROK_LOG_FILE="${DUST_INFRA_LOG_DIR}/ngrok.log"
-NGROK_PID_FILE="${DUST_INFRA_LOG_DIR}/ngrok.pid"
-NGROK_CONFIG_FILE="${NGROK_CONFIG_FILE:-${DUST_INFRA_LOG_DIR}/ngrok-dust-dev.yml}"
-NGROK_DEV_ID_FILE="${NGROK_DEV_ID_FILE:-${DUST_INFRA_LOG_DIR}/ngrok-dev-id}"
+SBX_DEV_FRONT_URL_FILE="${SBX_DEV_FRONT_URL_FILE:-${UDAY_INFRA_LOG_DIR}/sbx-dev-front-url}"
+SBX_DEV_VIZ_URL_FILE="${SBX_DEV_VIZ_URL_FILE:-${UDAY_INFRA_LOG_DIR}/sbx-dev-viz-url}"
+NGROK_LOG_FILE="${UDAY_INFRA_LOG_DIR}/ngrok.log"
+NGROK_PID_FILE="${UDAY_INFRA_LOG_DIR}/ngrok.pid"
+NGROK_CONFIG_FILE="${NGROK_CONFIG_FILE:-${UDAY_INFRA_LOG_DIR}/ngrok-uday-dev.yml}"
+NGROK_DEV_ID_FILE="${NGROK_DEV_ID_FILE:-${UDAY_INFRA_LOG_DIR}/ngrok-dev-id}"
 # Paid / team accounts get *.ngrok.app; override only if you need a different pool.
 NGROK_DOMAIN_SUFFIX="${NGROK_DOMAIN_SUFFIX:-ngrok.app}"
 
-mkdir -p "${DUST_INFRA_LOG_DIR}"
+mkdir -p "${UDAY_INFRA_LOG_DIR}"
 
 ngrok_agent_up() {
   curl -sf "${NGROK_API_URL}/api/tunnels" >/dev/null 2>&1
 }
 
 front_endpoint_url() {
-  printf 'https://dust-dev-front-%s.%s' "$1" "${NGROK_DOMAIN_SUFFIX}"
+  printf 'https://uday-dev-front-%s.%s' "$1" "${NGROK_DOMAIN_SUFFIX}"
 }
 
 viz_endpoint_url() {
-  printf 'https://dust-dev-viz-%s.%s' "$1" "${NGROK_DOMAIN_SUFFIX}"
+  printf 'https://uday-dev-viz-%s.%s' "$1" "${NGROK_DOMAIN_SUFFIX}"
 }
 
 write_ngrok_config() {
@@ -184,7 +184,7 @@ wait_for_url() {
   local tunnel_name="$4"
   local preferred_url="${5:-}"
   local attempt=0
-  local max_attempts="${DUST_NGROK_WAIT_SECONDS:-30}"
+  local max_attempts="${UDAY_NGROK_WAIT_SECONDS:-30}"
   local url=""
 
   until url="$(ngrok_public_url_for_addr "${addr}")" && [ -n "${url}" ]; do

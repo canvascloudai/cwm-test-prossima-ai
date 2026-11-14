@@ -1,6 +1,6 @@
 import { MODEL_PRICING } from "@app/lib/api/assistant/token_pricing";
 import { getModelConfigByModelId } from "@app/lib/llms/model_configurations";
-import { DustOpenAIGptFiveDotSixTerraLongContextGlobalOpenAIResponsesStream } from "@app/lib/llms/stream/endpoints/openai_gpt_five_dot_six_terra_long_context_global_openai_responses";
+import { UdayOpenAIGptFiveDotSixTerraLongContextGlobalOpenAIResponsesStream } from "@app/lib/llms/stream/endpoints/openai_gpt_five_dot_six_terra_long_context_global_openai_responses";
 import { isEndpointAvailable } from "@app/lib/llms/stream/utils/is_endpoint_available";
 import { OpenAIGptFiveDotSixLunaGlobalOpenAIResponsesBatch } from "@app/lib/model_constructors/batch/endpoints/openai_gpt_five_dot_six_luna_global_openai_responses";
 import { OpenAIGptFiveDotSixLunaEuropeOpenAIResponsesStream } from "@app/lib/model_constructors/stream/endpoints/openai_gpt_five_dot_six_luna_eu_openai_responses";
@@ -83,24 +83,26 @@ describe("GPT 5.6 model configurations", () => {
     });
   });
 
-  it.each(GPT_5_6_CONFIGURATIONS)(
-    "caps $name context consistently without changing output limits",
-    ({ legacy, endpoints }) => {
-      expect(legacy.contextSize).toBe(EXPECTED_CONTEXT_SIZE);
-      expect(legacy.generationTokensCount).toBe(EXPECTED_MAX_OUTPUT_TOKENS);
-      expect(legacy.contextSize - legacy.generationTokensCount).toBe(
-        EXPECTED_MAX_INPUT_TOKENS
-      );
-      expect(getModelConfigByModelId(legacy.modelId)?.contextSize).toBe(
-        EXPECTED_CONTEXT_SIZE
-      );
+  it.each(
+    GPT_5_6_CONFIGURATIONS
+  )("caps $name context consistently without changing output limits", ({
+    legacy,
+    endpoints,
+  }) => {
+    expect(legacy.contextSize).toBe(EXPECTED_CONTEXT_SIZE);
+    expect(legacy.generationTokensCount).toBe(EXPECTED_MAX_OUTPUT_TOKENS);
+    expect(legacy.contextSize - legacy.generationTokensCount).toBe(
+      EXPECTED_MAX_INPUT_TOKENS
+    );
+    expect(getModelConfigByModelId(legacy.modelId)?.contextSize).toBe(
+      EXPECTED_CONTEXT_SIZE
+    );
 
-      for (const endpoint of endpoints) {
-        expect(endpoint.contextSize).toBe(EXPECTED_CONTEXT_SIZE);
-        expect(endpoint.maxOutputTokens).toBe(EXPECTED_MAX_OUTPUT_TOKENS);
-      }
+    for (const endpoint of endpoints) {
+      expect(endpoint.contextSize).toBe(EXPECTED_CONTEXT_SIZE);
+      expect(endpoint.maxOutputTokens).toBe(EXPECTED_MAX_OUTPUT_TOKENS);
     }
-  );
+  });
 
   it("exposes Terra long context as a separate provider-backed model", () => {
     const endpoint =
@@ -157,14 +159,14 @@ describe("GPT 5.6 model configurations", () => {
 
     expect(
       isEndpointAvailable(
-        DustOpenAIGptFiveDotSixTerraLongContextGlobalOpenAIResponsesStream,
+        UdayOpenAIGptFiveDotSixTerraLongContextGlobalOpenAIResponsesStream,
         workspace,
         modelFilter
       )
     ).toBe(false);
     expect(
       isEndpointAvailable(
-        DustOpenAIGptFiveDotSixTerraLongContextGlobalOpenAIResponsesStream,
+        UdayOpenAIGptFiveDotSixTerraLongContextGlobalOpenAIResponsesStream,
         {
           ...workspace,
           featureFlags: ["gpt_5_6_terra_long_context"],

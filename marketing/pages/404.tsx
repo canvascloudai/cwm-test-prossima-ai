@@ -1,7 +1,7 @@
-import { LogIn01 } from "@dust-tt/sparkle";
+import { LogIn01 } from "@uday-tt/sparkle";
 import CustomErrorPage from "@marketing/components/pages/CustomErrorPage";
 
-// oxlint-disable-next-line dust/nextjsPageComponentNaming -- pre-existing
+// oxlint-disable-next-line uday/nextjsPageComponentNaming -- pre-existing
 export default function Custom404() {
   return (
     <CustomErrorPage

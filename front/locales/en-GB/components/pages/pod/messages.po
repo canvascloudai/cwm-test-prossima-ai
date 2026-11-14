@@ -22,7 +22,7 @@ msgid "Try refreshing the page to continue."
 msgstr ""
 
 #: front/components/pages/pod/PodLayout.tsx
-msgid "Still having trouble? Reach out at support@dust.tt"
+msgid "Still having trouble? Reach out at ashish@prossimatech.com"
 msgstr ""
 
 #: front/components/pages/pod/PodPage.tsx

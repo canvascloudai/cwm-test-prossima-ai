@@ -1,4 +1,4 @@
-# Dust Excel add-in
+# Uday Excel add-in
 
 The add-in is a web app. Excel shows it in a task pane. The manifest
 (`manifest.dev.xml`) gives the URL of the web app: `https://localhost:3014/taskpane.html`.
@@ -23,17 +23,17 @@ cd extension
 npm run dev:excel
 ```
 
-## Dust URLs in development
+## Uday URLs in development
 
 The task pane uses HTTPS, and WebKit refuses a plain-HTTP request from an HTTPS page. Excel
-therefore cannot call the local Dust on `http://localhost:3000`. `.env.development.excel` points
-the Dust URLs at the add-in origin (`https://localhost:3014`), and the dev server proxies `/api` to
-the local Dust. `.env.development` gives every other variable. Production builds use
+therefore cannot call the local Uday on `http://localhost:3000`. `.env.development.excel` points
+the Uday URLs at the add-in origin (`https://localhost:3014`), and the dev server proxies `/api` to
+the local Uday. `.env.development` gives every other variable. Production builds use
 `.env.production`.
 
 ## Install the manifest
 
-When the add-in is installed, the **Dust (dev)** button is on the **Home** tab. Click the
+When the add-in is installed, the **Uday (dev)** button is on the **Home** tab. Click the
 button to open the task pane.
 
 ### Excel on the web

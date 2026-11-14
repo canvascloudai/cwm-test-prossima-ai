@@ -270,9 +270,9 @@ export const documentCommentMentionNotificationWorkflow = workflow(
         return {
           subject:
             count === 1
-              ? `[Dust] ${buildDocumentCommentMentionCopy(i18n, first).subject}`
+              ? `[Uday] ${buildDocumentCommentMentionCopy(i18n, first).subject}`
               : i18n._(
-                  msg`[Dust] You were mentioned ${plural(count, { one: "once", other: "# times" })}`
+                  msg`[Uday] You were mentioned ${plural(count, { one: "once", other: "# times" })}`
                 ),
           body,
         };

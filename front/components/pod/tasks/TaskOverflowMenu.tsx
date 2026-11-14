@@ -5,6 +5,7 @@ import {
 import { usePodTasksPanel } from "@app/components/pod/tasks/PodTasksPanelContext";
 import type { PodTaskType } from "@app/types/project_task";
 import type { SpaceUserType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Avatar,
   Button,
@@ -22,8 +23,7 @@ import {
   DropdownMenuTrigger,
   Trash01,
   User01,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useMemo, useState } from "react";
 
 interface TaskOverflowMenuProps {

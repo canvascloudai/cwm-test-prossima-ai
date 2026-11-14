@@ -7,10 +7,10 @@ import { EditorContent } from "@app/components/editor/EditorContent";
 import type { DfmAuthor } from "@app/lib/markdown/dfm";
 import { SUGGESTION_LANGUAGE } from "@app/lib/markdown/dfm";
 import type { Result } from "@app/types/shared/result";
-import { ArrowUp, cn, Edit04, Icon, Spinner, Tooltip } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
 import type { Editor, Extensions } from "@tiptap/core";
 import { useEditor } from "@tiptap/react";
+import { ArrowUp, cn, Edit04, Icon, Spinner, Tooltip } from "@uday-tt/sparkle";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 interface DocumentCommentInputProps {

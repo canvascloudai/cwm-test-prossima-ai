@@ -25,7 +25,7 @@ export const BaseSearchAgentsSchema = z.object({
     .max(AGENT_CONFIGURATION_SCOPES.length)
     .optional()
     .describe(
-      "Filter by agent scope: global for Dust built-ins, visible for published agents, hidden for unpublished agents. Matches any listed scope. Global-only searches also include disabled defaults and return their workspace-resolved status."
+      "Filter by agent scope: global for Uday built-ins, visible for published agents, hidden for unpublished agents. Matches any listed scope. Global-only searches also include disabled defaults and return their workspace-resolved status."
     ),
   tagIds: z
     .array(z.string().min(1))

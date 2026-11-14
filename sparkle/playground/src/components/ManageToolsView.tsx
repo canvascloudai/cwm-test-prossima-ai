@@ -7,7 +7,7 @@ import {
   SearchInput,
   ShapesPlus,
   Tooltip,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import type { CellContext, ColumnDef } from "@tanstack/react-table";
 import { useMemo, useState } from "react";
 
@@ -189,7 +189,7 @@ export function ManageToolsView() {
             className="w-full min-w-0 max-w-80"
           />
           <Tooltip
-            label="Connect a platform, or point Dust at an MCP server"
+            label="Connect a platform, or point Uday at an MCP server"
             trigger={
               <Button
                 size="sm"

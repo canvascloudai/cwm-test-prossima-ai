@@ -20,8 +20,8 @@ import { useSkill } from "@app/lib/swr/skill_configurations";
 import { useUser } from "@app/lib/swr/user";
 import { isCreateSkillSuggestion } from "@app/types/suggestions/skill_suggestion";
 import type { LightWorkspaceType } from "@app/types/user";
-import { cn, Spinner } from "@dust-tt/sparkle";
 import { Trans } from "@lingui/react/macro";
+import { cn, Spinner } from "@uday-tt/sparkle";
 import { useEffect, useMemo, useState } from "react";
 
 interface ConversationSkillPanelProps {

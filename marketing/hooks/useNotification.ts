@@ -1,5 +1,5 @@
-import type { NotificationType } from "@dust-tt/sparkle";
-import { useSendNotification as useSendNotificationWithoutLogging } from "@dust-tt/sparkle";
+import type { NotificationType } from "@uday-tt/sparkle";
+import { useSendNotification as useSendNotificationWithoutLogging } from "@uday-tt/sparkle";
 import datadogLogger from "@marketing/logger/datadogLogger";
 import { useCallback } from "react";
 

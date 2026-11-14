@@ -114,8 +114,7 @@ const isSameRect = (a: IndicatorRect | null, b: IndicatorRect) =>
   a.height === b.height;
 
 export interface ButtonsSwitchListProps
-  extends
-    React.HTMLAttributes<HTMLDivElement>,
+  extends React.HTMLAttributes<HTMLDivElement>,
     VariantProps<typeof listStyles> {
   size?: ButtonSize;
   /** Disable every option in the switch. */

@@ -4,7 +4,7 @@ import { PokeDataTable } from "@app/components/poke/shadcn/ui/data_table";
 import { usePokeProjectConversations } from "@app/poke/swr/project_conversations";
 import type { PokeConditionalFetchProps } from "@app/poke/swr/types";
 import type { LightWorkspaceType } from "@app/types/user";
-import { Button } from "@dust-tt/sparkle";
+import { Button } from "@uday-tt/sparkle";
 import { useState } from "react";
 
 const PAGE_SIZE = 20;

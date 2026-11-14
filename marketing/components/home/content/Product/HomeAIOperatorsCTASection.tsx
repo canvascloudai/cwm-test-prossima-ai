@@ -1,4 +1,4 @@
-import { Button } from "@dust-tt/sparkle";
+import { Button } from "@uday-tt/sparkle";
 import { HomeReveal } from "@marketing/components/home/content/Product/HomeReveal";
 import { TRACKING_AREAS, withTracking } from "@marketing/lib/tracking";
 
@@ -17,7 +17,7 @@ const STATS: CTAStat[] = [
     accent: "blue",
   },
   {
-    label: "Teams running on Dust",
+    label: "Teams running on Uday",
     display: "3,000+",
     accent: "golden",
   },
@@ -95,7 +95,7 @@ export function HomeAIOperatorsCTASection() {
             variant="highlight"
             size="md"
             label="We're hiring →"
-            href="https://dust.tt/jobs"
+            href="https://uday.prossimatech.com/jobs"
             className="active:scale-[0.97] transition-transform duration-100"
             onClick={withTracking(TRACKING_AREAS.HOME, "ai_operator_hiring")}
           />

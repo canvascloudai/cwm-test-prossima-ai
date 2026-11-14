@@ -16,8 +16,8 @@ import type {
 } from "@app/types/data_source_view";
 import { assertNever } from "@app/types/shared/utils/assert_never";
 import type { SpaceType } from "@app/types/space";
-import { Folder } from "@dust-tt/sparkle";
 import type { MessageDescriptor } from "@lingui/core";
+import { Folder } from "@uday-tt/sparkle";
 
 type Translate = (descriptor: MessageDescriptor) => string;
 

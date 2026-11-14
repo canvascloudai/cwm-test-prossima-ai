@@ -10,7 +10,7 @@ describe("buildUpgradeRequestCreatedEmailCopy", () => {
         makeUpgradeRequestCreatedPayload(),
       ]);
 
-    expect(subject).toBe("[Dust] Ada requested a spend-limit upgrade");
+    expect(subject).toBe("[Uday] Ada requested a spend-limit upgrade");
     expect(content).toContain(
       "Ada has reached their per-user spend limit and is requesting an upgrade (reason: Big project)."
     );
@@ -27,7 +27,7 @@ describe("buildUpgradeRequestCreatedEmailCopy", () => {
     );
 
     expect(subject).toBe(
-      "[Dust] 2 membres ont demandé une augmentation de leur limite de dépenses"
+      "[Uday] 2 membres ont demandé une augmentation de leur limite de dépenses"
     );
     expect(actionLabel).toBe("Examiner les demandes");
   });
@@ -38,7 +38,7 @@ describe("buildUpgradeRequestCreatedEmailCopy", () => {
       [makeUpgradeRequestCreatedPayload()]
     );
 
-    expect(subject).toBe("[Dust] Ada requested a spend-limit upgrade");
+    expect(subject).toBe("[Uday] Ada requested a spend-limit upgrade");
   });
 
   it("renders a group budget raise request", async () => {
@@ -52,7 +52,7 @@ describe("buildUpgradeRequestCreatedEmailCopy", () => {
       ]
     );
 
-    expect(subject).toBe("[Dust] Ada requested a raise of the Sales budget");
+    expect(subject).toBe("[Uday] Ada requested a raise of the Sales budget");
     expect(content).toContain(
       "Ada is blocked because the Sales group budget is used up, and is requesting a raise."
     );
@@ -71,7 +71,7 @@ describe("buildUpgradeRequestCreatedEmailCopy", () => {
       ]
     );
 
-    expect(subject).toBe("[Dust] Ada requested a group budget raise");
+    expect(subject).toBe("[Uday] Ada requested a group budget raise");
   });
 
   it("renders a seat request", async () => {
@@ -80,7 +80,7 @@ describe("buildUpgradeRequestCreatedEmailCopy", () => {
       [makeUpgradeRequestCreatedPayload({ cause: "no_seat" })]
     );
 
-    expect(subject).toBe("[Dust] Ada requested a seat");
+    expect(subject).toBe("[Uday] Ada requested a seat");
     expect(content).toContain("Ada has no seat and is requesting one.");
   });
 
@@ -100,7 +100,7 @@ describe("buildUpgradeRequestCreatedEmailCopy", () => {
       ]
     );
 
-    expect(subject).toBe("[Dust] 2 members requested an upgrade");
+    expect(subject).toBe("[Uday] 2 members requested an upgrade");
     expect(content).toContain(
       "• Ada: Sales group budget used up (reason: Big project)"
     );

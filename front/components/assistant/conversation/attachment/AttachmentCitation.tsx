@@ -10,8 +10,8 @@ import { useFilePreviewContext } from "@app/components/assistant/conversation/Fi
 import { formatNumber } from "@app/lib/i18n/format";
 import { getSafeSourceUrl } from "@app/lib/utils/source_urls";
 import { isFrameContentType } from "@app/types/files";
-import { Icon, useTranscribingProgress } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { Icon, useTranscribingProgress } from "@uday-tt/sparkle";
 
 interface AttachmentCitationProps {
   attachmentCitation: AttachmentCitation;

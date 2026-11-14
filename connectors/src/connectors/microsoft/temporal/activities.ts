@@ -84,21 +84,21 @@ import {
   isDevelopment,
   normalizeError,
 } from "@connectors/types";
-import type { LoggerInterface, Result } from "@dust-tt/client";
-import { Err, Ok, removeNulls } from "@dust-tt/client";
 import type { Bucket } from "@google-cloud/storage";
 import { Storage } from "@google-cloud/storage";
 import type { Client } from "@microsoft/microsoft-graph-client";
 import { GraphError } from "@microsoft/microsoft-graph-client";
 import { WorkflowNotFoundError } from "@temporalio/client";
+import type { LoggerInterface, Result } from "@uday-tt/client";
+import { Err, Ok, removeNulls } from "@uday-tt/client";
 import chunk from "lodash/chunk";
 import { Readable } from "stream";
+import { pipeline } from "stream/promises";
 import { parser } from "stream-json";
 import Assembler from "stream-json/Assembler";
 import Ignore from "stream-json/filters/Ignore";
 import Pick from "stream-json/filters/Pick";
 import StreamArray from "stream-json/streamers/StreamArray";
-import { pipeline } from "stream/promises";
 
 // Delta data stored in GCS for Microsoft incremental sync batch processing
 interface DeltaDataInGCS {
@@ -117,7 +117,7 @@ function getDeltaSyncBucket(): Bucket {
         : undefined,
     });
     _deltaSyncBucket = storage.bucket(
-      connectorsConfig.getDustTmpSyncBucketName()
+      connectorsConfig.getUdayTmpSyncBucketName()
     );
   }
   return _deltaSyncBucket;
@@ -997,11 +997,13 @@ export async function syncFiles({
               // only create/update if resource unseen
               !alreadySeenResourcesById[getDriveInternalIdFromItem(item)]
           )
-          .map((item): MicrosoftNode => ({
-            ...itemToMicrosoftNode("folder", item),
-            // add parent information to new node resources
-            parentInternalId,
-          }))
+          .map(
+            (item): MicrosoftNode => ({
+              ...itemToMicrosoftNode("folder", item),
+              // add parent information to new node resources
+              parentInternalId,
+            })
+          )
       );
 
     const parentsOfParent = await getParents({

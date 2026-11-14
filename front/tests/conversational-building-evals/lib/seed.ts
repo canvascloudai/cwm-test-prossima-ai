@@ -164,7 +164,7 @@ async function seedDatabase(testCase: TestCase): Promise<SeededScenario> {
     const knowledgeByKey = new Map<string, SeededKnowledgeNode>();
     for (const knowledge of testCase.workspaceSeed.knowledge ?? []) {
       const view = await DataSourceViewFactory.folder(workspace, globalSpace);
-      const coreDataSourceId = view.dataSource.dustAPIDataSourceId;
+      const coreDataSourceId = view.dataSource.udayAPIDataSourceId;
       const now = Date.now();
       seededDocumentsByDataSourceId.set(
         coreDataSourceId,
@@ -258,7 +258,7 @@ async function seedDatabase(testCase: TestCase): Promise<SeededScenario> {
 
     // Tools run in an agent loop: `suggest` needs the conversation it is called from.
     const conversation = await ConversationFactory.create(auth, {
-      agentConfigurationId: "dust",
+      agentConfigurationId: "uday",
       messagesCreatedAt: [],
     });
 

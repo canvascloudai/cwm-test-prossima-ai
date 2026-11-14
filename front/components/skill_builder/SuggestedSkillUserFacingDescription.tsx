@@ -2,8 +2,8 @@ import type { SuggestionDiffLayout } from "@app/components/shared/SuggestionFiel
 import { SuggestionFieldEditSection } from "@app/components/shared/SuggestionFieldEditSection";
 import { useSkill } from "@app/lib/swr/skill_configurations";
 import type { SkillUserFacingDescriptionSuggestionType } from "@app/types/suggestions/skill_suggestion";
-import { LoadingBlock } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { LoadingBlock } from "@uday-tt/sparkle";
 
 interface SuggestedSkillUserFacingDescriptionProps {
   suggestion: SkillUserFacingDescriptionSuggestionType;

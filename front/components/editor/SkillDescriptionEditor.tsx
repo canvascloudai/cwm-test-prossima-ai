@@ -1,13 +1,13 @@
 import { EditorContent } from "@app/components/editor/EditorContent";
 import { editorVariants } from "@app/components/editor/editorStyles";
 import { AgentInstructionDiffExtension } from "@app/components/editor/extensions/agent_builder/AgentInstructionDiffExtension";
-import { cn } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
 import { Placeholder } from "@tiptap/extensions";
 import type { Transaction } from "@tiptap/pm/state";
 import type { Editor, Extensions } from "@tiptap/react";
 import { useEditor } from "@tiptap/react";
 import { StarterKit } from "@tiptap/starter-kit";
+import { cn } from "@uday-tt/sparkle";
 import { useEffect, useMemo, useRef } from "react";
 
 function buildSkillDescriptionExtensions(placeholder: string): Extensions {

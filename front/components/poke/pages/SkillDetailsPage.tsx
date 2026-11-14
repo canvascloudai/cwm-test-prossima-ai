@@ -12,6 +12,7 @@ import {
   usePokeSkillDetails,
   usePokeSkillVersions,
 } from "@app/poke/swr/skill_details";
+import { JsonViewer } from "@textea/json-viewer";
 import {
   Collapsible,
   CollapsibleContent,
@@ -19,8 +20,7 @@ import {
   LinkWrapper,
   Spinner,
   TextArea,
-} from "@dust-tt/sparkle";
-import { JsonViewer } from "@textea/json-viewer";
+} from "@uday-tt/sparkle";
 
 export function SkillDetailsPage() {
   const owner = useWorkspace();

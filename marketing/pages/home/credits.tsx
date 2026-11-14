@@ -10,7 +10,7 @@ import {
   MoonshotLogo,
   OpenaiLogo,
   ZaiLogo,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import type { LandingLayoutProps } from "@marketing/components/home/LandingLayout";
 import LandingLayout from "@marketing/components/home/LandingLayout";
 import { PageMetadata } from "@marketing/components/home/PageMetadata";
@@ -112,7 +112,7 @@ function Hero() {
           "mb-5 max-w-3xl text-balance text-foreground"
         )}
       >
-        Dust token credits
+        Uday token credits
       </h1>
       <p className="copy-lg mb-9 max-w-2xl text-balance text-muted-foreground">
         These are token credits only, excluding action credits. The figures are
@@ -253,7 +253,7 @@ function ModelCreditsTable({ providerSections }: ModelCreditsTableProps) {
 
 // ---------- Page ----------
 
-// oxlint-disable-next-line dust/nextjsPageComponentNaming -- matches pricing page pattern
+// oxlint-disable-next-line uday/nextjsPageComponentNaming -- matches pricing page pattern
 export default function Credits({ providerSections }: CreditsPageProps) {
   const router = useRouter();
 
@@ -261,8 +261,8 @@ export default function Credits({ providerSections }: CreditsPageProps) {
     <LazyMotion features={domAnimation}>
       <MotionConfig reducedMotion="user">
         <PageMetadata
-          title="Dust Token Credits: Model Credit Consumption"
-          description="Token credit consumption per model on Dust, in credits per million input, cached input and output tokens."
+          title="Uday Token Credits: Model Credit Consumption"
+          description="Token credit consumption per model on Uday, in credits per million input, cached input and output tokens."
           pathname={router.asPath}
         />
         <Hero />

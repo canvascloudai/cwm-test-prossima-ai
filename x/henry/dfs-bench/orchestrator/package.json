@@ -1,5 +1,5 @@
 {
-  "name": "@dust-tt/dfs-bench-orchestrator",
+  "name": "@uday-tt/dfs-bench-orchestrator",
   "private": true,
   "type": "module",
   "dependencies": {

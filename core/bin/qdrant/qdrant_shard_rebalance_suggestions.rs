@@ -1,6 +1,6 @@
 use anyhow::{anyhow, ensure, Error, Result};
 use clap::Parser;
-use dust::data_sources::qdrant::{env_var_prefix_for_cluster, QdrantCluster};
+use uday::data_sources::qdrant::{env_var_prefix_for_cluster, QdrantCluster};
 use regex::Regex;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};

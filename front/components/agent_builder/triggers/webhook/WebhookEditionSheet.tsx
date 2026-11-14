@@ -15,6 +15,9 @@ import type {
   WebhookPresetMetadata,
 } from "@app/types/triggers/webhooks_source_preset";
 import type { LightWorkspaceType } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Checkbox,
@@ -29,10 +32,7 @@ import {
   LinkWrapper,
   Separator,
   TextArea,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useMemo } from "react";
 import { useController, useFormContext } from "react-hook-form";
 
@@ -134,7 +134,7 @@ function WebhookEditionExecutionLimit({
         <Trans>
           (
           <LinkWrapper
-            href="https://docs.dust.tt/docs/user-documentation/agents/triggers/credits-usage"
+            href="https://uday.prossimatech.com/docs/user-documentation/agents/triggers/credits-usage"
             target="_blank"
             rel="noreferrer"
             className="underline"

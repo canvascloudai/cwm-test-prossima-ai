@@ -1,5 +1,5 @@
 import type { Authenticator } from "@app/lib/auth";
-import type { DustError } from "@app/lib/error";
+import type { UdayError } from "@app/lib/error";
 import { getNovuClient } from "@app/lib/notifications";
 import { fireAndForgetNotification } from "@app/lib/notifications/fire_and_forget";
 import { UserResource } from "@app/lib/resources/user_resource";
@@ -33,7 +33,7 @@ const triggerPodAddedAsMemberNotifications = async (
     pod: SpaceType;
     addedUserIds: string[];
   }
-): Promise<Result<void, DustError<"internal_error">>> => {
+): Promise<Result<void, UdayError<"internal_error">>> => {
   // Only notify for project spaces.
   if (pod.kind !== "project") {
     return new Ok(undefined);
@@ -88,14 +88,14 @@ const triggerPodAddedAsMemberNotifications = async (
         .map(({ error }) => error?.join("; "))
         .join("; ");
       return new Err({
-        name: "dust_error",
+        name: "uday_error",
         code: "internal_error",
         message: `Failed to trigger pod added as member notification: ${eventErrors}`,
       });
     }
   } catch (err) {
     return new Err({
-      name: "dust_error",
+      name: "uday_error",
       code: "internal_error",
       message: "Failed to trigger pod added as member notification",
       cause: normalizeError(err),

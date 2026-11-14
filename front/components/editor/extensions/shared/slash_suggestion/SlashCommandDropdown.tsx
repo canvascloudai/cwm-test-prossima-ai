@@ -5,6 +5,10 @@ import {
   someSectionShowsOwnState,
 } from "@app/components/editor/extensions/shared/slash_suggestion/buildSlashCommandSections";
 import { SLASH_COMMAND_DROPDOWN_LIST_CLASS_NAME } from "@app/components/editor/extensions/shared/slash_suggestion/slashSuggestionUtils";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
+import type { SuggestionProps } from "@tiptap/suggestion";
 import {
   ArrowLeft,
   Button,
@@ -21,11 +25,7 @@ import {
   Icon,
   LoadingBlock,
   Tooltip,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
-import type { SuggestionProps } from "@tiptap/suggestion";
+} from "@uday-tt/sparkle";
 import type React from "react";
 import {
   Fragment,
@@ -125,10 +125,8 @@ interface SlashCommandSubMenuNavigation {
   onBack: () => void;
 }
 
-export interface SlashCommandDropdownProps extends Pick<
-  SuggestionProps<SlashCommand>,
-  "clientRect" | "command"
-> {
+export interface SlashCommandDropdownProps
+  extends Pick<SuggestionProps<SlashCommand>, "clientRect" | "command"> {
   // Row highlighted when the list (re)renders; falls back to the first item.
   defaultSelectedItemId?: string | null;
   dropdownHeaders?: React.ReactNode;

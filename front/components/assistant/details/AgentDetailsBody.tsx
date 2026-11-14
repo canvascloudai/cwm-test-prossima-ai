@@ -33,6 +33,9 @@ import { assertNever } from "@app/types/shared/utils/assert_never";
 import type { WebhookSourceViewType } from "@app/types/triggers/webhooks";
 import type { UserType, WorkspaceType } from "@app/types/user";
 import { isManager } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   ArrowLeft,
   Avatar,
@@ -59,10 +62,7 @@ import {
   TabsTrigger,
   Users01,
   XClose,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useCallback, useEffect, useState } from "react";
 
 function triggerTypeToBuilderType(
@@ -103,7 +103,7 @@ function triggerTypeToBuilderType(
 }
 
 const EMAIL_AGENTS_DOCS_URL =
-  "https://docs.dust.tt/docs/user-documentation/agents/integrations/send-and-forward-email-to-agents";
+  "https://uday.prossimatech.com/docs/user-documentation/agents/integrations/send-and-forward-email-to-agents";
 
 export const SCOPE_INFO: Record<
   AgentConfigurationScope,
@@ -117,7 +117,7 @@ export const SCOPE_INFO: Record<
   global: {
     label: msg`Default agent`,
     color: "primary",
-    text: msg`Default agents provided by Dust.`,
+    text: msg`Default agents provided by Uday.`,
   },
   hidden: {
     label: msg`Not published`,

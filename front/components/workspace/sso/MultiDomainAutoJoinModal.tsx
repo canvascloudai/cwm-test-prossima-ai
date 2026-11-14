@@ -2,6 +2,7 @@ import { useSendNotification } from "@app/hooks/useNotification";
 import { clientFetch } from "@app/lib/egress/client";
 import type { WorkspaceType } from "@app/types/user";
 import type { WorkspaceDomain } from "@app/types/workspace";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Checkbox,
   Dialog,
@@ -11,8 +12,7 @@ import {
   DialogHeader,
   DialogTitle,
   Label,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useEffect, useState } from "react";
 
 interface MultiDomainAutoJoinModalProps {

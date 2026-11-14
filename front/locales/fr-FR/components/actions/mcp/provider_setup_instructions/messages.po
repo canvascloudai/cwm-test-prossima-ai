@@ -34,24 +34,24 @@ msgid "2. Install the MCP Standard Tools SuiteApp"
 msgstr "2. Installer la SuiteApp MCP Standard Tools"
 
 #: front/components/actions/mcp/provider_setup_instructions/NetSuiteSetupInstructions.tsx
-msgid "Install the <0>MCP Standard Tools SuiteApp</0> from the SuiteApp marketplace. This provides the tools Dust will use to interact with your NetSuite account."
-msgstr "Installez la <0>MCP Standard Tools SuiteApp</0> depuis la marketplace SuiteApp. Elle fournit les outils que Dust utilisera pour interagir avec votre compte NetSuite."
+msgid "Install the <0>MCP Standard Tools SuiteApp</0> from the SuiteApp marketplace. This provides the tools Uday will use to interact with your NetSuite account."
+msgstr "Installez la <0>MCP Standard Tools SuiteApp</0> depuis la marketplace SuiteApp. Elle fournit les outils que Uday utilisera pour interagir avec votre compte NetSuite."
 
 #: front/components/actions/mcp/provider_setup_instructions/NetSuiteSetupInstructions.tsx
 msgid "3. Create a custom role"
 msgstr "3. Créer un rôle personnalisé"
 
 #: front/components/actions/mcp/provider_setup_instructions/NetSuiteSetupInstructions.tsx
-msgid "Go to <0>Setup → Users/Roles → Manage Roles → New</0>. The <1>Administrator</1> role cannot be used. Your custom role must include the following permissions: <2>MCP Server Connection</2>, <3>OAuth 2.0 Access Tokens</3>, and <4>Login using OAuth 2.0 Access Tokens</4>. Assign this role to the user who will authenticate with Dust."
-msgstr "Accédez à <0>Setup → Users/Roles → Manage Roles → New</0>. Le rôle <1>Administrator</1> ne peut pas être utilisé. Votre rôle personnalisé doit inclure les autorisations suivantes : <2>MCP Server Connection</2>, <3>OAuth 2.0 Access Tokens</3> et <4>Login using OAuth 2.0 Access Tokens</4>. Attribuez ce rôle à l’utilisateur qui s’authentifiera auprès de Dust."
+msgid "Go to <0>Setup → Users/Roles → Manage Roles → New</0>. The <1>Administrator</1> role cannot be used. Your custom role must include the following permissions: <2>MCP Server Connection</2>, <3>OAuth 2.0 Access Tokens</3>, and <4>Login using OAuth 2.0 Access Tokens</4>. Assign this role to the user who will authenticate with Uday."
+msgstr "Accédez à <0>Setup → Users/Roles → Manage Roles → New</0>. Le rôle <1>Administrator</1> ne peut pas être utilisé. Votre rôle personnalisé doit inclure les autorisations suivantes : <2>MCP Server Connection</2>, <3>OAuth 2.0 Access Tokens</3> et <4>Login using OAuth 2.0 Access Tokens</4>. Attribuez ce rôle à l’utilisateur qui s’authentifiera auprès de Uday."
 
 #: front/components/actions/mcp/provider_setup_instructions/NetSuiteSetupInstructions.tsx
 msgid "4. Create an integration record"
 msgstr "4. Créer un enregistrement d’intégration"
 
 #: front/components/actions/mcp/provider_setup_instructions/NetSuiteSetupInstructions.tsx
-msgid "Go to <0>Setup → Integration → Manage Integrations → New</0>. Name it \"Dust NetSuite MCP\", enable <1>OAuth 2.0</1> as the authentication method, and add these three redirect URIs:"
-msgstr "Accédez à <0>Setup → Integration → Manage Integrations → New</0>. Nommez-le « Dust NetSuite MCP », activez <1>OAuth 2.0</1> comme méthode d’authentification et ajoutez ces trois URI de redirection :"
+msgid "Go to <0>Setup → Integration → Manage Integrations → New</0>. Name it \"Uday NetSuite MCP\", enable <1>OAuth 2.0</1> as the authentication method, and add these three redirect URIs:"
+msgstr "Accédez à <0>Setup → Integration → Manage Integrations → New</0>. Nommez-le « Uday NetSuite MCP », activez <1>OAuth 2.0</1> comme méthode d’authentification et ajoutez ces trois URI de redirection :"
 
 #: front/components/actions/mcp/provider_setup_instructions/NetSuiteSetupInstructions.tsx
 msgid "Save the record and copy the <0>Consumer Key (Client ID)</0> and <1>Consumer Secret (Client Secret)</1> — they won't be visible again."
@@ -127,8 +127,8 @@ msgid "1. Register an app in Microsoft Entra"
 msgstr "1. Enregistrer une application dans Microsoft Entra"
 
 #: front/components/actions/mcp/provider_setup_instructions/PowerBiSetupInstructions.tsx
-msgid "Go to <0>entra.microsoft.com → App registrations → New registration</0>. Name it \"Dust Power BI MCP\", select <1>organizational directory only</1>, and leave the redirect URI blank for now. Note the <2>Application (client) ID</2> and <3>Directory (tenant) ID</3>."
-msgstr "Accédez à <0>entra.microsoft.com → App registrations → New registration</0>. Nommez-la « Dust Power BI MCP », sélectionnez <1>organizational directory only</1> et laissez l’URI de redirection vide pour l’instant. Notez l’<2>Application (client) ID</2> et le <3>Directory (tenant) ID</3>."
+msgid "Go to <0>entra.microsoft.com → App registrations → New registration</0>. Name it \"Uday Power BI MCP\", select <1>organizational directory only</1>, and leave the redirect URI blank for now. Note the <2>Application (client) ID</2> and <3>Directory (tenant) ID</3>."
+msgstr "Accédez à <0>entra.microsoft.com → App registrations → New registration</0>. Nommez-la « Uday Power BI MCP », sélectionnez <1>organizational directory only</1> et laissez l’URI de redirection vide pour l’instant. Notez l’<2>Application (client) ID</2> et le <3>Directory (tenant) ID</3>."
 
 #: front/components/actions/mcp/provider_setup_instructions/PowerBiSetupInstructions.tsx
 msgid "2. Configure authentication"
@@ -187,8 +187,8 @@ msgid "<0>Important:</0> the scope must use <1>analysis.windows.net</1>, not <2>
 msgstr "<0>Important :</0> le périmètre doit utiliser <1>analysis.windows.net</1>, et non <2>api.fabric.microsoft.com</2>."
 
 #: front/components/actions/mcp/provider_setup_instructions/PowerBiSetupInstructions.tsx
-msgid "The <0>offline_access</0> scope allows Dust to automatically refresh the authentication token in the background, so users don't have to re-authenticate every time the token expires (typically after one hour)."
-msgstr "Le périmètre <0>offline_access</0> permet à Dust d’actualiser automatiquement le jeton d’authentification en arrière-plan, pour que les utilisateurs n’aient pas à se réauthentifier à chaque expiration du jeton (généralement au bout d’une heure)."
+msgid "The <0>offline_access</0> scope allows Uday to automatically refresh the authentication token in the background, so users don't have to re-authenticate every time the token expires (typically after one hour)."
+msgstr "Le périmètre <0>offline_access</0> permet à Uday d’actualiser automatiquement le jeton d’authentification en arrière-plan, pour que les utilisateurs n’aient pas à se réauthentifier à chaque expiration du jeton (généralement au bout d’une heure)."
 
 #: front/components/actions/mcp/provider_setup_instructions/SnowflakeSetupInstructions.tsx
 msgid "Snowflake custom OAuth setup guide"

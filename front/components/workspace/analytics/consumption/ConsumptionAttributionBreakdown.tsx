@@ -6,10 +6,10 @@ import { WORKSPACE_CONSUMPTION_ANALYTICS_SCOPE } from "@app/lib/analytics/consum
 import { formatNumber } from "@app/lib/i18n/format";
 import type { ConsumptionScopeFilter } from "@app/types/api/analytics/consumption";
 import { CONSUMPTION_DIMENSION_FILTER_KEYS } from "@app/types/api/analytics/consumption";
-import { Button, cn, LoadingBlock, ProgressBar } from "@dust-tt/sparkle";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { Button, cn, LoadingBlock, ProgressBar } from "@uday-tt/sparkle";
 import type { ComponentType } from "react";
 import type { ConsumptionDimension } from "./consumptionDimensions";
 
@@ -204,7 +204,8 @@ export interface ConsumptionAttributionBreakdownProps {
   ) => void;
 }
 
-interface ConsumptionAttributionBreakdownViewProps extends ConsumptionAttributionBreakdownProps {
+interface ConsumptionAttributionBreakdownViewProps
+  extends ConsumptionAttributionBreakdownProps {
   BreakdownColumnComponent: ComponentType<ConsumptionAttributionBreakdownColumnProps>;
 }
 

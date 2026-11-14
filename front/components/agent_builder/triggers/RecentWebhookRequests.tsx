@@ -2,6 +2,7 @@ import type { AgentBuilderWebhookTriggerType } from "@app/components/agent_build
 import { formatCalendarDateTime } from "@app/lib/client/calendar_date";
 import { useWebhookRequestTriggersForTrigger } from "@app/lib/swr/webhook_source";
 import type { LightWorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Collapsible,
   CollapsibleContent,
@@ -12,8 +13,7 @@ import {
   Markdown,
   Separator,
   Spinner,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useState } from "react";
 
 import { WebhookRequestStatusBadge } from "./WebhookRequestStatusBadge";
@@ -117,10 +117,10 @@ function RecentWebhookRequestsContent({
                 <Trans>
                   Contact{" "}
                   <LinkWrapper
-                    href="mailto:support@dust.tt?subject=Increase%20Webhook%20Trigger%20Rate%20Limit"
+                    href="mailto:ashish@prossimatech.com?subject=Increase%20Webhook%20Trigger%20Rate%20Limit"
                     className="underline"
                   >
-                    support@dust.tt
+                    ashish@prossimatech.com
                   </LinkWrapper>{" "}
                   to increase the rate limit for this trigger.
                 </Trans>

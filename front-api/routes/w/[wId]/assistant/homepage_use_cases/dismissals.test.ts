@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 const DISMISSIBLE_USE_CASE_ID = "weekly-priorities";
-const FEATURED_USE_CASE_ID = "dust-news";
+const FEATURED_USE_CASE_ID = "uday-news";
 
 // vi.mock is hoisted above the constants, so the id is repeated inline.
 vi.mock(
@@ -15,7 +15,7 @@ vi.mock(
     return {
       ...mod,
       HOMEPAGE_USE_CASES: mod.HOMEPAGE_USE_CASES.map((useCase) =>
-        useCase.id === "dust-news"
+        useCase.id === "uday-news"
           ? { ...useCase, audience: { type: "featured" }, requires: [] }
           : useCase
       ),
@@ -54,8 +54,9 @@ function dismiss(workspaceId: string, useCaseId: string) {
 
 describe("POST /api/w/[wId]/assistant/homepage_use_cases/dismissals", () => {
   beforeEach(async () => {
-    const { getWorkOSSessionWithSetCookies } =
-      await import("@app/lib/api/workos/user");
+    const { getWorkOSSessionWithSetCookies } = await import(
+      "@app/lib/api/workos/user"
+    );
     vi.mocked(getWorkOSSessionWithSetCookies).mockResolvedValue({
       session: undefined,
       setCookies: [],

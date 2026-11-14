@@ -8,14 +8,14 @@ import {
 } from "@app/lib/actions/constants";
 import type { MCPServerType, MCPServerViewLightType } from "@app/lib/api/mcp";
 import type { WorkspaceType } from "@app/types/user";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import {
   Button,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuTrigger,
-} from "@dust-tt/sparkle";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+} from "@uday-tt/sparkle";
 import { useState } from "react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 

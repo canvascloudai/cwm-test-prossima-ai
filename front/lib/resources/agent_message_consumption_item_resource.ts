@@ -24,7 +24,7 @@ export type ConversationConsumptionMessageFacts = {
   agentConfigurationId: string;
   parentAgentConfigurationId: string | null;
   billedCredits: number | null;
-  dustRunIds: string[];
+  udayRunIds: string[];
   status: AgentMessageStatus;
   items: AgentMessageConsumptionItemResource[];
   actions: AgentMCPActionResource[];
@@ -82,9 +82,11 @@ type ConsumptionItemEvidenceAttributes = Pick<
 type ConsumptionItemCreationAttributes =
   CreationAttributes<AgentMessageConsumptionItemModel>;
 
-export interface AgentMessageConsumptionItemResource extends ReadonlyAttributesType<AgentMessageConsumptionItemModel> {}
+export interface AgentMessageConsumptionItemResource
+  extends ReadonlyAttributesType<AgentMessageConsumptionItemModel> {}
 
-export interface AgentMessageModelConsumptionItemResource extends AgentMessageConsumptionItemResource {
+export interface AgentMessageModelConsumptionItemResource
+  extends AgentMessageConsumptionItemResource {
   readonly itemType: Exclude<
     AgentMessageConsumptionItemType,
     "tool" | "rounding"
@@ -94,7 +96,8 @@ export interface AgentMessageModelConsumptionItemResource extends AgentMessageCo
   readonly completedAt: Date;
 }
 
-export interface AgentMessageToolConsumptionItemResource extends AgentMessageConsumptionItemResource {
+export interface AgentMessageToolConsumptionItemResource
+  extends AgentMessageConsumptionItemResource {
   readonly itemType: "tool";
   readonly agentMCPActionId: ModelId;
 }
@@ -568,7 +571,7 @@ export class AgentMessageConsumptionItemResource extends BaseResource<AgentMessa
     }
 
     // `unnest` pairs both arrays by position into rows of item ID and reconciled amount.
-    // oxlint-disable-next-line dust/noRawSql -- Sequelize cannot bulk-update each row with a distinct value.
+    // oxlint-disable-next-line uday/noRawSql -- Sequelize cannot bulk-update each row with a distinct value.
     await frontSequelize.query(
       `
         UPDATE agent_message_consumption_items AS item
@@ -762,7 +765,7 @@ export class AgentMessageConsumptionItemResource extends BaseResource<AgentMessa
             agentMessage.conversationId
           ) ?? null,
         billedCredits: agentMessage.costCredits,
-        dustRunIds: agentMessage.runIds ?? [],
+        udayRunIds: agentMessage.runIds ?? [],
         status: agentMessage.status,
       };
     });
@@ -837,7 +840,7 @@ export class AgentMessageConsumptionItemResource extends BaseResource<AgentMessa
     }
   ): Promise<{
     billedCredits: number | null;
-    dustRunIds: string[];
+    udayRunIds: string[];
     items: AgentMessageConsumptionItemResource[];
     actions: AgentMCPActionResource[];
   } | null> {
@@ -857,7 +860,7 @@ export class AgentMessageConsumptionItemResource extends BaseResource<AgentMessa
 
     return {
       billedCredits: agentMessage.costCredits,
-      dustRunIds: [...new Set(agentMessage.runIds ?? [])],
+      udayRunIds: [...new Set(agentMessage.runIds ?? [])],
       items,
       actions,
     };

@@ -48,11 +48,6 @@ import {
 } from "@app/types/files";
 import { isCreditPricedPlan } from "@app/types/plan";
 import { isEmptyString } from "@app/types/shared/utils/general";
-import {
-  type GetConversationsResponseType,
-  type PostConversationsResponseType,
-  PublicPostConversationsRequestBodySchema,
-} from "@dust-tt/client";
 import { apiErrorForConversation } from "@front-api/lib/api/assistant/conversation/helper";
 import {
   apiErrorForModelSelection,
@@ -62,6 +57,11 @@ import { publicApiApp } from "@front-api/middlewares/ctx";
 import type { HandlerResult } from "@front-api/middlewares/utils";
 import { apiError } from "@front-api/middlewares/utils";
 import { validate } from "@front-api/middlewares/validator";
+import {
+  type GetConversationsResponseType,
+  type PostConversationsResponseType,
+  PublicPostConversationsRequestBodySchema,
+} from "@uday-tt/client";
 import conversation from "./[cId]";
 
 // Mounted at /api/v1/w/:wId/assistant/conversations.
@@ -202,7 +202,7 @@ app.post(
               api_error: {
                 type: "rate_limit_error",
                 message:
-                  "This API key has reached its credit spend limit. Please increase the limit in the Developers > API Keys section of the Dust dashboard.",
+                  "This API key has reached its credit spend limit. Please increase the limit in the Developers > API Keys section of the Uday dashboard.",
               },
             });
           }
@@ -539,7 +539,7 @@ app.post(
       // created as well, so pulling the conversation again will allow to have an up to date view
       // of the conversation with agent messages included so that the user of the API can start
       // streaming events from these agent messages directly.
-      // oxlint-disable-next-line dust/noExpensiveConversationFetch -- intentional full conversation load
+      // oxlint-disable-next-line uday/noExpensiveConversationFetch -- intentional full conversation load
       const updatedRes = await getConversation(auth, conversationResource.sId);
 
       if (updatedRes.isErr()) {

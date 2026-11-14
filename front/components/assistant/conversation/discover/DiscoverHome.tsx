@@ -16,7 +16,7 @@ import {
   trackDiscoverItemSelect,
 } from "@app/components/assistant/conversation/discover/discoveryTracking";
 import type { PendingSkill } from "@app/components/assistant/conversation/input_bar/InputBarContext";
-import { getSkillIcon, isDustProvidedSkill } from "@app/lib/skill";
+import { getSkillIcon, isUdayProvidedSkill } from "@app/lib/skill";
 import {
   useDiscoveryFeatured,
   useDiscoveryForYou,
@@ -26,6 +26,7 @@ import type { DiscoveryRankedItemType } from "@app/types/api/discovery";
 import type { RichAgentMentionCandidate } from "@app/types/assistant/mentions";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
 import type { WorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Avatar,
   Button,
@@ -35,8 +36,7 @@ import {
   EmptyCTA,
   LoadingBlock,
   Spinner,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 const FEATURED_SLOT_COUNT = 3;
@@ -62,7 +62,7 @@ function resolveCatalogItems(items: DiscoveryRankedItemType[]): CatalogItem[] {
           kind: "agent",
           agent: target,
           authors: target.lastAuthors,
-          isDustProvided: target.scope === "global",
+          isUdayProvided: target.scope === "global",
           activeUsersCount: null,
           isFavorite: false,
         });
@@ -78,7 +78,7 @@ function resolveCatalogItems(items: DiscoveryRankedItemType[]): CatalogItem[] {
             userFacingDescription: target.description,
           },
           authors: target.editors,
-          isDustProvided: isDustProvidedSkill(target),
+          isUdayProvided: isUdayProvidedSkill(target),
           activeUsersCount: null,
           isFavorite: false,
         });

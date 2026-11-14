@@ -1,4 +1,4 @@
-import { cn } from "@dust-tt/sparkle";
+import { cn } from "@uday-tt/sparkle";
 import { contentfulImageLoader } from "@marketing/lib/contentful/imageLoader";
 import type { LogoBarLogo } from "@marketing/lib/logo_bars";
 import Image from "next/image";

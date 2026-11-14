@@ -22,6 +22,7 @@ import type {
 import type { CoreAPIError } from "@app/types/core/core_api";
 import type { APIErrorResponse } from "@app/types/error";
 import type { BlockType } from "@app/types/run";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Brackets,
   Button,
@@ -29,8 +30,7 @@ import {
   Play,
   Spinner,
   Stop,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useRef, useState } from "react";
 import { useSWRConfig } from "swr";
 
@@ -104,7 +104,7 @@ export function AppViewPage() {
   const owner = useWorkspace();
   const { isAdmin } = useAuth();
   const { hasPermission } = useWorkspacePermissions();
-  const readOnly = !hasPermission("admin", "dust_app");
+  const readOnly = !hasPermission("admin", "uday_app");
 
   const { app, isAppLoading, isAppError } = useApp({
     workspaceId: owner.sId,
@@ -422,7 +422,7 @@ export function AppViewPage() {
                 label={t`Documentation`}
                 onClick={() => {
                   window.open(
-                    "https://docs.dust.tt/reference/introduction-to-dust-apps",
+                    "https://uday.prossimatech.com/reference/introduction-to-uday-apps",
                     "_blank"
                   );
                 }}
@@ -460,7 +460,7 @@ export function AppViewPage() {
         {spec.length == 0 ? (
           <div className="mx-auto mt-8 text-sm text-muted-foreground">
             <p>
-              <Trans>Welcome to your new Dust app.</Trans>
+              <Trans>Welcome to your new Uday app.</Trans>
             </p>
             <p className="mt-4">
               <Trans>To get started, add your first block or:</Trans>
@@ -472,7 +472,7 @@ export function AppViewPage() {
                 label={t`Follow the quickstart guide`}
                 onClick={() => {
                   window.open(
-                    "https://docs.dust.tt/reference/developer-platform-overview",
+                    "https://uday.prossimatech.com/reference/developer-platform-overview",
                     "_blank"
                   );
                 }}

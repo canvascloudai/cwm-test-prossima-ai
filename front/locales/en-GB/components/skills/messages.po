@@ -381,7 +381,7 @@ msgid "This affects your entire workspace"
 msgstr ""
 
 #: front/components/skills/SkillsBatchEdit.tsx
-msgid "{count, plural, one {All members can find it via the composer and agent builder. Agents with Discover Skills, including Dust, can use it automatically.} other {All members can find them via the composer and agent builder. Agents with Discover Skills, including Dust, can use them automatically.}}"
+msgid "{count, plural, one {All members can find it via the composer and agent builder. Agents with Discover Skills, including Uday, can use it automatically.} other {All members can find them via the composer and agent builder. Agents with Discover Skills, including Uday, can use them automatically.}}"
 msgstr ""
 
 #: front/components/skills/SkillsBatchEdit.tsx
@@ -419,7 +419,7 @@ msgstr ""
 
 #: front/components/skills/skillFilter.ts
 msgctxt "tab of the skills provided by Dust"
-msgid "Dust"
+msgid "Uday"
 msgstr ""
 
 #: front/components/skills/skillFilter.ts

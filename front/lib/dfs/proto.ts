@@ -52,7 +52,7 @@ function loadDfsRoot(): protobuf.Root {
   // Package resolution works in both source and bundled entry points; `package.json` is the one
   // file of front that every image keeps.
   const protoPath = path.resolve(
-    path.dirname(require.resolve("@dust-tt/front/package.json")),
+    path.dirname(require.resolve("@uday-tt/front/package.json")),
     "../dfs/protocol/proto/dfs.proto"
   );
   return protobuf.parse(readFileSync(protoPath, "utf8")).root;

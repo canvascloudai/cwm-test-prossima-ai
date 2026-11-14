@@ -1,3 +1,4 @@
+import { AdminSectionAnchor } from "@app/components/layouts/AdminSectionAnchor";
 import { ToggleEnforceEnterpriseConnectionModal } from "@app/components/workspace/sso/Toggle";
 import { UpgradePlanDialog } from "@app/components/workspace/UpgradePlanDialog";
 import { ADMIN_SECTION_IDS } from "@app/lib/admin/adminSectionIds";
@@ -9,6 +10,7 @@ import {
 import type { WorkOSConnectionSyncStatus } from "@app/lib/types/workos";
 import type { PlanType } from "@app/types/plan";
 import type { WorkspaceType } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Chip,
@@ -21,12 +23,9 @@ import {
   LoadingBlock,
   SettingsList,
   SliderToggle,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import type { Organization } from "@workos-inc/node";
 import React from "react";
-
-import { AdminSectionAnchor } from "@app/components/layouts/AdminSectionAnchor";
 
 interface WorkOSSSOConnectionProps {
   domains: Organization["domains"];
@@ -222,7 +221,7 @@ function DisableWorkOSSSOConnectionModal({
         <DialogContainer>
           <Trans>
             Anyone with an {connectionType} account won't be able to access your
-            Dust workspace anymore.
+            Uday workspace anymore.
           </Trans>
         </DialogContainer>
         <DialogFooter

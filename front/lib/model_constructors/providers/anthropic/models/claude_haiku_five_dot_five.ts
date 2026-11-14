@@ -5,7 +5,7 @@ import { CLAUDE_HAIKU_5_5 } from "@app/lib/model_constructors/types/models";
 
 import { z } from "zod";
 
-// Real model spec. The Dust product cap (250k) is applied in the llms layer.
+// Real model spec. The Uday product cap (250k) is applied in the llms layer.
 // https://platform.claude.com/docs/en/models/haiku-5-5/overview (2026-10-08).
 const CONTEXT_SIZE = 1_000_000;
 const MAX_OUTPUT_TOKENS = 128_000;
@@ -25,7 +25,7 @@ const DEFAULT_REASONING_EFFORT = "medium";
 //     or below. Effort "none" sends it without `output_config`, so it runs at
 //     the `medium` default; accepted.
 //   - Any `temperature` other than `1` is a 400, with thinking on or off.
-//     Hence `z.literal(1)`; the Dust layer drops it anyway via
+//     Hence `z.literal(1)`; the Uday layer drops it anyway via
 //     `dropTemperature`.
 //   - A forced `tool_choice` is accepted at every effort, including "none";
 //     the response then skips thinking.
@@ -44,7 +44,9 @@ const configSchema = anthropicBaseConfigSchema.extend({
 export type ClaudeHaikuFiveDotFive = z.infer<typeof configSchema>;
 
 export function WithAnthropicClaudeHaikuFiveDotFiveConfig<
-  TBase extends abstract new (...args: any[]) => object,
+  TBase extends abstract new (
+    ...args: any[]
+  ) => object,
 >(Base: TBase) {
   abstract class AnthropicClaudeHaikuFiveDotFive extends Base {
     declare ["constructor"]: BaseEndpointConfiguration<ClaudeHaikuFiveDotFive>;
@@ -57,9 +59,9 @@ export function WithAnthropicClaudeHaikuFiveDotFiveConfig<
       unknown
     > = configSchema;
 
-    // Typed as `number` (not the literal) so the Dust layer can cap it.
+    // Typed as `number` (not the literal) so the Uday layer can cap it.
     static readonly contextSize: number = CONTEXT_SIZE;
-    // Typed as `number` (not the literal) so the Dust layer can cap it.
+    // Typed as `number` (not the literal) so the Uday layer can cap it.
     static readonly maxOutputTokens: number = MAX_OUTPUT_TOKENS;
   }
 

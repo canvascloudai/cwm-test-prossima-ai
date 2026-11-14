@@ -121,7 +121,7 @@ const postWebhook = async (
   senderEmail: string,
   headers: Record<string, string>,
   messageId = `<${randomUUID()}@example.com>`,
-  targetEmail = "some-agent@dust.team"
+  targetEmail = "some-agent@uday.team"
 ): Promise<Response> => {
   const encoded = new Request("http://localhost/", {
     method: "POST",
@@ -320,7 +320,7 @@ describe("POST /api/email/webhook", () => {
       expect(sendEmailToRecipients).toHaveBeenCalledOnce()
     );
     const [{ message }] = vi.mocked(sendEmailToRecipients).mock.calls[0];
-    expect(message.html).toContain("Failed to match a valid Dust user");
+    expect(message.html).toContain("Failed to match a valid Uday user");
   });
 
   it("ignores an invalid source error header on a relayed request", async () => {
@@ -334,7 +334,7 @@ describe("POST /api/email/webhook", () => {
       expect(sendEmailToRecipients).toHaveBeenCalledOnce()
     );
     const [{ message }] = vi.mocked(sendEmailToRecipients).mock.calls[0];
-    expect(message.html).toContain("Failed to match a valid Dust user");
+    expect(message.html).toContain("Failed to match a valid Uday user");
   });
 
   it("keeps the local error on a relayed request when it is at least as informative", async () => {
@@ -391,7 +391,7 @@ describe("POST /api/email/webhook", () => {
       user.email,
       { Authorization: SENDGRID_AUTH_HEADER },
       undefined,
-      "saleshelper@dust.team"
+      "saleshelper@uday.team"
     );
     expect(response.status).toBe(200);
 
@@ -411,7 +411,7 @@ describe("POST /api/email/webhook", () => {
       user.email,
       { Authorization: SENDGRID_AUTH_HEADER },
       undefined,
-      "nosuchagent@dust.team"
+      "nosuchagent@uday.team"
     );
     expect(response.status).toBe(200);
 

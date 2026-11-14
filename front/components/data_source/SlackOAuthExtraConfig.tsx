@@ -1,6 +1,6 @@
 import type { ConnectorOauthExtraConfigProps } from "@app/lib/connector_providers_ui";
-import { Input } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { Input } from "@uday-tt/sparkle";
 import { useEffect } from "react";
 
 export function SlackOAuthExtraConfig({

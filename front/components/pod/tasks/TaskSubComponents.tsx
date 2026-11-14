@@ -9,6 +9,8 @@ import type {
   LightWorkspaceType,
   UserTypeWithWorkspaces,
 } from "@app/types/user";
+import { msg, select } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   BookOpen01,
   ConfluenceLogo,
@@ -21,9 +23,7 @@ import {
   NotionLogo,
   SlackLogo,
   Tooltip,
-} from "@dust-tt/sparkle";
-import { msg, select } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import type React from "react";
 import { useMemo } from "react";
 
@@ -47,7 +47,7 @@ function getTaskActor(
   switch (type) {
     case "agent":
       if (agentId === POD_MANAGER_AGENT_SID || agentId === "project_manager") {
-        return { kind: "named", name: "Dust" };
+        return { kind: "named", name: "Uday" };
       }
       const name = agentId ? agentNameById.get(agentId) : null;
       return name ? { kind: "named", name } : { kind: "agent" };

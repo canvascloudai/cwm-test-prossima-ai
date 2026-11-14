@@ -70,7 +70,7 @@ impl Fixture {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "requires real TiKV in dust-dev"]
+#[ignore = "requires real TiKV in uday-dev"]
 async fn buffered_creates_coalesce_and_sync_preserves_all_files() -> anyhow::Result<()> {
     let f = Fixture::new().await?;
     let cache = MountCache::new(f.client.clone(), CacheLimits::default())?;
@@ -130,7 +130,7 @@ async fn buffered_creates_coalesce_and_sync_preserves_all_files() -> anyhow::Res
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "requires real TiKV in dust-dev"]
+#[ignore = "requires real TiKV in uday-dev"]
 async fn file_batch_is_atomic_fenced_and_idempotent() -> anyhow::Result<()> {
     let f = Fixture::new().await?;
     let root = f.client.view().await?.nodes[0].node.id.clone();
@@ -191,7 +191,7 @@ async fn file_batch_is_atomic_fenced_and_idempotent() -> anyhow::Result<()> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "requires real TiKV in dust-dev"]
+#[ignore = "requires real TiKV in uday-dev"]
 async fn buffered_revocation_is_deferred_and_retained() -> anyhow::Result<()> {
     let f = Fixture::new().await?;
     let root = f.client.view().await?.nodes[0].node.id.clone();
@@ -242,7 +242,7 @@ async fn buffered_revocation_is_deferred_and_retained() -> anyhow::Result<()> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "requires real TiKV in dust-dev"]
+#[ignore = "requires real TiKV in uday-dev"]
 async fn graceful_unmount_drains_unpublished_files() -> anyhow::Result<()> {
     let f = Fixture::new().await?;
     let runtime = tokio::runtime::Handle::current();
@@ -301,7 +301,7 @@ async fn graceful_unmount_drains_unpublished_files() -> anyhow::Result<()> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "requires real TiKV in dust-dev"]
+#[ignore = "requires real TiKV in uday-dev"]
 async fn incremental_refresh_handles_more_than_128_changes() -> anyhow::Result<()> {
     let f = Fixture::new().await?;
     let view = f.client.view().await?;
@@ -346,7 +346,7 @@ async fn incremental_refresh_handles_more_than_128_changes() -> anyhow::Result<(
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "requires real TiKV in dust-dev"]
+#[ignore = "requires real TiKV in uday-dev"]
 async fn capacity_flush_keeps_current_file_buffered() -> anyhow::Result<()> {
     let f = Fixture::new().await?;
     let cache = MountCache::new(f.client.clone(), CacheLimits::default())?;
@@ -412,7 +412,7 @@ async fn capacity_flush_keeps_current_file_buffered() -> anyhow::Result<()> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "requires real TiKV in dust-dev"]
+#[ignore = "requires real TiKV in uday-dev"]
 async fn acknowledged_directory_overlay_preserves_unseen_changes() -> anyhow::Result<()> {
     let f = Fixture::new().await?;
     let cache = MountCache::new(f.client.clone(), CacheLimits::default())?;

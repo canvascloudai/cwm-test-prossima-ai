@@ -1,13 +1,14 @@
 import "@uiw/react-textarea-code-editor/dist.css";
 
-import { useTheme } from "@app/components/sparkle/ThemeContext";
 import { SuspensedCodeEditor } from "@app/components/SuspensedCodeEditor";
+import { useTheme } from "@app/components/sparkle/ThemeContext";
 import config from "@app/lib/api/config";
 import type { AppType } from "@app/types/app";
 import type { RunConfig, RunType } from "@app/types/run";
 import { assertNever } from "@app/types/shared/utils/assert_never";
 import type { WorkspaceType } from "@app/types/user";
 import { isAdmin } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Clipboard,
@@ -20,8 +21,7 @@ import {
   SheetHeader,
   SheetTitle,
   SheetTrigger,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useState } from "react";
 
 const cleanUpConfig = (config: RunConfig) => {
@@ -121,8 +121,9 @@ export function ViewAppAPIModal({
               <Page.P>
                 <ul className="text-muted-foreground">
                   <li>
-                    spaceId:{" "}
-                    <span className="font-bold">{app.space.sId}</span>{" "}
+                    spaceId: <span className="font-bold">
+                      {app.space.sId}
+                    </span>{" "}
                   </li>
                   <li>
                     appId: <span className="font-bold">{app.sId}</span>
@@ -202,7 +203,7 @@ export function ViewAppAPIModal({
                   refer to the{" "}
                   <Hoverable
                     href={
-                      "https://docs.dust.tt/reference/post_api-v1-w-wid-vaults-vid-apps-aid-runs"
+                      "https://uday.prossimatech.com/reference/post_api-v1-w-wid-vaults-vid-apps-aid-runs"
                     }
                     variant="highlight"
                   >

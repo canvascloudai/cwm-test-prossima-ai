@@ -1,5 +1,5 @@
 import logger from "@app/logger/logger";
-import { dustManagedServiceCredentials } from "@app/types/api/credentials";
+import { udayManagedServiceCredentials } from "@app/types/api/credentials";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
 import { assertNever } from "@app/types/shared/utils/assert_never";
@@ -10,7 +10,7 @@ import Exa from "exa-js";
 import isNil from "lodash/isNil";
 import omitBy from "lodash/omitBy";
 
-const credentials = dustManagedServiceCredentials();
+const credentials = udayManagedServiceCredentials();
 
 const SERPAPI_BASE_URL = "https://serpapi.com";
 const SERPER_BASE_URL = "https://google.serper.dev";
@@ -71,7 +71,7 @@ const serpapiSearch = async ({
 > => {
   if (options.api_key == null) {
     return new Err(
-      new Error("utils/websearch: a DUST_MANAGED_SERP_API_KEY is required")
+      new Error("utils/websearch: a UDAY_MANAGED_SERP_API_KEY is required")
     );
   }
 
@@ -139,7 +139,7 @@ const serperSearch = async (
   options: BaseWebSearchParams & SerperParams
 ): Promise<Result<SearchResponse, Error>> => {
   if (options.api_key == null) {
-    return new Err(new Error("DUST_MANAGED_SERP_API_KEY is missing"));
+    return new Err(new Error("UDAY_MANAGED_SERP_API_KEY is missing"));
   }
 
   const res = await fetch(`${SERPER_BASE_URL}/search`, {
@@ -176,7 +176,7 @@ const firecrawlSearch = async ({
 
   if (!firecrawlApiKey) {
     return new Err(
-      new Error("utils/websearch: a DUST_MANAGED_FIRECRAWL_API_KEY is required")
+      new Error("utils/websearch: a UDAY_MANAGED_FIRECRAWL_API_KEY is required")
     );
   }
 
@@ -236,7 +236,7 @@ const exaSearch = async ({
 
   if (!exaApiKey) {
     return new Err(
-      new Error("utils/websearch: a DUST_MANAGED_EXA_API_KEY is required")
+      new Error("utils/websearch: a UDAY_MANAGED_EXA_API_KEY is required")
     );
   }
   const exa = new Exa(exaApiKey);

@@ -8,7 +8,7 @@ import {
   CitationTitle,
   Icon,
   Tooltip,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import type React from "react";
 import type { ComponentType } from "react";
 import { isValidElement } from "react";
@@ -101,10 +101,8 @@ function renderFileCitationIcon(
   );
 }
 
-interface FileCitationChipProps extends Omit<
-  FileCitationCardPropsBase,
-  "size" | "variant"
-> {
+interface FileCitationChipProps
+  extends Omit<FileCitationCardPropsBase, "size" | "variant"> {
   href?: string;
   onClick?: () => void;
 }

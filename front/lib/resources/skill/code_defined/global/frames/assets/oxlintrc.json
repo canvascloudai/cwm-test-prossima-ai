@@ -1,6 +1,6 @@
 {
   "plugins": ["typescript", "react"],
-  "jsPlugins": [{"name": "dust", "specifier": "./frame-rules.cjs"}, "oxlint-tailwindcss"],
+  "jsPlugins": [{"name": "uday", "specifier": "./frame-rules.cjs"}, "oxlint-tailwindcss"],
   "categories": { "correctness": "off" },
   "ignorePatterns": ["node_modules/**"],
   "rules": {
@@ -18,7 +18,7 @@
               "!conversation/**", "!pod/**", "!project/**"
             ],
             "caseSensitive": true,
-            "message": "Use a library exposed by Viz, a relative UI import or a Dust file reference"
+            "message": "Use a library exposed by Viz, a relative UI import or a Uday file reference"
           }
         ]
       }

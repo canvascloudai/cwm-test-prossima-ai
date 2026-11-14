@@ -15,7 +15,7 @@ vi.mock("@app/lib/utils/statsd", () => ({
 }));
 
 vi.mock("@app/lib/shutdown_signal", () => ({
-  DUST_WORKER_SHUTDOWN_ABORT_REASON: "DUST_WORKER_SHUTDOWN_ABORT",
+  UDAY_WORKER_SHUTDOWN_ABORT_REASON: "UDAY_WORKER_SHUTDOWN_ABORT",
   getShutdownSignal: () => shutdownMock.controller.signal,
 }));
 
@@ -132,7 +132,7 @@ describe("withPeriodicHeartbeat", () => {
       "Model activity interrupted by worker shutdown"
     );
 
-    shutdownMock.controller.abort("DUST_WORKER_SHUTDOWN_ABORT");
+    shutdownMock.controller.abort("UDAY_WORKER_SHUTDOWN_ABORT");
 
     // The bounded cleanup (2s) is the only wait: well within the 10s shutdown buffer.
     await vi.advanceTimersByTimeAsync(3_000);

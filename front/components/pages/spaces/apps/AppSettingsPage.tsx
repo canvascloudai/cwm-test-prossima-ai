@@ -4,14 +4,14 @@ import { useSendApiErrorNotification } from "@app/hooks/useNotification";
 import { useWorkspace } from "@app/lib/auth/AuthContext";
 import { clientFetch } from "@app/lib/egress/client";
 import { useAppRouter, useRequiredPathParam } from "@app/lib/platform";
-import { dustAppsListUrl } from "@app/lib/spaces";
+import { udayAppsListUrl } from "@app/lib/spaces";
 import { useApp } from "@app/lib/swr/apps";
 import { useWorkspacePermissions } from "@app/lib/swr/permissions";
 import { useSpaceInfo } from "@app/lib/swr/spaces";
 import { MODELS_STRING_MAX_LENGTH } from "@app/lib/utils";
 import { APP_NAME_REGEXP } from "@app/types/app";
-import { Button, Input, Label, Spinner } from "@dust-tt/sparkle";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { Button, Input, Label, Spinner } from "@uday-tt/sparkle";
 import { useContext, useEffect, useState } from "react";
 
 export function AppSettingsPage() {
@@ -22,7 +22,7 @@ export function AppSettingsPage() {
   const aId = useRequiredPathParam("aId");
   const owner = useWorkspace();
   const { hasPermission } = useWorkspacePermissions();
-  const canAdministrateApps = hasPermission("admin", "dust_app");
+  const canAdministrateApps = hasPermission("admin", "uday_app");
 
   const { spaceInfo: space, isSpaceInfoLoading } = useSpaceInfo({
     workspaceId: owner.sId,
@@ -86,7 +86,7 @@ export function AppSettingsPage() {
         }
       );
       if (res.ok) {
-        await router.push(dustAppsListUrl(owner, app.space));
+        await router.push(udayAppsListUrl(owner, app.space));
       } else {
         setIsDeleting(false);
         sendApiErrorNotification({

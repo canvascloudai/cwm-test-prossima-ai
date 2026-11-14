@@ -15,7 +15,7 @@ vi.mock("@app/types/assistant/models/custom_models.generated", async () => {
   const { CLAUDE_OPUS_5_5_DEFAULT_MODEL_CONFIG } = await vi.importActual<
     typeof import("@app/types/assistant/models/anthropic")
   >("@app/types/assistant/models/anthropic");
-  // On the Dust-managed key: the BYOK exclusion must not depend on `useEapKey`.
+  // On the Uday-managed key: the BYOK exclusion must not depend on `useEapKey`.
   const modelConfig = {
     ...CLAUDE_OPUS_5_5_DEFAULT_MODEL_CONFIG,
     modelId: CUSTOM_MODEL_ID,
@@ -55,7 +55,7 @@ const WORKSPACE_CONFIG: WorkspaceConfig = {
 const CUSTOM_MODEL = CUSTOM_MODEL_ID as Model;
 
 describe("custom models on byok workspaces", () => {
-  it("leaves a byok workspace no endpoint, even on the Dust-managed key", async () => {
+  it("leaves a byok workspace no endpoint, even on the Uday-managed key", async () => {
     const byokWorkspace = await WorkspaceFactory.byok();
     await ProviderCredentialFactory.basic(byokWorkspace, "anthropic");
     const byokAuth = await Authenticator.internalAdminForWorkspace(

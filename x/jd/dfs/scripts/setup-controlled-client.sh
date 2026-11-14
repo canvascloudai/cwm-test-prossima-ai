@@ -11,7 +11,7 @@ sudo apt-get update -qq
 sudo apt-get install -y -qq gcsfuse google-cloud-cli
 mkdir -p runtime/controlled/{nfs,gcs,dfs,dfs-before,gcs-cache} results/optimization
 python3 vendor/generate.py runtime/controlled/corpus --seed 42 > results/optimization/generate.txt
-gcloud storage rsync runtime/controlled/corpus gs://dust-dev-dfs-opt-corpus-jd-20260930/corpus --recursive --project=dust-dev > results/optimization/gcs-upload.log 2>&1
+gcloud storage rsync runtime/controlled/corpus gs://uday-dev-dfs-opt-corpus-jd-20260930/corpus --recursive --project=uday-dev > results/optimization/gcs-upload.log 2>&1
 gcsfuse --version > results/optimization/gcsfuse-version.txt
 dpkg-query -W > results/optimization/client-packages.txt
 uname -a > results/optimization/client-kernel.txt

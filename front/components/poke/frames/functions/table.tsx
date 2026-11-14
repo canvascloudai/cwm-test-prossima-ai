@@ -6,8 +6,8 @@ import { formatTimestampToFriendlyDate } from "@app/lib/client/friendly_date";
 import { usePokeFrameFunctions } from "@app/poke/swr/frames";
 import type { PokeConditionalFetchProps } from "@app/poke/swr/types";
 import type { LightWorkspaceType } from "@app/types/user";
-import { LinkWrapper } from "@dust-tt/sparkle";
 import type { ColumnDef } from "@tanstack/react-table";
+import { LinkWrapper } from "@uday-tt/sparkle";
 
 function makeColumnsForFrameFunction({
   frameId,

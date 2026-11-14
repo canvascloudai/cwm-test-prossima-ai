@@ -2,6 +2,9 @@ import type { CollabStatus } from "@app/components/editor/document/types";
 import type { AgentEvent } from "@app/lib/client/collab/agents";
 import type { AgentActivity } from "@app/types/collab";
 import { assertNever } from "@app/types/shared/utils/assert_never";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import {
   AlertCircle,
   CheckCircle,
@@ -11,10 +14,7 @@ import {
   Spinner,
   Tooltip,
   ZapOff,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import type { ComponentType, ReactNode } from "react";
 
 interface StatusRowProps {

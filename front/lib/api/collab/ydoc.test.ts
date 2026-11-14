@@ -188,21 +188,20 @@ describe("replaceYDocContent", () => {
     return live.value;
   }
 
-  it.each(FIXTURES)(
-    "write $name as dfmToYDoc would, threads included",
-    ({ source }) => {
-      const { doc } = loadLive(BEFORE);
+  it.each(FIXTURES)("write $name as dfmToYDoc would, threads included", ({
+    source,
+  }) => {
+    const { doc } = loadLive(BEFORE);
 
-      const comments = replaceYDocContent(doc, source, ORIGIN);
+    const comments = replaceYDocContent(doc, source, ORIGIN);
 
-      expect(comments.isOk()).toBe(true);
-      if (comments.isOk()) {
-        expect(yDocToDfm({ doc, comments: comments.value })).toEqual(
-          savedByEditor(source)
-        );
-      }
+    expect(comments.isOk()).toBe(true);
+    if (comments.isOk()) {
+      expect(yDocToDfm({ doc, comments: comments.value })).toEqual(
+        savedByEditor(source)
+      );
     }
-  );
+  });
 
   it("change only what differs, in one transaction with the origin, reaching a remote copy", () => {
     const { doc, comments } = loadLive(BEFORE);

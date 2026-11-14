@@ -2,6 +2,13 @@ import { AutomationsTriggerBreakdown } from "@app/components/workspace/analytics
 import type { AutomationsScope } from "@app/hooks/useAutomationsTriggerBreakdown";
 import type { ConsumptionPeriodSelection } from "@app/lib/analytics/consumption_period";
 import type { AutomationTriggerRow } from "@app/lib/api/analytics/automations/triggers";
+import type { ColumnDef, RowSelectionState } from "@tanstack/react-table";
+import {
+  flexRender,
+  getCoreRowModel,
+  getSortedRowModel,
+  useReactTable,
+} from "@tanstack/react-table";
 import {
   ArrowDown,
   ArrowUp,
@@ -12,14 +19,7 @@ import {
   DataTable,
   Icon,
   LoadingBlock,
-} from "@dust-tt/sparkle";
-import type { ColumnDef, RowSelectionState } from "@tanstack/react-table";
-import {
-  flexRender,
-  getCoreRowModel,
-  getSortedRowModel,
-  useReactTable,
-} from "@tanstack/react-table";
+} from "@uday-tt/sparkle";
 import { Fragment } from "react";
 
 // The id sparkle's createSelectionColumn gives its checkbox column.

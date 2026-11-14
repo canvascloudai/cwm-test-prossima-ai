@@ -49,7 +49,7 @@ export type ToolValidationLabelData = Pick<
 const MCP_TOOL_OVERRIDES: Partial<
   Record<string, Partial<Record<string, ToolOverride>>>
 > = {
-  "dust-chrome-extension": {
+  "uday-chrome-extension": {
     interact_with_page: {
       title: (inputs, t) => {
         const description = String(inputs.humanReadableDescription);
@@ -58,7 +58,7 @@ const MCP_TOOL_OVERRIDES: Partial<
       alwaysAllowLabel: msg`Allow all the interactions with this tab`,
     },
   },
-  "dust-firefox-extension": {
+  "uday-firefox-extension": {
     interact_with_page: {
       title: (inputs, t) => {
         const description = String(inputs.humanReadableDescription);
@@ -203,7 +203,7 @@ const MCP_TOOL_OVERRIDES: Partial<
         }
         const { agentName } = inputs;
         if (agentName === null) {
-          return t(msg`Allow agent to reset the Pod default agent to Dust?`);
+          return t(msg`Allow agent to reset the Pod default agent to Uday?`);
         }
         return t(
           msg`Allow agent to set the Pod default agent to ${agentName}?`

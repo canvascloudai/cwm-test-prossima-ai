@@ -1,16 +1,16 @@
 # Git clone and repository search
 
-The requested source is `git@github.com:dust-tt/dust`. The benchmark VMs have no GitHub SSH identity. After obtaining GitHub's published host keys over HTTPS, SSH preflight returned `Permission denied (publickey)`. Public HTTPS access to `https://github.com/dust-tt/dust.git` succeeded. The measured clone therefore uses that URL, without copying a private key or token to the VMs.
+The requested source is `git@github.com:uday-tt/uday`. The benchmark VMs have no GitHub SSH identity. After obtaining GitHub's published host keys over HTTPS, SSH preflight returned `Permission denied (publickey)`. Public HTTPS access to `https://github.com/prossima-ai/Beta-App-ProssimaAI.git` succeeded. The measured clone therefore uses that URL, without copying a private key or token to the VMs.
 
 ## Method
 
-The three systems run concurrently from a common clone barrier, with the same buffer-11 application binaries, dedicated Titanium SSD placement and resource limits as [the synthetic comparison](FULL_RESULTS.md). Each receives a fresh namespace. Indexing remains enabled. The primary command is a full `git clone https://github.com/dust-tt/dust.git /srv/dfs/mount/files/dust`, including `.git`, history, index-pack and checkout on FUSE. Network transfer is included; this is an end-to-end application workload, not an isolated storage-throughput measurement. No package installation or repository code execution is involved.
+The three systems run concurrently from a common clone barrier, with the same buffer-11 application binaries, dedicated Titanium SSD placement and resource limits as [the synthetic comparison](FULL_RESULTS.md). Each receives a fresh namespace. Indexing remains enabled. The primary command is a full `git clone https://github.com/prossima-ai/Beta-App-ProssimaAI.git /srv/dfs/mount/files/uday`, including `.git`, history, index-pack and checkout on FUSE. Network transfer is included; this is an end-to-end application workload, not an isolated storage-throughput measurement. No package installation or repository code execution is involved.
 
 Record the clone exit status and elapsed time, and retain stderr and Git Trace2 events. A failed command is an elapsed time to failure, never a successful clone time. Failed or partial checkouts are not used as complete search corpora. Successful clones additionally record the commit, clean Git status and a separate open/fsync/close pass over regular files including `.git`.
 
-For successful clones, an independent native-SSD reference checkout at that exact commit supplies search-output expectations. On a fresh FUSE mount, measure `rg --files`, absent literal, `useEffect`, `dust-tt/dust`, TSX-filtered `useEffect`, and a `front/` subtree search. Report first and median of three warm samples. Every invocation validates its exit status and the sorted output digest against the reference. Search respects Git ignore rules and excludes `.git` by default. It does not search historical Git objects.
+For successful clones, an independent native-SSD reference checkout at that exact commit supplies search-output expectations. On a fresh FUSE mount, measure `rg --files`, absent literal, `useEffect`, `uday-tt/uday`, TSX-filtered `useEffect`, and a `front/` subtree search. Report first and median of three warm samples. Every invocation validates its exit status and the sorted output digest against the reference. Search respects Git ignore rules and excludes `.git` by default. It does not search historical Git objects.
 
-After index readiness (ES checkpoint equal to source head, or a complete current-source-validated Tantivy response), measure indexed literal queries for `useEffect`, `dust-tt/dust` and an absent marker, with one first and ten warm samples. Requests include text and current authority/revision validation. Positive queries return the top ten verified matches, not every occurrence; their ranking and output scope differ from exhaustive ripgrep. A final tracked-file hash audit runs outside timed samples. First samples are not globally cold: cloning, indexing, readiness checks and reference preparation precede them.
+After index readiness (ES checkpoint equal to source head, or a complete current-source-validated Tantivy response), measure indexed literal queries for `useEffect`, `uday-tt/uday` and an absent marker, with one first and ten warm samples. Requests include text and current authority/revision validation. Positive queries return the top ten verified matches, not every occurrence; their ranking and output scope differ from exhaustive ripgrep. A final tracked-file hash audit runs outside timed samples. First samples are not globally cold: cloning, indexing, readiness checks and reference preparation precede them.
 
 The [runner](../scripts/iterate.py) and [client workload](../scripts/git-client.py) retain common barrier times, actual phase starts, commands, individual samples and failures. [Architecture choices](ARCHITECTURE_CHOICES.md) explains why large pack files and synchronous lockfile renames can behave differently from buffered small-file extraction.
 
@@ -79,8 +79,8 @@ Milliseconds including HTTPS, candidate retrieval, current authorization/revisio
 |---|---|---:|---:|---:|
 | `useEffect` | first | 5.49 | 203.77 | 202.69 |
 | `useEffect` | warm | 2.44 | 175.79 | 168.82 |
-| `dust-tt/dust` | first | 2.74 | 183.88 | 179.25 |
-| `dust-tt/dust` | warm | 1.91 | 186.48 | 177.70 |
+| `uday-tt/uday` | first | 2.74 | 183.88 | 179.25 |
+| `uday-tt/uday` | warm | 1.91 | 186.48 | 177.70 |
 | `DFS_ABSENT_40b5c32e5ff649f18005` | first | 1.85 | 112.87 | 99.07 |
 | `DFS_ABSENT_40b5c32e5ff649f18005` | warm | 1.31 | 114.91 | 104.33 |
 

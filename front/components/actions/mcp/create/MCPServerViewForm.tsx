@@ -1,8 +1,8 @@
 import type { MCPServerFormValues } from "@app/components/actions/mcp/forms/mcpServerFormSchema";
 import type { MCPServerViewType } from "@app/lib/api/mcp";
-import { getMcpServerViewDisplayDescription } from "@app/lib/dust_provided_descriptions";
-import { Input, Label, TextArea } from "@dust-tt/sparkle";
+import { getMcpServerViewDisplayDescription } from "@app/lib/uday_provided_descriptions";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { Input, Label, TextArea } from "@uday-tt/sparkle";
 import { useFormContext } from "react-hook-form";
 
 interface MCPServerViewFormProps {

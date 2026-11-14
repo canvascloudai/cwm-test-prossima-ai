@@ -15,9 +15,9 @@ import {
   GlobalAgentSettingsModel,
 } from "@app/lib/models/agent/agent";
 import { AgentDataRetentionModel } from "@app/lib/models/agent/agent_data_retention";
-import { DustAppSecretModel } from "@app/lib/models/dust_app_secret";
 import { MembershipInvitationModel } from "@app/lib/models/membership_invitation";
 import { SubscriptionModel } from "@app/lib/models/plan";
+import { UdayAppSecretModel } from "@app/lib/models/uday_app_secret";
 import { ActivationPodResource } from "@app/lib/resources/activation_pod_resource";
 import { ActivationRecommendationResource } from "@app/lib/resources/activation_recommendation_resource";
 import { ActivationWorkAreaResource } from "@app/lib/resources/activation_work_area_resource";
@@ -389,7 +389,7 @@ export async function deleteAppsActivity({
   });
 }
 
-export async function deleteRunOnDustAppsActivity({
+export async function deleteRunOnUdayAppsActivity({
   workspaceId,
 }: {
   workspaceId: string;
@@ -430,8 +430,8 @@ export async function deleteRunOnDustAppsActivity({
       runs,
       async (run, idx) => {
         const res = await coreAPI.deleteRun({
-          projectId: run.app.dustAPIProjectId,
-          runId: run.dustRunId,
+          projectId: run.app.udayAPIProjectId,
+          runId: run.udayRunId,
         });
         if (res.isErr()) {
           throw new Error(`Error deleting Run from Core: ${res.error.message}`);
@@ -761,7 +761,7 @@ export async function deleteWorkspaceActivity({
   // TODO(dfs): scrub the tenant's data in dfs when the workspace is deleted, before dropping its key.
   await DfsUserFolderResource.deleteAllForWorkspace(auth);
   await DfsTenantResource.deleteAllForWorkspace(auth);
-  await DustAppSecretModel.destroy({
+  await UdayAppSecretModel.destroy({
     where: {
       workspaceId: workspace.id,
     },

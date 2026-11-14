@@ -34,7 +34,7 @@ msgid "Set conditions that must be met to run the agent."
 msgstr "Set conditions that must be met to run the agent."
 
 #: front/components/agent_builder/triggers/webhook/WebhookEditionFilters.tsx
-msgid "Describe the conditions (e.g \"Pull requests by John on dust repository\")"
+msgid "Describe the conditions (e.g \"Pull requests by John on uday repository\")"
 msgstr "Describe the conditions (e.g \"Pull requests by John on dust repository\")"
 
 #: front/components/agent_builder/triggers/webhook/WebhookEditionFilters.tsx
@@ -54,8 +54,8 @@ msgid "Payload filtering syntax"
 msgstr "Payload filtering syntax"
 
 #: front/components/agent_builder/triggers/webhook/WebhookEditionFilters.tsx
-msgid "This trigger uses a custom webhook without an integrated provider. As a result, Dust is unable to automatically generate a payload filter. You can manually write a filter expression using our syntax to specify conditions on your webhook's payload."
-msgstr "This trigger uses a custom webhook without an integrated provider. As a result, Dust is unable to automatically generate a payload filter. You can manually write a filter expression using our syntax to specify conditions on your webhook's payload."
+msgid "This trigger uses a custom webhook without an integrated provider. As a result, Uday is unable to automatically generate a payload filter. You can manually write a filter expression using our syntax to specify conditions on your webhook's payload."
+msgstr "This trigger uses a custom webhook without an integrated provider. As a result, Uday is unable to automatically generate a payload filter. You can manually write a filter expression using our syntax to specify conditions on your webhook's payload."
 
 #: front/components/agent_builder/triggers/webhook/WebhookEditionFilters.tsx
 msgid "See documentation on <0>filter expressions</0> to learn how to write them."

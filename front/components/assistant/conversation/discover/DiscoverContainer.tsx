@@ -9,10 +9,10 @@ import { useElementHeight } from "@app/hooks/useElementHeight";
 import type { RichAgentMentionCandidate } from "@app/types/assistant/mentions";
 import type { UserType, WorkspaceType } from "@app/types/user";
 import { isAdmin } from "@app/types/user";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@dust-tt/sparkle";
 import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@uday-tt/sparkle";
 import type { CSSProperties } from "react";
 import { forwardRef, useState } from "react";
 

@@ -50,7 +50,7 @@ describe("table Markdown", () => {
   it.each([
     [
       "inline formatting",
-      "| **bold** | *italic* | `code` | [link](https://dust.tt) | ~~struck~~ |\n| --- | --- | --- | --- | --- |\n| a | b | c | d | e |",
+      "| **bold** | *italic* | `code` | [link](https://uday.prossimatech.com) | ~~struck~~ |\n| --- | --- | --- | --- | --- |\n| a | b | c | d | e |",
     ],
     ["an escaped pipe", "| a \\| b |\n| --- |\n| `c \\| d` |"],
     ["a table in a quote", "> | a | b |\n> | --- | --- |\n> | 1 | 2 |"],

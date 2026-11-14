@@ -27,14 +27,14 @@ import {
   INTERNAL_MIME_TYPES,
   slugify,
 } from "@connectors/types";
-import type { Result } from "@dust-tt/client";
-import { Err, Ok } from "@dust-tt/client";
 import type { Client } from "@microsoft/microsoft-graph-client";
 import type {
   ColumnDefinition,
   List,
   ListItem,
 } from "@microsoft/microsoft-graph-types";
+import type { Result } from "@uday-tt/client";
+import { Err, Ok } from "@uday-tt/client";
 import { stringify } from "csv-stringify/sync";
 
 // A SharePoint list is turned into a single structured table. Very large lists
@@ -397,7 +397,7 @@ async function upsertListInDb(
 }
 
 /**
- * Syncs a single SharePoint list into a Dust table.
+ * Syncs a single SharePoint list into a Uday table.
  *
  * When `skipIfUnchanged` is set (incremental sync), the list is only re-synced
  * if its `lastModifiedDateTime` is newer than the last time we upserted it.

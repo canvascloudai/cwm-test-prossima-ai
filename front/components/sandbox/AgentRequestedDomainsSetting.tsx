@@ -1,6 +1,7 @@
 import { ADMIN_SECTION_IDS } from "@app/lib/admin/adminSectionIds";
 import { useWorkspace } from "@app/lib/auth/AuthContext";
 import { useUpdateWorkspaceSandboxAgentEgressRequests } from "@app/lib/swr/sandbox";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Dialog,
   DialogContainer,
@@ -10,8 +11,7 @@ import {
   DialogTitle,
   SettingsList,
   SliderToggle,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useState } from "react";
 import { AdminSectionAnchor } from "../layouts/AdminSectionAnchor";
 

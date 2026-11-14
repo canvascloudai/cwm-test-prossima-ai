@@ -15,22 +15,22 @@ describe("getBotI18n", () => {
   it("renders the English text with interpolated placeholders in en-US", async () => {
     const en = await getBotI18n("en-US");
     expect(
-      en._("Answered by *{assistantName}*", { assistantName: "Dust" })
-    ).toBe("Answered by *Dust*");
+      en._("Answered by *{assistantName}*", { assistantName: "Uday" })
+    ).toBe("Answered by *Uday*");
   });
 
   it("renders translations in fr-FR", async () => {
     const fr = await getBotI18n("fr-FR");
     expect(
-      fr._("Answered by *{assistantName}*", { assistantName: "Dust" })
-    ).toBe("Réponse de *Dust*");
+      fr._("Answered by *{assistantName}*", { assistantName: "Uday" })
+    ).toBe("Réponse de *Uday*");
   });
 
   it("renders the English text in en-GB where the catalog has no translation", async () => {
     const enGb = await getBotI18n("en-GB");
     expect(
-      enGb._("Answered by *{assistantName}*", { assistantName: "Dust" })
-    ).toBe("Answered by *Dust*");
+      enGb._("Answered by *{assistantName}*", { assistantName: "Uday" })
+    ).toBe("Answered by *Uday*");
   });
 
   it("renders the en-GB translation where the catalog has one", async () => {

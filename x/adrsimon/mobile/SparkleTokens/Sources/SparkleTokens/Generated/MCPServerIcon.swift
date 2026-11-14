@@ -57,7 +57,7 @@ public enum MCPServerIcon {
         case "snowflake": .snowflakeLogo
         case "statuspage": .statuspageLogo
         case "data_warehouses", "query_tables_v2": .table
-        case "run_dust_app": .terminal
+        case "run_uday_app": .terminal
         case "ukg_ready": .ukgLogo
         case "val_town": .valTownLogo
         case "vanta": .vantaLogo

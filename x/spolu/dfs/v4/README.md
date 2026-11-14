@@ -2,7 +2,7 @@
 
 [Design](DESIGN.md) and [implementation progress](PLAN.md).
 Rust/Linux FUSE and FoundationDB; no Elasticsearch. Start with the local fixture below;
-the [GCP fixture](gcp/README.md) reuses the existing dust-dev nodes.
+the [GCP fixture](gcp/README.md) reuses the existing uday-dev nodes.
 
 ```sh
 v4/local/run up

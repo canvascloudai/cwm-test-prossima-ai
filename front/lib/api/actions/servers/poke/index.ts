@@ -11,22 +11,22 @@ function createServer(
 ): McpServer {
   const server = makeInternalMCPServer("poke");
 
-  // Gate at server creation: if the caller is not a Dust super user, register
+  // Gate at server creation: if the caller is not a Uday super user, register
   // a single error tool so the agent gets a clear message.
-  // Note: here we do not use the authenticator's isDustSuperUser method because the authenticator is created using the regular flow.
+  // Note: here we do not use the authenticator's isUdaySuperUser method because the authenticator is created using the regular flow.
   // Only poke create super user's authenticators.
   const user = auth.user();
-  if (!user?.isDustSuperUser) {
+  if (!user?.isUdaySuperUser) {
     server.tool(
       "poke_not_available",
-      "Poke tools require Dust super user privileges.",
+      "Poke tools require Uday super user privileges.",
       {},
       async () => ({
         isError: true,
         content: [
           {
             type: "text",
-            text: "Access denied: poke tools require Dust super user privileges.",
+            text: "Access denied: poke tools require Uday super user privileges.",
           },
         ],
       })

@@ -126,6 +126,6 @@ tikv {
 }
 
 Traceback (most recent call last):
-  File "/Users/jd/repos/dust-tt/dust/.hives/poc-dfs/x/jd/dfs-bench/scripts/iterate.py", line 52, in <module>
+  File "/Users/jd/repos/uday-tt/uday/.hives/poc-dfs/x/jd/dfs-bench/scripts/iterate.py", line 52, in <module>
     assert not any(v['finished'] and not v['finished']['passed'] for v in states.values()), states
 AssertionError: {'rocks': {'ready': True, 'finished': None}, 'fdb': {'ready': False, 'finished': {'passed': False, 'time': 1791302896.9963481}}, 'tikv': {'ready': False, 'finished': {'passed': False, 'time': 1791302896.975898}}}

@@ -5,6 +5,7 @@ import type {
   LightWorkspaceType,
   UserTypeWithWorkspaces,
 } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   DropdownMenu,
@@ -13,8 +14,7 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
   Label,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 
 interface WorkspacePickerRadioGroupProps {
   user: UserTypeWithWorkspaces;

@@ -19,12 +19,12 @@ import { fileStorageMock } from "@app/tests/utils/mocks/file_storage";
 import { ProjectFileFactory } from "@app/tests/utils/ProjectFileFactory";
 import { SpaceFactory } from "@app/tests/utils/SpaceFactory";
 import {
-  DUST_FILE_CAN_WRITE_HEADER,
-  DUST_FILE_CONTENT_TYPE_HEADER,
-  DUST_FILE_ID_HEADER,
-  DUST_FILE_REVISION_HEADER,
-  DUST_IF_REVISION_MATCH_HEADER,
   frameV2ContentType,
+  UDAY_FILE_CAN_WRITE_HEADER,
+  UDAY_FILE_CONTENT_TYPE_HEADER,
+  UDAY_FILE_ID_HEADER,
+  UDAY_FILE_REVISION_HEADER,
+  UDAY_IF_REVISION_MATCH_HEADER,
 } from "@app/types/files";
 import { Err, Ok } from "@app/types/shared/result";
 import { honoApp } from "@front-api/app";
@@ -158,25 +158,25 @@ describe("GET /api/w/:wId/files/path/:canonicalPath", () => {
       contentType: "application/x-something-unknown",
     },
     { fileName: "mixed.html", contentType: "TEXT/HTML; Charset=UTF-8" },
-  ])(
-    "forces unsafe content type $contentType to download as an attachment",
-    async ({ fileName, contentType }) => {
-      const { workspace, conversation } = await setup();
+  ])("forces unsafe content type $contentType to download as an attachment", async ({
+    fileName,
+    contentType,
+  }) => {
+    const { workspace, conversation } = await setup();
 
-      setExistingFiles([`/files/${fileName}`], { contentType, size: "42" });
+    setExistingFiles([`/files/${fileName}`], { contentType, size: "42" });
 
-      const response = await request(
-        workspace,
-        `conversation-${conversation.sId}/${fileName}`
-      );
+    const response = await request(
+      workspace,
+      `conversation-${conversation.sId}/${fileName}`
+    );
 
-      expect(response.status).toBe(200);
-      expect(response.headers.get("Content-Disposition")).toMatch(
-        /^attachment; filename=/
-      );
-      expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
-    }
-  );
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Content-Disposition")).toMatch(
+      /^attachment; filename=/
+    );
+    expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
+  });
 
   it("sets Content-Disposition when ?download=1", async () => {
     const { workspace, conversation } = await setup();
@@ -320,8 +320,8 @@ describe("HEAD /api/w/:wId/files/path/:canonicalPath", () => {
 
     expect(response.status).toBe(200);
     expect(response.headers.get("Content-Type")).toBe("text/plain");
-    expect(response.headers.get(DUST_FILE_ID_HEADER)).toBe(file.sId);
-    expect(response.headers.get(DUST_FILE_CONTENT_TYPE_HEADER)).toBe(
+    expect(response.headers.get(UDAY_FILE_ID_HEADER)).toBe(file.sId);
+    expect(response.headers.get(UDAY_FILE_CONTENT_TYPE_HEADER)).toBe(
       frameV2ContentType
     );
     expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
@@ -881,7 +881,7 @@ const setupRevisionedFile = async () => {
   const content = '{"arbitrary":"ordinary JSON file"}';
   fileStorageMock.setObject(mountPath, content);
   const loaded = await request(workspace, path);
-  const revision = loaded.headers.get(DUST_FILE_REVISION_HEADER);
+  const revision = loaded.headers.get(UDAY_FILE_REVISION_HEADER);
   assert(revision);
   return { workspace, auth, path, mountPath, content, loaded, revision };
 };
@@ -902,25 +902,25 @@ describe("conditional updates through Files paths", () => {
     const { workspace, path, loaded, revision } = await setupRevisionedFile();
     expect(loaded.status).toBe(200);
     expect(await loaded.json()).toEqual({ arbitrary: "ordinary JSON file" });
-    expect(loaded.headers.get(DUST_FILE_CAN_WRITE_HEADER)).toBe("true");
+    expect(loaded.headers.get(UDAY_FILE_CAN_WRITE_HEADER)).toBe("true");
 
     const edited = '{"anything":[1,2,3]}';
     const saved = await request(workspace, path, {
       method: "PUT",
       headers: {
-        [DUST_IF_REVISION_MATCH_HEADER]: revision,
+        [UDAY_IF_REVISION_MATCH_HEADER]: revision,
         "Content-Type": "application/json",
       },
       body: edited,
     });
     expect(saved.status).toBe(200);
     expect(await saved.text()).toBe("");
-    const savedRevision = saved.headers.get(DUST_FILE_REVISION_HEADER);
+    const savedRevision = saved.headers.get(UDAY_FILE_REVISION_HEADER);
     expect(savedRevision).not.toBe(revision);
 
     const reopened = await request(workspace, path);
     expect(await reopened.text()).toBe(edited);
-    expect(reopened.headers.get(DUST_FILE_REVISION_HEADER)).toBe(savedRevision);
+    expect(reopened.headers.get(UDAY_FILE_REVISION_HEADER)).toBe(savedRevision);
   });
 
   it("allows only one competing write for the same revision", async () => {
@@ -931,7 +931,7 @@ describe("conditional updates through Files paths", () => {
       edits.map((body) =>
         request(workspace, path, {
           method: "PUT",
-          headers: { [DUST_IF_REVISION_MATCH_HEADER]: revision },
+          headers: { [UDAY_IF_REVISION_MATCH_HEADER]: revision },
           body,
         })
       )
@@ -951,13 +951,13 @@ describe("conditional updates through Files paths", () => {
     }));
     fileStorageMock.setObject(mountPath, "# First");
     const loaded = await request(workspace, path);
-    const revision = loaded.headers.get(DUST_FILE_REVISION_HEADER);
+    const revision = loaded.headers.get(UDAY_FILE_REVISION_HEADER);
     assert(revision);
     fileStorageMock.setObject(mountPath, "# Agent edit");
 
     const response = await request(workspace, path, {
       method: "PUT",
-      headers: { [DUST_IF_REVISION_MATCH_HEADER]: revision },
+      headers: { [UDAY_IF_REVISION_MATCH_HEADER]: revision },
       body: "# Browser edit",
     });
     expect(response.status).toBe(412);
@@ -972,7 +972,7 @@ describe("conditional updates through Files paths", () => {
     const response = await request(workspace, path, {
       method: "PUT",
       headers: {
-        [DUST_IF_REVISION_MATCH_HEADER]: revision,
+        [UDAY_IF_REVISION_MATCH_HEADER]: revision,
         "Content-Type": "application/json",
       },
       body: "{}",
@@ -998,23 +998,26 @@ describe("conditional updates through Files paths", () => {
 
     const response = await request(workspace, path);
     expect(await response.text()).toBe(content);
-    expect(response.headers.get(DUST_FILE_REVISION_HEADER)).toBe(revision);
+    expect(response.headers.get(UDAY_FILE_REVISION_HEADER)).toBe(revision);
   });
 
-  it.each(['W/"1"', '"1", "2"', "*", '"1"', "0", ""])(
-    "rejects invalid revision %s without writing",
-    async (revision) => {
-      const { workspace, path, mountPath, content } =
-        await setupRevisionedFile();
-      const response = await request(workspace, path, {
-        method: "PUT",
-        headers: { [DUST_IF_REVISION_MATCH_HEADER]: revision },
-        body: "{}",
-      });
-      expect(response.status).toBe(400);
-      expect(fileStorageMock.getObject(mountPath)).toBe(content);
-    }
-  );
+  it.each([
+    'W/"1"',
+    '"1", "2"',
+    "*",
+    '"1"',
+    "0",
+    "",
+  ])("rejects invalid revision %s without writing", async (revision) => {
+    const { workspace, path, mountPath, content } = await setupRevisionedFile();
+    const response = await request(workspace, path, {
+      method: "PUT",
+      headers: { [UDAY_IF_REVISION_MATCH_HEADER]: revision },
+      body: "{}",
+    });
+    expect(response.status).toBe(400);
+    expect(fileStorageMock.getObject(mountPath)).toBe(content);
+  });
 
   it("returns this write's revision even if another writer saves before the response", async () => {
     const { workspace, path, mountPath, revision } =
@@ -1035,14 +1038,14 @@ describe("conditional updates through Files paths", () => {
 
     const saved = await request(workspace, path, {
       method: "PUT",
-      headers: { [DUST_IF_REVISION_MATCH_HEADER]: revision },
+      headers: { [UDAY_IF_REVISION_MATCH_HEADER]: revision },
       body: '{"myWrite":true}',
     });
     expect(saved.status).toBe(200);
     const reloaded = await request(workspace, path);
     expect(await reloaded.text()).toBe('{"laterWriter":true}');
-    expect(saved.headers.get(DUST_FILE_REVISION_HEADER)).not.toBe(
-      reloaded.headers.get(DUST_FILE_REVISION_HEADER)
+    expect(saved.headers.get(UDAY_FILE_REVISION_HEADER)).not.toBe(
+      reloaded.headers.get(UDAY_FILE_REVISION_HEADER)
     );
   });
 
@@ -1061,16 +1064,16 @@ describe("conditional updates through Files paths", () => {
     await createPrivateApiMockRequest({ role: "user", workspace });
 
     const loaded = await request(workspace, path);
-    const revision = loaded.headers.get(DUST_FILE_REVISION_HEADER);
+    const revision = loaded.headers.get(UDAY_FILE_REVISION_HEADER);
     assert(revision);
     expect(loaded.status).toBe(200);
-    expect(loaded.headers.get(DUST_FILE_CAN_WRITE_HEADER)).toBe("false");
+    expect(loaded.headers.get(UDAY_FILE_CAN_WRITE_HEADER)).toBe("false");
     const head = await request(workspace, path, { method: "HEAD" });
-    expect(head.headers.get(DUST_FILE_CAN_WRITE_HEADER)).toBe("false");
+    expect(head.headers.get(UDAY_FILE_CAN_WRITE_HEADER)).toBe("false");
 
     const saved = await request(workspace, path, {
       method: "PUT",
-      headers: { [DUST_IF_REVISION_MATCH_HEADER]: revision },
+      headers: { [UDAY_IF_REVISION_MATCH_HEADER]: revision },
       body: '{"unauthorized":true}',
     });
     expect(saved.status).toBe(403);
@@ -1094,7 +1097,7 @@ describe("conditional updates through Files paths", () => {
     expect(loaded.status).toBe(403);
     const saved = await request(workspace, path, {
       method: "PUT",
-      headers: { [DUST_IF_REVISION_MATCH_HEADER]: "1" },
+      headers: { [UDAY_IF_REVISION_MATCH_HEADER]: "1" },
       body: '{"unauthorized":true}',
     });
     expect(saved.status).toBe(403);
@@ -1108,7 +1111,7 @@ describe("conditional updates through Files paths", () => {
       body: '{"overwrite":true}',
     });
     expect(response.status).toBe(200);
-    expect(response.headers.get(DUST_FILE_REVISION_HEADER)).toBeTruthy();
+    expect(response.headers.get(UDAY_FILE_REVISION_HEADER)).toBeTruthy();
     expect(fileStorageMock.getObject(mountPath)).toBe('{"overwrite":true}');
   });
 });
@@ -1445,7 +1448,7 @@ describe("PUT of a Markdown file held by a live session", () => {
     const response = await put(workspace, path, "# New\n");
 
     expect(response.status).toBe(200);
-    expect(response.headers.get(DUST_FILE_REVISION_HEADER)).toBeNull();
+    expect(response.headers.get(UDAY_FILE_REVISION_HEADER)).toBeNull();
     expect(writeCollabSource).toHaveBeenCalledWith(expect.anything(), {
       canonicalPath: path,
       base: "Live text\n",
@@ -1485,7 +1488,7 @@ describe("PUT of a Markdown file held by a live session", () => {
     const { workspace, path } = await setupLive();
 
     const response = await put(workspace, path, "# New\n", {
-      [DUST_IF_REVISION_MATCH_HEADER]: "1",
+      [UDAY_IF_REVISION_MATCH_HEADER]: "1",
     });
 
     expect(response.status).toBe(412);

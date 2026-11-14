@@ -7,7 +7,7 @@ import {
   SlackLogo,
   Table,
   cn,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import React from "react";
 
 // Supported file kinds for an inline file insert. Drives the icon shown in the

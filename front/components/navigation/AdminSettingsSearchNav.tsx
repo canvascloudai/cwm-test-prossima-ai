@@ -4,13 +4,13 @@ import { NavItemKeyboardShortcut } from "@app/components/navigation/NavItemKeybo
 import { useIsMac } from "@app/hooks/useKeyboardShortcutLabel";
 import { TRACKING_AREAS, withTracking } from "@app/lib/tracking";
 import type { WhitelistableFeature } from "@app/types/shared/feature_flags";
+import { useLingui } from "@lingui/react/macro";
 import {
   NavigationList,
   NavigationListCompactLabel,
   NavigationListItem,
   SearchMd,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import React from "react";
 
 interface AdminSettingsSearchNavProps {

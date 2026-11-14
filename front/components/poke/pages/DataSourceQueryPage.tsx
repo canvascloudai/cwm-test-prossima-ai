@@ -14,7 +14,7 @@ import {
   LinkWrapper,
   Spinner,
   TextArea,
-} from "@dust-tt/sparkle";
+} from "@uday-tt/sparkle";
 import { useState } from "react";
 
 type QueryResult = {

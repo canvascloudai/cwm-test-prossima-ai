@@ -1,4 +1,4 @@
-import { cn } from "@dust-tt/sparkle";
+import { cn } from "@uday-tt/sparkle";
 import { H2 } from "@marketing/components/home/ContentComponents";
 
 export interface MultiProductComparisonColumn {

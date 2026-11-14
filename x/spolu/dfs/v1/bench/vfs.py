@@ -176,7 +176,7 @@ def host(args):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--work', type=Path)
-    parser.add_argument('--bucket', default='dust-dev-dfs-poc-spolu-20260930')
+    parser.add_argument('--bucket', default='uday-dev-dfs-poc-spolu-20260930')
     parser.add_argument('--local-store', action='store_true')
     parser.add_argument('--phase', choices=['local', 'populate', 'benchmark'])
     parser.add_argument('--endpoint')

@@ -1,5 +1,5 @@
-import { Button, ContentMessage, SliderToggle, XClose } from "@dust-tt/sparkle";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { Button, ContentMessage, SliderToggle, XClose } from "@uday-tt/sparkle";
 
 interface SuggestionPreviewHeaderProps {
   isApplied: boolean;

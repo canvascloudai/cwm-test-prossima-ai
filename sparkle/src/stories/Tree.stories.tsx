@@ -12,7 +12,7 @@ import {
 import {
   Button,
   Chip,
-  DustLogo,
+  UdayLogo,
   File02,
   Folder,
   Settings01,
@@ -61,7 +61,7 @@ const PLATFORMS = [
   { label: "Intercom", visual: IntercomLogo },
   { label: "Notion", visual: NotionLogo },
   { label: "Slack", visual: SlackLogo },
-  { label: "Dust", visual: DustLogo },
+  { label: "Uday", visual: UdayLogo },
 ] as const;
 
 // Actions row used by the data-source display story.
@@ -285,7 +285,7 @@ export const NavigationBar: Story = {
         </Tree.Item>
         <Tree.Item label="Notion" visual={NotionLogo} />
         <Tree.Item label="Slack" visual={SlackLogo} />
-        <Tree.Item label="Dust" visual={DustLogo} />
+        <Tree.Item label="Uday" visual={UdayLogo} />
       </Tree>
     </div>
   ),

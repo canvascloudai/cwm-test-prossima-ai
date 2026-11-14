@@ -76,7 +76,7 @@ It predates the completed Search and durable warmup work recorded above; use the
 results for the latest measurements.
 
 Objective: implement every behavior in [DESIGN.md](DESIGN.md), validate with real FoundationDB and
-mounted FUSE, run the untar and full jd benchmark locally and on the existing dust-dev fixture,
+mounted FUSE, run the untar and full jd benchmark locally and on the existing uday-dev fixture,
 and record comparable result tables with source/binary identities and configuration.
 
 This checklist records implementation progress, not a reduced definition of completion. Copied v4
@@ -104,14 +104,14 @@ code is a starting point only; its old behavior must be replaced before v5 is co
       [result table](bench/RESULTS.md).
 - [x] After the first local benchmark is complete, email the user its results table,
       untar time, durable-drain time and general run information (hardware/topology, configuration,
-      corpus, source/binary identity and validation outcome). Sent to `spolu@dust.tt` on 2026-10-07
+      corpus, source/binary identity and validation outcome). Sent to `spolu@prossimatech.com` on 2026-10-07
       after recipient confirmation; Gmail message `1a114f386c1a9a0e`. The HTML body is retained at
       `/tmp/dfs-v5-local-benchmark-email.html`.
-- [x] Verify dust-dev workload identity, deploy only isolated v5 sources/builds, validate, benchmark
+- [x] Verify uday-dev workload identity, deploy only isolated v5 sources/builds, validate, benchmark
       sequentially, restore prior interactive services, record topology and [table](gcp/RESULTS.md).
 - [x] After the GCP benchmark is complete, send a separate email to the same confirmed
       recipient with its results table, untar time, durable-drain time and the same run information,
-      including the dust-dev node topology and comparison with the local results. These two emails
+      including the uday-dev node topology and comparison with the local results. These two emails
       are explicitly authorized by the user; no further send approval is needed after each run.
       Sent on 2026-10-07; Gmail message `1a114fe641d62da9`.
 - [ ] Audit implementation/design and every required result before marking the goal complete.
@@ -301,7 +301,7 @@ report is `/tmp/dfs-v5-mounted-zeqqcns3` inside `dfs-v4-dev-1`. It verifies the 
 limits; the real-FDB inline case also fills the scratch pool and proves no write was accepted before
 deferral. The completed local and GCP performance measurements are linked above.
 
-The dust-dev workload identity was verified through the allowlisted IAP wrapper before deployment.
+The uday-dev workload identity was verified through the allowlisted IAP wrapper before deployment.
 The original v2/v3/v4 sources and binaries were preserved; v5 uses /opt/dfs/v5 and /target/v5.
 The remote driver and validation logs are retained under /var/log/dfs-bench/v5. It left the originally
 inactive `dfs-play-mount` inactive and restored the active v2 server and v3 server/mount.

@@ -12,8 +12,8 @@ import { pauseSandboxBashForBlockedChild } from "@app/lib/api/sandbox/sandbox_ch
 import type { Authenticator } from "@app/lib/auth";
 import type { Result } from "@app/types/shared/result";
 import { Err, Ok } from "@app/types/shared/result";
-import { assertNever, isAgentPauseOutputResourceType } from "@dust-tt/client";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { assertNever, isAgentPauseOutputResourceType } from "@uday-tt/client";
 import assert from "assert";
 
 type MCPActionOutputItemWithContent = {

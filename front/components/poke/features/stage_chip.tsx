@@ -4,7 +4,7 @@ import {
   isWhitelistableFeature,
   WHITELISTABLE_FEATURES_CONFIG,
 } from "@app/types/shared/feature_flags";
-import { Chip, Tooltip } from "@dust-tt/sparkle";
+import { Chip, Tooltip } from "@uday-tt/sparkle";
 
 interface FeatureFlagStageChipProps {
   // A name no longer in WHITELISTABLE_FEATURES_CONFIG renders as a legacy chip.
@@ -21,7 +21,7 @@ export function FeatureFlagStageChip({ flagName }: FeatureFlagStageChipProps) {
   }
 
   const { stage, owner } = WHITELISTABLE_FEATURES_CONFIG[flagName];
-  const isWarningStage = stage === "dust_only" || stage === "ask_owner";
+  const isWarningStage = stage === "uday_only" || stage === "ask_owner";
 
   return (
     <Tooltip

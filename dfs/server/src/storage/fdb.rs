@@ -8,7 +8,7 @@ use foundationdb::{
 
 use super::Error;
 
-/// dust-hive envs export their own cluster file through `env.sh`.
+/// uday-hive envs export their own cluster file through `env.sh`.
 const CLUSTER_FILE_ENV: &str = "FDB_CLUSTER_FILE";
 const DEFAULT_CLUSTER_FILE: &str = "fdb.cluster";
 

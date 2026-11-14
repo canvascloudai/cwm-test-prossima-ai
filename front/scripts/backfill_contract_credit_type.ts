@@ -1,5 +1,5 @@
 /**
- * Backfill `DUST_CONTRACT_CREDIT_TYPE=pool` on the active periods of the
+ * Backfill `UDAY_CONTRACT_CREDIT_TYPE=pool` on the active periods of the
  * "Recurring free credit: …" credits of CP_ENT_* workspaces (the only plans with
  * recurring free credits, granted by poke switch contract).
  *
@@ -7,7 +7,7 @@
  * webhook handlers. Metronome materializes each period of a recurring credit
  * as a separate credit with no custom fields, and sends no webhook for the
  * periods after the first, so they stay unstamped. The pool balance alert and
- * `getNetBalance` filter on DUST_CONTRACT_CREDIT_TYPE=pool, so those credits are
+ * `getNetBalance` filter on UDAY_CONTRACT_CREDIT_TYPE=pool, so those credits are
  * ignored by the pool balance (while Metronome still draws usage from them).
  *
  * Only AWU credits named "Recurring free credit: …" are considered (excess and
@@ -114,7 +114,7 @@ async function backfillCreditsForWorkspace(
     if (!execute) {
       logger.info(
         logContext,
-        "[Backfill credit type] [DRY RUN] Would stamp DUST_CONTRACT_CREDIT_TYPE"
+        "[Backfill credit type] [DRY RUN] Would stamp UDAY_CONTRACT_CREDIT_TYPE"
       );
       continue;
     }

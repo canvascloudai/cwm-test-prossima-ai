@@ -26,7 +26,7 @@ async function setup(): Promise<{
   const sandbox = await SandboxResource.makeNew(authenticator, {
     providerId: "test-provider-id",
     status: "running",
-    baseImage: "dust-base",
+    baseImage: "uday-base",
     version: "0.0.0-test",
   });
   return { authenticator, sandbox };
@@ -44,7 +44,7 @@ function mockExecWithSchemaHash(
       const outPath = match ? match[1] : "";
       return new Ok({
         exitCode: 0,
-        stdout: `${JSON.stringify({ ok: true })}\n__DUST_STAGING_SHA256__\n${sha256Hex(schemaContent)}  ${outPath}\n`,
+        stdout: `${JSON.stringify({ ok: true })}\n__UDAY_STAGING_SHA256__\n${sha256Hex(schemaContent)}  ${outPath}\n`,
         stderr: "",
       });
     });
@@ -134,7 +134,7 @@ describe("non-staging db commands", () => {
     vi.spyOn(sandbox, "exec").mockResolvedValue(
       new Ok({
         exitCode: 0,
-        stdout: `${forged}\n__DUST_STAGING_SHA256__\n${real}\n`,
+        stdout: `${forged}\n__UDAY_STAGING_SHA256__\n${real}\n`,
         stderr: "",
       })
     );
@@ -267,7 +267,7 @@ describe("reconcileDatabaseOnReadySandbox", () => {
         "db reconcile -- 'tasks' '/tmp/frame/databases/tasks.db.ts'"
       ),
       expect.objectContaining({
-        envVars: expect.objectContaining({ DUST_POD_DATABASE_PREFIX: "" }),
+        envVars: expect.objectContaining({ UDAY_POD_DATABASE_PREFIX: "" }),
         user: "agent-proxied",
       })
     );

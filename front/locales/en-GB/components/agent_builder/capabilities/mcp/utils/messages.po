@@ -34,11 +34,11 @@ msgid "Please select a valid child agent"
 msgstr ""
 
 #: front/components/agent_builder/capabilities/mcp/utils/validationMessages.ts
-msgid "Please select a Dust app"
+msgid "Please select a Uday app"
 msgstr ""
 
 #: front/components/agent_builder/capabilities/mcp/utils/validationMessages.ts
-msgid "Selected Dust app is not valid"
+msgid "Selected Uday app is not valid"
 msgstr ""
 
 #: front/components/agent_builder/capabilities/mcp/utils/validationMessages.ts

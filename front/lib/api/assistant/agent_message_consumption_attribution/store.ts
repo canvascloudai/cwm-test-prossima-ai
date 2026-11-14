@@ -44,15 +44,15 @@ import { assertNever } from "@app/types/shared/utils/assert_never";
 import assert from "assert";
 
 function selectRunUsagesNeedingEvidence({
-  actionsByDustRunId,
+  actionsByUdayRunId,
   currentItems,
-  dustRunIdByRunModelId,
+  udayRunIdByRunModelId,
   runUsageModelIdsWithUnconsumedToolResults,
   usages,
 }: {
-  actionsByDustRunId: ReadonlyMap<string, AgentMCPActionResource[]>;
+  actionsByUdayRunId: ReadonlyMap<string, AgentMCPActionResource[]>;
   currentItems: AgentMessageConsumptionItemResource[];
-  dustRunIdByRunModelId: ReadonlyMap<ModelId, string>;
+  udayRunIdByRunModelId: ReadonlyMap<ModelId, string>;
   runUsageModelIdsWithUnconsumedToolResults: ReadonlySet<ModelId>;
   usages: RunUsageWithRunKeyType[];
 }): RunUsageWithRunKeyType[] {
@@ -80,8 +80,8 @@ function selectRunUsagesNeedingEvidence({
   }
 
   return usages.filter((usage) => {
-    const dustRunId = dustRunIdByRunModelId.get(usage.runModelId);
-    const runActions = (dustRunId && actionsByDustRunId.get(dustRunId)) || [];
+    const udayRunId = udayRunIdByRunModelId.get(usage.runModelId);
+    const runActions = (udayRunId && actionsByUdayRunId.get(udayRunId)) || [];
     const runActionById = new Map(
       runActions.map((action) => [action.sId, action])
     );
@@ -112,7 +112,7 @@ function selectRunUsagesNeedingEvidence({
       return !(
         parentItem?.runUsageId === usage.runUsageModelId &&
         parentAction.stepContent.id === action.stepContent.id &&
-        parentAction.stepContent.dustRunId === dustRunId
+        parentAction.stepContent.udayRunId === udayRunId
       );
     });
     assert(
@@ -412,7 +412,7 @@ async function persistMessageConsumptionAttribution(
     agentMessageModelId,
     billedCredits,
     conversation,
-    dustRunIds,
+    udayRunIds,
     pendingToolItems,
     records,
     runs,
@@ -422,7 +422,7 @@ async function persistMessageConsumptionAttribution(
     agentMessageModelId: ModelId;
     billedCredits: number | null;
     conversation: ConversationResource;
-    dustRunIds: string[];
+    udayRunIds: string[];
     pendingToolItems: PendingToolConsumptionItem[];
     records: CompletedAgentMessageConsumptionItem[];
     runs: RunResource[];
@@ -455,7 +455,7 @@ async function persistMessageConsumptionAttribution(
     const allocationResult = buildLatestMessageConsumptionAllocation({
       actions,
       billedCredits,
-      dustRunIds,
+      udayRunIds,
       hasUnbilledExecution: false,
       items,
       runs,
@@ -542,8 +542,8 @@ async function computeAndStoreAgentMessageConsumptionAttributionComputation(
     return {};
   }
 
-  const dustRunIds = [...new Set(runIds ?? [])];
-  if (dustRunIds.length === 0) {
+  const udayRunIds = [...new Set(runIds ?? [])];
+  if (udayRunIds.length === 0) {
     return {};
   }
 
@@ -570,7 +570,7 @@ async function computeAndStoreAgentMessageConsumptionAttributionComputation(
   // Every usage is reached through this message's own runIds, so each one belongs to this message.
   // Unavailable usages are included so the billed tool calls their runs emitted get a tool item (see
   // `isUnavailableRunUsage`).
-  const runs = await RunResource.listByDustRunIds(auth, { dustRunIds });
+  const runs = await RunResource.listByUdayRunIds(auth, { udayRunIds });
   const usages = await RunResource.listRunUsagesForRuns(auth, {
     includeUnavailable: true,
     runs,
@@ -579,7 +579,7 @@ async function computeAndStoreAgentMessageConsumptionAttributionComputation(
     runUsageModelIdsWithUnconsumedToolResults({ runs, status, usages });
 
   // Group the message's tool calls by the run that emitted them. Each action carries its emitting
-  // step content, whose dustRunId identifies that run and is the same identifier the run usages are
+  // step content, whose udayRunId identifies that run and is the same identifier the run usages are
   // keyed by.
   const [actions, existingItems] = await Promise.all([
     AgentMCPActionResource.listByAgentMessageIds(auth, [agentMessageModelId]),
@@ -611,40 +611,40 @@ async function computeAndStoreAgentMessageConsumptionAttributionComputation(
     ])
   );
 
-  const dustRunIdByRunModelId = new Map(
-    runs.map((run) => [run.id, run.dustRunId])
+  const udayRunIdByRunModelId = new Map(
+    runs.map((run) => [run.id, run.udayRunId])
   );
 
-  const actionsByDustRunId = new Map<string, AgentMCPActionResource[]>();
+  const actionsByUdayRunId = new Map<string, AgentMCPActionResource[]>();
   for (const action of actions) {
-    const dustRunId = action.stepContent.dustRunId;
-    if (!dustRunId) {
-      // Legacy step contents predate dustRunId stamping. Their actions cannot be tied to a run, so
+    const udayRunId = action.stepContent.udayRunId;
+    if (!udayRunId) {
+      // Legacy step contents predate udayRunId stamping. Their actions cannot be tied to a run, so
       // they are left out of the tool attribution rather than guessed.
       continue;
     }
-    const runActions = actionsByDustRunId.get(dustRunId) ?? [];
+    const runActions = actionsByUdayRunId.get(udayRunId) ?? [];
     runActions.push(action);
-    actionsByDustRunId.set(dustRunId, runActions);
+    actionsByUdayRunId.set(udayRunId, runActions);
   }
 
   const usagesToProcess = selectRunUsagesNeedingEvidence({
-    actionsByDustRunId,
+    actionsByUdayRunId,
     currentItems,
-    dustRunIdByRunModelId,
+    udayRunIdByRunModelId,
     runUsageModelIdsWithUnconsumedToolResults:
       unconsumedToolResultRunUsageModelIds,
     usages,
   });
-  const dustRunIdsToProcess = new Set(
+  const udayRunIdsToProcess = new Set(
     usagesToProcess
-      .map((usage) => dustRunIdByRunModelId.get(usage.runModelId))
-      .filter((dustRunId): dustRunId is string => dustRunId !== undefined)
+      .map((usage) => udayRunIdByRunModelId.get(usage.runModelId))
+      .filter((udayRunId): udayRunId is string => udayRunId !== undefined)
   );
   const selectedActions = actions.filter(
     (action) =>
-      action.stepContent.dustRunId !== null &&
-      dustRunIdsToProcess.has(action.stepContent.dustRunId)
+      action.stepContent.udayRunId !== null &&
+      udayRunIdsToProcess.has(action.stepContent.udayRunId)
   );
   // Sandbox child outputs are not tokenized, so they are only loaded to find enabled skills. A
   // single sandbox command can make thousands of tool calls, hence the filter.
@@ -689,8 +689,8 @@ async function computeAndStoreAgentMessageConsumptionAttributionComputation(
   const pendingToolItems: PendingToolConsumptionItem[] = [];
 
   for (const usage of usagesToProcess) {
-    const dustRunId = dustRunIdByRunModelId.get(usage.runModelId);
-    const runActions = (dustRunId && actionsByDustRunId.get(dustRunId)) || [];
+    const udayRunId = udayRunIdByRunModelId.get(usage.runModelId);
+    const runActions = (udayRunId && actionsByUdayRunId.get(udayRunId)) || [];
     const usageEvidence = await buildRunUsageConsumptionEvidence(auth, {
       capabilities,
       attributedSkillIdsByActionModelId,
@@ -713,7 +713,7 @@ async function computeAndStoreAgentMessageConsumptionAttributionComputation(
       agentMessageModelId,
       billedCredits,
       conversation,
-      dustRunIds,
+      udayRunIds,
       pendingToolItems,
       records,
       runs,

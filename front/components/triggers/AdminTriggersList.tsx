@@ -18,9 +18,9 @@ import type {
   WebhookSourceWithSystemViewAndUsageType,
 } from "@app/types/triggers/webhooks";
 import type { LightWorkspaceType } from "@app/types/user";
-import { cn, DataTable, EmptyCTA, Spinner } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
 import type { CellContext, ColumnDef } from "@tanstack/react-table";
+import { cn, DataTable, EmptyCTA, Spinner } from "@uday-tt/sparkle";
 import { useMemo, useState } from "react";
 
 type RowData = {

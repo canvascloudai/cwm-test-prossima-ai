@@ -18,7 +18,7 @@ import { MembershipFactory } from "@app/tests/utils/MembershipFactory";
 import { SpaceFactory } from "@app/tests/utils/SpaceFactory";
 import { UserFactory } from "@app/tests/utils/UserFactory";
 import type { LightWorkspaceType } from "@app/types/user";
-import { INTERNAL_MIME_TYPES } from "@dust-tt/client";
+import { INTERNAL_MIME_TYPES } from "@uday-tt/client";
 import assert from "assert";
 import type { CreationAttributes } from "sequelize";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -420,7 +420,7 @@ describe("update_tasks", () => {
     return tool;
   }
 
-  // update_tasks resolves the Pod via dustPod and does not read runContext; cast through
+  // update_tasks resolves the Pod via udayPod and does not read runContext; cast through
   // unknown like other tool-handler fixtures that omit it.
   function makeExtra(auth: Authenticator): ToolHandlerExtra {
     return {
@@ -453,9 +453,9 @@ describe("update_tasks", () => {
     const result = await getUpdateTasksTool(auth).handler(
       {
         tasks: [{ taskId: row.sId, text: "Updated pod task" }],
-        dustPod: {
+        udayPod: {
           uri: makePodConfigurationURI(workspace.sId, pod.sId),
-          mimeType: INTERNAL_MIME_TYPES.TOOL_INPUT.DUST_POD,
+          mimeType: INTERNAL_MIME_TYPES.TOOL_INPUT.UDAY_POD,
         },
       },
       makeExtra(auth)
@@ -490,9 +490,9 @@ describe("update_tasks", () => {
     const result = await getUpdateTasksTool(auth).handler(
       {
         tasks: [{ taskId: foreignRow.sId, text: "Hijacked", status: "done" }],
-        dustPod: {
+        udayPod: {
           uri: makePodConfigurationURI(workspace.sId, callerPod.sId),
-          mimeType: INTERNAL_MIME_TYPES.TOOL_INPUT.DUST_POD,
+          mimeType: INTERNAL_MIME_TYPES.TOOL_INPUT.UDAY_POD,
         },
       },
       makeExtra(auth)
@@ -534,9 +534,9 @@ describe("update_tasks", () => {
     const result = await getUpdateTasksTool(auth).handler(
       {
         tasks: [{ taskId: row.sId, text: "Hijacked", status: "done" }],
-        dustPod: {
+        udayPod: {
           uri: makePodConfigurationURI(workspace.sId, openPod.sId),
-          mimeType: INTERNAL_MIME_TYPES.TOOL_INPUT.DUST_POD,
+          mimeType: INTERNAL_MIME_TYPES.TOOL_INPUT.UDAY_POD,
         },
       },
       makeExtra(auth)

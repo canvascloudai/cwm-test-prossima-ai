@@ -14,15 +14,15 @@ import { useFairUseCredits } from "@app/lib/swr/fair_use_credits";
 import { useWorkspaceUsageStatus } from "@app/lib/swr/user";
 import { isCreditPricedPlan } from "@app/types/plan";
 import type { WorkspaceType } from "@app/types/user";
+import { plural, select } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   ProgressBar,
   Separator,
   Spinner,
   Stars02,
   Tooltip,
-} from "@dust-tt/sparkle";
-import { plural, select } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 
 interface PersonalUsageCardProps {
   owner: WorkspaceType;

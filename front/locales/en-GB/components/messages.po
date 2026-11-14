@@ -108,7 +108,7 @@ msgid "Spreadsheets do not expose raw contents."
 msgstr ""
 
 #: front/components/DataSourceViewDocumentModal.tsx
-msgid "They are made available in Dust via the `Table Query` action in assistants."
+msgid "They are made available in Uday via the `Table Query` action in assistants."
 msgstr ""
 
 #: front/components/DataSourceViewDocumentModal.tsx
@@ -116,7 +116,7 @@ msgid "Otherwise, this is unexpected."
 msgstr ""
 
 #: front/components/DataSourceViewDocumentModal.tsx
-msgid "Please contact support@dust.tt for assistance on synchronizing the document."
+msgid "Please contact ashish@prossimatech.com for assistance on synchronizing the document."
 msgstr ""
 
 #: front/components/DataSourceViewDocumentModal.tsx
@@ -164,7 +164,7 @@ msgid "Fair use principles for user seats"
 msgstr ""
 
 #: front/components/FairUsageModal.tsx
-msgid "Each user seat at Dust is tied to a specific human user, and is destined to be used by that person only, for the purposes of typing and sending messages manually (as opposed to using programmatic methods such as scripts, API calls, etc. which is covered separately)."
+msgid "Each user seat at Uday is tied to a specific human user, and is destined to be used by that person only, for the purposes of typing and sending messages manually (as opposed to using programmatic methods such as scripts, API calls, etc. which is covered separately)."
 msgstr ""
 
 #: front/components/FairUsageModal.tsx
@@ -180,7 +180,7 @@ msgid "In particular, it is considered unfair to share a single seat between mul
 msgstr ""
 
 #: front/components/FairUsageModal.tsx
-msgid "Can messages be sent programmatically with Dust?"
+msgid "Can messages be sent programmatically with Uday?"
 msgstr ""
 
 #: front/components/FairUsageModal.tsx
@@ -192,11 +192,11 @@ msgid "However, such messages are not covered by individual user seats and fair 
 msgstr ""
 
 #: front/components/FairUsageModal.tsx
-msgid "Dust plans already include monthly credits for programmatic usage, and more credits can be purchased if needed, see [Programmatic usage at Dust]({PROGRAMMATIC_USAGE_URL})."
+msgid "Uday plans already include monthly credits for programmatic usage, and more credits can be purchased if needed, see [Programmatic usage at Uday]({PROGRAMMATIC_USAGE_URL})."
 msgstr ""
 
 #: front/components/FairUsageModal.tsx
-msgid "Dust's fair use policy"
+msgid "Uday's fair use policy"
 msgstr ""
 
 #: front/components/NodePathTooltip.tsx
@@ -221,7 +221,7 @@ msgid "Help"
 msgstr ""
 
 #: front/components/UserMenu.tsx
-msgid "Help on how to use Dust"
+msgid "Help on how to use Uday"
 msgstr ""
 
 #: front/components/UserMenu.tsx
@@ -249,7 +249,7 @@ msgid "Workspace"
 msgstr ""
 
 #: front/components/UserMenu.tsx
-msgid "Learn about Dust"
+msgid "Learn about Uday"
 msgstr ""
 
 #: front/components/UserMenu.tsx
@@ -438,7 +438,7 @@ msgid "No groups"
 msgstr ""
 
 #: front/components/UserSettingsPopover.tsx
-msgid "Dust role"
+msgid "Uday role"
 msgstr ""
 
 #: front/components/UserSettingsPopover.tsx
@@ -481,7 +481,7 @@ msgid "Customization"
 msgstr ""
 
 #: front/components/UserSettingsPopover.tsx
-msgid "Adjust how Dust looks and behaves for you."
+msgid "Adjust how Uday looks and behaves for you."
 msgstr ""
 
 #: front/components/UserSettingsPopover.tsx
@@ -489,7 +489,7 @@ msgid "Language"
 msgstr ""
 
 #: front/components/UserSettingsPopover.tsx
-msgid "Language used by Dust for you, across all your workspaces"
+msgid "Language used by Uday for you, across all your workspaces"
 msgstr ""
 
 #: front/components/UserSettingsPopover.tsx
@@ -497,7 +497,7 @@ msgid "Theme"
 msgstr ""
 
 #: front/components/UserSettingsPopover.tsx
-msgid "Choose how Dust looks on this device"
+msgid "Choose how Uday looks on this device"
 msgstr ""
 
 #: front/components/UserSettingsPopover.tsx
@@ -543,7 +543,7 @@ msgid "Notifications"
 msgstr ""
 
 #: front/components/UserSettingsPopover.tsx
-msgid "Control how and when Dust notifies you"
+msgid "Control how and when Uday notifies you"
 msgstr ""
 
 #: front/components/UserSettingsPopover.tsx
@@ -583,7 +583,7 @@ msgid "Enable memory"
 msgstr ""
 
 #: front/components/UserSettingsPopover.tsx
-msgid "Dust builds a personal memory from your conversations and uses it to tailor future responses."
+msgid "Uday builds a personal memory from your conversations and uses it to tailor future responses."
 msgstr ""
 
 #: front/components/UserSettingsPopover.tsx

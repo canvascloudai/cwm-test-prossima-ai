@@ -9,7 +9,7 @@ const CONTEXT = {
   workflowId: "workspaceRelocateFrontWorkflow-w_123",
   workspaceId: "w_123",
   secret: {
-    tableName: "dust_app_secrets",
+    tableName: "uday_app_secrets",
     id: 42,
     key: "w_123",
   },
@@ -20,16 +20,17 @@ describe("relocation transport encryption", () => {
     vi.restoreAllMocks();
   });
 
-  it.each(["front-api-key", "", "clé-🔑-秘密"])(
-    "decrypts back to the original plaintext (%j)",
-    (plaintext) => {
-      const transportValue = encryptForRelocationTransport(plaintext, CONTEXT);
+  it.each([
+    "front-api-key",
+    "",
+    "clé-🔑-秘密",
+  ])("decrypts back to the original plaintext (%j)", (plaintext) => {
+    const transportValue = encryptForRelocationTransport(plaintext, CONTEXT);
 
-      expect(decryptForRelocationTransport(transportValue, CONTEXT)).toBe(
-        plaintext
-      );
-    }
-  );
+    expect(decryptForRelocationTransport(transportValue, CONTEXT)).toBe(
+      plaintext
+    );
+  });
 
   it("uses a fresh IV per value, so the same plaintext encrypts differently", () => {
     const first = encryptForRelocationTransport("front-api-key", CONTEXT);

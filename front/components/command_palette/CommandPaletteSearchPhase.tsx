@@ -6,12 +6,12 @@ import {
 } from "@app/components/command_palette/CommandPaletteItems";
 import { MIN_COMMAND_PALETTE_SEARCH_LENGTH } from "@app/components/command_palette/useCommandPaletteSearch";
 import type { AdminSectionId } from "@app/lib/admin/adminSectionIds";
+import { getSkillAvatarIcon } from "@app/lib/skill";
+import { getSpaceIcon } from "@app/lib/spaces";
 import {
   getAgentDisplayDescription,
   getSkillDisplayDescription,
-} from "@app/lib/dust_provided_descriptions";
-import { getSkillAvatarIcon } from "@app/lib/skill";
-import { getSpaceIcon } from "@app/lib/spaces";
+} from "@app/lib/uday_provided_descriptions";
 import type { AgentSearchListItemType } from "@app/types/agent_search/agent_search";
 import type { LightAgentConfigurationType } from "@app/types/assistant/agent";
 import type { ConversationListItemType } from "@app/types/assistant/conversation";
@@ -23,6 +23,9 @@ import type {
 import { assertNever } from "@app/types/shared/utils/assert_never";
 import type { PodListItemType } from "@app/types/space";
 import type { LightUserTypeWithWorkspace } from "@app/types/user";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Avatar,
   cn,
@@ -34,10 +37,7 @@ import {
   Plus,
   SearchInput,
   Settings01,
-} from "@dust-tt/sparkle";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import type React from "react";
 import { useEffect, useMemo, useRef } from "react";
 
@@ -355,19 +355,25 @@ function getFlatItems(
   return [
     ...agents.map((agent): CommandPaletteItem => ({ kind: "agent", agent })),
     ...skills.map((skill): CommandPaletteItem => ({ kind: "skill", skill })),
-    ...members.map((member): CommandPaletteItem => ({
-      kind: "member",
-      member,
-    })),
+    ...members.map(
+      (member): CommandPaletteItem => ({
+        kind: "member",
+        member,
+      })
+    ),
     ...pods.map((pod): CommandPaletteItem => ({ kind: "pod", pod })),
-    ...conversations.map((conversation): CommandPaletteItem => ({
-      kind: "conversation",
-      conversation,
-    })),
-    ...settings.map((setting): CommandPaletteItem => ({
-      kind: "setting",
-      setting,
-    })),
+    ...conversations.map(
+      (conversation): CommandPaletteItem => ({
+        kind: "conversation",
+        conversation,
+      })
+    ),
+    ...settings.map(
+      (setting): CommandPaletteItem => ({
+        kind: "setting",
+        setting,
+      })
+    ),
   ];
 }
 

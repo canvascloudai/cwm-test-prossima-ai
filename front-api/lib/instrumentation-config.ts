@@ -6,7 +6,7 @@ import logger from "@app/logger/logger";
 // request has no registered OTEL SDK / span processor, so the root spans are
 // dropped and Langfuse traces only "begin" once they reach the agent-loop
 // worker (which initializes its own instrumentation).
-initializeOpenTelemetryInstrumentation({ serviceName: "dust-front" });
+initializeOpenTelemetryInstrumentation({ serviceName: "uday-front" });
 
 // Startup checkpoint: reaching this line means instrumentation setup completed
 // and the app module graph is about to be imported (see server.ts).

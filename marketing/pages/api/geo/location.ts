@@ -5,7 +5,7 @@ import logger from "@marketing/logger/logger";
 import { isString } from "@marketing/types/shared/utils/general";
 import type { NextApiRequest, NextApiResponse } from "next";
 
-// oxlint-disable-next-line dust/nextjsPageComponentNaming -- pre-existing
+// oxlint-disable-next-line uday/nextjsPageComponentNaming -- pre-existing
 export default async function handler(
   req: NextApiRequest,
   res: NextApiResponse<GeoLocationResponse | { error: string }>

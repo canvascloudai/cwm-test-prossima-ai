@@ -13,13 +13,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const DEV_SUFFIX = "test-dev";
 
 function releaseImageId() {
-  const imageResult = getSandboxImageFromRegistry({ name: "dust-base" });
+  const imageResult = getSandboxImageFromRegistry({ name: "uday-base" });
   if (imageResult.isErr()) {
     throw imageResult.error;
   }
   const { imageId } = imageResult.value;
   if (!imageId) {
-    throw new Error("dust-base is not registered");
+    throw new Error("uday-base is not registered");
   }
   return imageId;
 }

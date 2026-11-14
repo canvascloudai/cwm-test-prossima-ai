@@ -3,8 +3,8 @@ import { clientFetch } from "@app/lib/egress/client";
 import { useConnectorConfig } from "@app/lib/swr/connectors";
 import type { DataSourceType } from "@app/types/data_source";
 import type { WorkspaceType } from "@app/types/user";
-import { ContextItem, GithubLogo, SliderToggle } from "@dust-tt/sparkle";
 import { Trans, useLingui } from "@lingui/react/macro";
+import { ContextItem, GithubLogo, SliderToggle } from "@uday-tt/sparkle";
 import { useState } from "react";
 
 export function GithubCodeEnableView({
@@ -75,7 +75,7 @@ export function GithubCodeEnableView({
         <ContextItem.Description>
           <div className="text-muted-foreground">
             <Trans>
-              Your GitHub repositories code is synced with Dust every 8h.
+              Your GitHub repositories code is synced with Uday every 8h.
             </Trans>
           </div>
         </ContextItem.Description>

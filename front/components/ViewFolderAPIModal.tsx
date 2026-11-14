@@ -1,13 +1,14 @@
 import "@uiw/react-textarea-code-editor/dist.css";
 
-import { useTheme } from "@app/components/sparkle/ThemeContext";
 import { SuspensedCodeEditor } from "@app/components/SuspensedCodeEditor";
+import { useTheme } from "@app/components/sparkle/ThemeContext";
 import config from "@app/lib/api/config";
 import type { DataSourceType } from "@app/types/data_source";
 import { assertNever } from "@app/types/shared/utils/assert_never";
 import type { SpaceType } from "@app/types/space";
 import type { WorkspaceType } from "@app/types/user";
 import { isAdmin } from "@app/types/user";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Clipboard,
@@ -18,8 +19,7 @@ import {
   SheetContent,
   SheetHeader,
   SheetTitle,
-} from "@dust-tt/sparkle";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useState } from "react";
 
 interface ViewFolderAPIModalProps {
@@ -224,7 +224,7 @@ export function ViewFolderAPIModal({
                   For a detailed documentation of the Data source API, please
                   refer to the{" "}
                   <Hoverable
-                    href={"https://docs.dust.tt/reference/"}
+                    href={"https://uday.prossimatech.com/reference/"}
                     variant="highlight"
                   >
                     API reference

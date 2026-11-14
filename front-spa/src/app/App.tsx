@@ -1,10 +1,10 @@
-import { PostHogTracker } from "@dust-tt/front/components/app/PostHogTracker";
-import { CellProvider } from "@dust-tt/front/lib/auth/CellContext";
-import { fetcher, fetcherWithBody } from "@dust-tt/front/lib/swr/fetcher";
-import { FetcherProvider } from "@dust-tt/front/lib/swr/FetcherContext";
 import { SpaRouterRoot } from "@spa/app/components/SpaRouterRoot";
 import { AppReadyProvider } from "@spa/app/contexts/AppReadyContext";
 import { routes } from "@spa/app/routes";
+import { PostHogTracker } from "@uday-tt/front/components/app/PostHogTracker";
+import { CellProvider } from "@uday-tt/front/lib/auth/CellContext";
+import { FetcherProvider } from "@uday-tt/front/lib/swr/FetcherContext";
+import { fetcher, fetcherWithBody } from "@uday-tt/front/lib/swr/fetcher";
 import { createBrowserRouter } from "react-router-dom";
 
 const router = createBrowserRouter(routes, {

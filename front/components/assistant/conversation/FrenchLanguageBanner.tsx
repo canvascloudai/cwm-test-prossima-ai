@@ -1,7 +1,7 @@
 import { useUserLocale } from "@app/hooks/useUserLocale";
 import { TRACKING_AREAS, trackEvent, withTracking } from "@app/lib/tracking";
 import type { WorkspaceType } from "@app/types/user";
-import { Button, XClose } from "@dust-tt/sparkle";
+import { Button, XClose } from "@uday-tt/sparkle";
 import { m } from "framer-motion";
 import { useEffect } from "react";
 
@@ -98,7 +98,7 @@ export function FrenchLanguageBanner({
       </div>
       <div className="relative px-4 py-3">
         <div className="mb-1 text-pretty text-sm font-medium text-foreground">
-          Traduit pour vous 🇫🇷 Toute l’interface Dust existe maintenant en
+          Traduit pour vous 🇫🇷 Toute l’interface Uday existe maintenant en
           français.
         </div>
         <div className="mb-3 text-pretty text-xs text-muted-foreground">

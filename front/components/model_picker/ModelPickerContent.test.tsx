@@ -2,9 +2,9 @@ import { ModelPickerContent } from "@app/components/model_picker/ModelPickerCont
 import { MODEL_TIERS } from "@app/components/model_picker/modelPickerUtils";
 import type { ModelStreamResolutionsType } from "@app/types/api/assistant/models";
 import { AUTO_MODEL_ID } from "@app/types/assistant/models/auto";
-import { Button, DropdownMenu, DropdownMenuTrigger } from "@dust-tt/sparkle";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Button, DropdownMenu, DropdownMenuTrigger } from "@uday-tt/sparkle";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 const STREAMS: ModelStreamResolutionsType = {

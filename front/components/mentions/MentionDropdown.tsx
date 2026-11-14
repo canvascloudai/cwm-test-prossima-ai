@@ -17,6 +17,7 @@ import {
   isRichUserMention,
 } from "@app/types/assistant/mentions";
 import type { WorkspaceType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -24,8 +25,7 @@ import {
   DropdownMenuTrigger,
   Eye,
   MessagePlusCircle,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import React from "react";
 
 interface MentionDropdownProps {

@@ -19,6 +19,10 @@ import {
   NOTIFICATION_DELAY_OPTIONS,
 } from "@app/types/notification_preferences";
 import type { LightWorkspaceType } from "@app/types/user";
+import { zodResolver } from "@hookform/resolvers/zod";
+import type { MessageDescriptor } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   ContentMessageInline,
@@ -30,11 +34,7 @@ import {
   Lock01,
   SettingsList,
   SliderToggle,
-} from "@dust-tt/sparkle";
-import { zodResolver } from "@hookform/resolvers/zod";
-import type { MessageDescriptor } from "@lingui/core";
-import { msg } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import cloneDeep from "lodash/cloneDeep";
 import { useEffect, useState } from "react";
 import type { Control } from "react-hook-form";
@@ -267,7 +267,7 @@ export function NotificationPreferences({
 
         <SettingsList.Row
           title={t`In-app popup`}
-          description={t`Show a popup inside Dust`}
+          description={t`Show a popup inside Uday`}
           action={
             <SliderToggle
               selected={isInAppEnabled}

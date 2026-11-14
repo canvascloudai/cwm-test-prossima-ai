@@ -79,7 +79,7 @@ export function parseGithubAppPendingState(
 
 /**
  * Legacy installs: GitHub App is already on the account/org, so the install
- * callback often returns `installation_id` without a user OAuth `code`. Dust
+ * callback often returns `installation_id` without a user OAuth `code`. Uday
  * then sends the user through `/login/oauth/authorize` before finalize.
  */
 export function isGithubAppInstallWithoutUserCode(

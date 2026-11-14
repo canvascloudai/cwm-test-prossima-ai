@@ -12,6 +12,8 @@ import type { MemberUsageType } from "@app/lib/api/credits/members_usage";
 import { useUpdateDefaultUserSpendLimit } from "@app/lib/swr/usage_settings";
 import type { UserSpendLimit } from "@app/types/api/users/spend_limit";
 import type { LightWorkspaceType } from "@app/types/user";
+import { plural } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
 import {
   Avatar,
   Dialog,
@@ -21,9 +23,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from "@dust-tt/sparkle";
-import { plural } from "@lingui/core/macro";
-import { useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import { useEffect, useRef, useState } from "react";
 
 interface BulkEditSpendLimitModalProps {

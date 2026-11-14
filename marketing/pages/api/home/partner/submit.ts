@@ -8,7 +8,7 @@ import logger from "@marketing/logger/logger";
 import { isString } from "@marketing/types/shared/utils/general";
 import type { NextApiRequest, NextApiResponse } from "next";
 
-// oxlint-disable-next-line dust/nextjsPageComponentNaming -- pre-existing
+// oxlint-disable-next-line uday/nextjsPageComponentNaming -- pre-existing
 export default async function handler(
   req: NextApiRequest,
   res: NextApiResponse<PartnerSubmitResponse>
@@ -33,7 +33,7 @@ export default async function handler(
   const tracking = TrackingParamsSchema.parse(req.body.tracking ?? {});
   const { pageUri: rawPageUri, pageName: rawPageName } = req.body;
   const pageUri = isString(rawPageUri) ? rawPageUri : "";
-  const pageName = isString(rawPageName) ? rawPageName : "Partner with Dust";
+  const pageName = isString(rawPageName) ? rawPageName : "Partner with Uday";
 
   // Extract and validate domain
   const domain = extractDomain(formData.email);

@@ -1,9 +1,10 @@
 /**
- * DFM, Dust-Flavored Markdown: Markdown files that humans edit in the rich editor and agents
+ * DFM, Uday-Flavored Markdown: Markdown files that humans edit in the rich editor and agents
  * edit as text, carrying comments as directives. The format and the module layout are in
  * README.md next to this file.
  */
 
+export type { ExtractedAnchors } from "@app/lib/markdown/dfm/anchors";
 export {
   anchorDirective,
   extractAnchors,
@@ -14,7 +15,6 @@ export {
   dfmCommentSchema,
   dfmCommentsSchema,
 } from "@app/lib/markdown/dfm/annotations";
-export type { ExtractedAnchors } from "@app/lib/markdown/dfm/anchors";
 export {
   parseDfm,
   parseDfmWithAnchors,

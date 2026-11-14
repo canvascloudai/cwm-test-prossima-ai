@@ -29,8 +29,8 @@ const NO_REQUIREMENTS: MCPServerRequirements = {
   requiredBooleans: [],
   requiredEnums: {},
   requiredLists: {},
-  requiresDustAppConfiguration: false,
-  requiresDustProjectConfiguration: false,
+  requiresUdayAppConfiguration: false,
+  requiresUdayProjectConfiguration: false,
   developerSecretSelection: null,
   noRequirement: true,
 };

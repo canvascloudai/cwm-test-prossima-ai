@@ -1,22 +1,22 @@
 #!/usr/bin/env bash
-# Shared helpers for the Dust in-container / cloud-agent dev environment.
+# Shared helpers for the Uday in-container / cloud-agent dev environment.
 
-DUST_REPO_ROOT="${DUST_REPO_ROOT:-$(
+UDAY_REPO_ROOT="${UDAY_REPO_ROOT:-$(
   cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd
 )}"
-export DUST_REPO_ROOT
+export UDAY_REPO_ROOT
 
-DUST_INFRA_LOG_DIR="${DUST_INFRA_LOG_DIR:-/tmp/dust-infra}"
-mkdir -p "$DUST_INFRA_LOG_DIR"
+UDAY_INFRA_LOG_DIR="${UDAY_INFRA_LOG_DIR:-/tmp/uday-infra}"
+mkdir -p "$UDAY_INFRA_LOG_DIR"
 
 log() {
-  echo "[${DUST_DEV_SCRIPT_NAME:-dust-dev}] $*"
+  echo "[${UDAY_DEV_SCRIPT_NAME:-uday-dev}] $*"
 }
 
 install_mprocs_config() {
-  if [ -f "${DUST_REPO_ROOT}/dev/config/mprocs.yaml" ]; then
+  if [ -f "${UDAY_REPO_ROOT}/dev/config/mprocs.yaml" ]; then
     mkdir -p "${HOME}/.config/mprocs"
-    cp "${DUST_REPO_ROOT}/dev/config/mprocs.yaml" "${HOME}/.config/mprocs/mprocs.yaml"
+    cp "${UDAY_REPO_ROOT}/dev/config/mprocs.yaml" "${HOME}/.config/mprocs/mprocs.yaml"
   fi
 }
 
@@ -24,14 +24,14 @@ install_mprocs_config() {
 # Managed policies are the supported Linux way to disable the password manager
 # and history-based omnibox suggestions (see AGENTS.md).
 install_chrome_policies() {
-  local src="${DUST_REPO_ROOT}/dev/config/chrome-policies.json"
+  local src="${UDAY_REPO_ROOT}/dev/config/chrome-policies.json"
   local dest_dir="/etc/opt/chrome/policies/managed"
   if [ ! -f "$src" ]; then
     return 0
   fi
   mkdir -p "$dest_dir"
-  cp "$src" "${dest_dir}/dust-cloud.json"
-  chmod 644 "${dest_dir}/dust-cloud.json"
+  cp "$src" "${dest_dir}/uday-cloud.json"
+  chmod 644 "${dest_dir}/uday-cloud.json"
 }
 
 ensure_node_path() {
@@ -57,19 +57,19 @@ resolve_temporal_bin() {
   return 1
 }
 
-# Migrations import @dust-tt/client (main: sdks/js/dist/index.js). npm install is owned by install.sh.
+# Migrations import @uday-tt/client (main: sdks/js/dist/index.js). npm install is owned by install.sh.
 ensure_client_built() {
   ensure_node_path
-  cd "$DUST_REPO_ROOT"
+  cd "$UDAY_REPO_ROOT"
 
-  if [ ! -f node_modules/@dust-tt/client/package.json ]; then
+  if [ ! -f node_modules/@uday-tt/client/package.json ]; then
     log "node_modules missing; run: bash dev/scripts/install.sh"
     return 1
   fi
 
   if [ ! -f sdks/js/dist/index.js ]; then
-    log "Building @dust-tt/client (sdks/js)..."
-    npm -w @dust-tt/client run build
+    log "Building @uday-tt/client (sdks/js)..."
+    npm -w @uday-tt/client run build
   fi
 }
 
@@ -77,7 +77,7 @@ wait_for_elasticsearch() {
   local host="${ELASTICSEARCH_HOST:-localhost}"
   local port="${ELASTICSEARCH_PORT:-9200}"
   local url="${ELASTICSEARCH_URL:-http://${host}:${port}}"
-  local max_attempts="${DUST_ES_WAIT_SECONDS:-240}"
+  local max_attempts="${UDAY_ES_WAIT_SECONDS:-240}"
   local attempt=0
 
   log "Waiting for Elasticsearch at ${url} (up to ${max_attempts}s)..."
@@ -96,7 +96,7 @@ wait_for_elasticsearch() {
 }
 
 elasticsearch_create_index_bin() {
-  echo "${DUST_REPO_ROOT}/core/target/debug/elasticsearch_create_index"
+  echo "${UDAY_REPO_ROOT}/core/target/debug/elasticsearch_create_index"
 }
 
 ensure_elasticsearch_create_index_built() {
@@ -111,7 +111,7 @@ ensure_elasticsearch_create_index_built() {
   fi
   log "Building elasticsearch_create_index (core)..."
   (
-    cd "${DUST_REPO_ROOT}/core"
+    cd "${UDAY_REPO_ROOT}/core"
     cargo build --bin elasticsearch_create_index
   )
   if [ ! -x "$bin" ]; then
@@ -121,7 +121,7 @@ ensure_elasticsearch_create_index_built() {
 }
 
 qdrant_create_collection_bin() {
-  echo "${DUST_REPO_ROOT}/core/target/debug/qdrant_create_collection"
+  echo "${UDAY_REPO_ROOT}/core/target/debug/qdrant_create_collection"
 }
 
 ensure_qdrant_create_collection_built() {
@@ -136,7 +136,7 @@ ensure_qdrant_create_collection_built() {
   fi
   log "Building qdrant_create_collection (core)..."
   (
-    cd "${DUST_REPO_ROOT}/core"
+    cd "${UDAY_REPO_ROOT}/core"
     cargo build --bin qdrant_create_collection
   )
   if [ ! -x "$bin" ]; then
@@ -152,7 +152,7 @@ write_gcp_service_account_file() {
     return 0
   fi
   # Avoid `local path=...` — in zsh, `path` is tied to PATH and clobbers the command search path.
-  local dest="/tmp/dust-dev-sa.json"
+  local dest="/tmp/uday-dev-sa.json"
   if ! printf '%s' "$GCP_SERVICE_ACCOUNT_B64" | base64 -d >"$dest" 2>/dev/null; then
     log "GCP_SERVICE_ACCOUNT_B64 is not valid base64 (expected base64-encoded service account JSON)"
     rm -f "$dest"
@@ -168,7 +168,7 @@ write_github_connector_private_key_file() {
   if [ -z "${GITHUB_CONNECTOR_PRIVATE_KEY_B64:-}" ]; then
     return 0
   fi
-  local dest="/tmp/dust-dev-github-connector-private-key.pem"
+  local dest="/tmp/uday-dev-github-connector-private-key.pem"
   if ! printf '%s' "$GITHUB_CONNECTOR_PRIVATE_KEY_B64" | base64 -d >"$dest" 2>/dev/null; then
     log "GITHUB_CONNECTOR_PRIVATE_KEY_B64 is not valid base64 (expected base64-encoded private key PEM)"
     rm -f "$dest"
@@ -184,7 +184,7 @@ write_github_action_private_key_file() {
   if [ -z "${GITHUB_ACTION_PRIVATE_KEY_B64:-}" ]; then
     return 0
   fi
-  local dest="/tmp/dust-dev-github-action-private-key.pem"
+  local dest="/tmp/uday-dev-github-action-private-key.pem"
   if ! printf '%s' "$GITHUB_ACTION_PRIVATE_KEY_B64" | base64 -d >"$dest" 2>/dev/null; then
     log "GITHUB_ACTION_PRIVATE_KEY_B64 is not valid base64 (expected base64-encoded private key PEM)"
     rm -f "$dest"
@@ -203,9 +203,9 @@ materialize_secret_files() {
 }
 
 # Materialized 1Password env for every shell (see BASH_ENV / dev/bashrc).
-DUST_OP_ENV_FILE="${DUST_OP_ENV_FILE:-/tmp/dust-op-environment.env}"
-DUST_SHELL_ENV_FILE="${DUST_SHELL_ENV_FILE:-/tmp/dust-shell-env.sh}"
-DUST_ENV_SCRIPT="${DUST_ENV_SCRIPT:-${DUST_REPO_ROOT}/dev/scripts/env.sh}"
+UDAY_OP_ENV_FILE="${UDAY_OP_ENV_FILE:-/tmp/uday-op-environment.env}"
+UDAY_SHELL_ENV_FILE="${UDAY_SHELL_ENV_FILE:-/tmp/uday-shell-env.sh}"
+UDAY_ENV_SCRIPT="${UDAY_ENV_SCRIPT:-${UDAY_REPO_ROOT}/dev/scripts/env.sh}"
 
 # `op environment read` requires 1Password CLI >= 2.33.0-beta.02 (Environments feature).
 op_cli_supports_environments() {
@@ -237,48 +237,48 @@ require_op_credentials() {
 }
 
 write_shell_env_loader() {
-  local common_sh="${DUST_REPO_ROOT}/dev/scripts/common.sh"
-  cat >"$DUST_SHELL_ENV_FILE" <<EOF
-# Auto-generated by Dust dev start scripts. Sourced via BASH_ENV and dev/bashrc.
+  local common_sh="${UDAY_REPO_ROOT}/dev/scripts/common.sh"
+  cat >"$UDAY_SHELL_ENV_FILE" <<EOF
+# Auto-generated by Uday dev start scripts. Sourced via BASH_ENV and dev/bashrc.
 # Loads the full 1Password Environment, then soft defaults + apply_local_overrides,
 # then materializes base64 secrets to local file paths (overrides laptop PATH values from OP).
-if [ -n "\${DUST_SHELL_ENV_LOADING:-}" ]; then
+if [ -n "\${UDAY_SHELL_ENV_LOADING:-}" ]; then
   return 0 2>/dev/null || true
 fi
-DUST_SHELL_ENV_LOADING=1
-_dust_bash_env_saved="\${BASH_ENV-}"
+UDAY_SHELL_ENV_LOADING=1
+_uday_bash_env_saved="\${BASH_ENV-}"
 unset BASH_ENV
 
-if [ -f "${DUST_OP_ENV_FILE}" ]; then
+if [ -f "${UDAY_OP_ENV_FILE}" ]; then
   set -a
   # shellcheck disable=SC1091
-  . "${DUST_OP_ENV_FILE}"
+  . "${UDAY_OP_ENV_FILE}"
   set +a
 fi
-if [ -f "${DUST_ENV_SCRIPT}" ]; then
+if [ -f "${UDAY_ENV_SCRIPT}" ]; then
   # shellcheck disable=SC1091
-  . "${DUST_ENV_SCRIPT}"
+  . "${UDAY_ENV_SCRIPT}"
   apply_local_overrides
 fi
-# DUST_SHELL_ENV_LOADING is set, so sourcing common.sh will not re-enter this loader.
+# UDAY_SHELL_ENV_LOADING is set, so sourcing common.sh will not re-enter this loader.
 if [ -f "${common_sh}" ]; then
   # shellcheck disable=SC1091
   . "${common_sh}"
   materialize_secret_files
 fi
 
-if [ -n "\${_dust_bash_env_saved}" ]; then
-  export BASH_ENV="\${_dust_bash_env_saved}"
+if [ -n "\${_uday_bash_env_saved}" ]; then
+  export BASH_ENV="\${_uday_bash_env_saved}"
 fi
-unset _dust_bash_env_saved DUST_SHELL_ENV_LOADING
+unset _uday_bash_env_saved UDAY_SHELL_ENV_LOADING
 EOF
-  chmod 644 "$DUST_SHELL_ENV_FILE"
+  chmod 644 "$UDAY_SHELL_ENV_FILE"
 }
 
 # Back-compat name used by seed / ES init scripts.
 export_local_dev_infra() {
   # shellcheck disable=SC1091
-  source "${DUST_ENV_SCRIPT}"
+  source "${UDAY_ENV_SCRIPT}"
   apply_local_overrides
 }
 
@@ -288,13 +288,13 @@ export_local_dev_infra() {
 # Infra scripts stay bash; only interactive terminals are zsh.
 write_root_shell_rc() {
   cat >/root/.bashrc <<EOF
-# Dust shared dev container — kept in sync by materialize_dev_environment.
-export BASH_ENV=${DUST_SHELL_ENV_FILE}
+# Uday shared dev container — kept in sync by materialize_dev_environment.
+export BASH_ENV=${UDAY_SHELL_ENV_FILE}
 
 # Interactive bash skips BASH_ENV; load materialized 1Password + local overrides here.
-if [ -f ${DUST_SHELL_ENV_FILE} ]; then
+if [ -f ${UDAY_SHELL_ENV_FILE} ]; then
   # shellcheck disable=SC1091
-  . ${DUST_SHELL_ENV_FILE}
+  . ${UDAY_SHELL_ENV_FILE}
 fi
 
 if [ -f /workspace/dev/bashrc ]; then
@@ -305,7 +305,7 @@ EOF
 
   # Prefer bash_profile for login shells that skip .profile.
   cat >/root/.bash_profile <<'EOF'
-# Dust shared dev container login shell (bash).
+# Uday shared dev container login shell (bash).
 if [ -f ~/.bashrc ]; then
   # shellcheck disable=SC1091
   . ~/.bashrc
@@ -313,12 +313,12 @@ fi
 EOF
 
   cat >/root/.zshrc <<EOF
-# Dust shared dev container — kept in sync by materialize_dev_environment.
+# Uday shared dev container — kept in sync by materialize_dev_environment.
 export SHELL=/bin/zsh
 
-if [ -f ${DUST_SHELL_ENV_FILE} ]; then
+if [ -f ${UDAY_SHELL_ENV_FILE} ]; then
   # shellcheck disable=SC1091
-  . ${DUST_SHELL_ENV_FILE}
+  . ${UDAY_SHELL_ENV_FILE}
 fi
 
 if [ -f /workspace/dev/zshrc ]; then
@@ -331,12 +331,12 @@ EOF
 # Ensure BASH_ENV is set for child bash processes even on images built before the
 # Dockerfile ENV landed.
 ensure_bash_env_global() {
-  export BASH_ENV="${DUST_SHELL_ENV_FILE}"
+  export BASH_ENV="${UDAY_SHELL_ENV_FILE}"
   write_root_shell_rc
 
-  if [ -f /root/.profile ] && ! grep -qF "BASH_ENV=${DUST_SHELL_ENV_FILE}" /root/.profile 2>/dev/null; then
-    printf '\n# Dust materialized secrets for non-interactive bash\nexport BASH_ENV=%s\n' \
-      "$DUST_SHELL_ENV_FILE" >>/root/.profile
+  if [ -f /root/.profile ] && ! grep -qF "BASH_ENV=${UDAY_SHELL_ENV_FILE}" /root/.profile 2>/dev/null; then
+    printf '\n# Uday materialized secrets for non-interactive bash\nexport BASH_ENV=%s\n' \
+      "$UDAY_SHELL_ENV_FILE" >>/root/.profile
   fi
 }
 
@@ -347,7 +347,7 @@ materialize_dev_environment() {
 
   if require_op_credentials; then
     local tmp
-    tmp="$(mktemp /tmp/dust-op-env.XXXXXX)"
+    tmp="$(mktemp /tmp/uday-op-env.XXXXXX)"
     if ! op environment read "$OP_ENVIRONMENT_ID" >"$tmp"; then
       rm -f "$tmp"
       log "Failed to read 1Password environment $OP_ENVIRONMENT_ID"
@@ -355,15 +355,15 @@ materialize_dev_environment() {
       return 1
     fi
     chmod 600 "$tmp"
-    mv "$tmp" "$DUST_OP_ENV_FILE"
-    log "Materialized 1Password env ($(grep -cE '^[A-Za-z_][A-Za-z0-9_]*=' "$DUST_OP_ENV_FILE" | tr -d ' ') vars) -> ${DUST_OP_ENV_FILE}"
+    mv "$tmp" "$UDAY_OP_ENV_FILE"
+    log "Materialized 1Password env ($(grep -cE '^[A-Za-z_][A-Za-z0-9_]*=' "$UDAY_OP_ENV_FILE" | tr -d ' ') vars) -> ${UDAY_OP_ENV_FILE}"
     set -a
     # shellcheck disable=SC1090
-    . "$DUST_OP_ENV_FILE"
+    . "$UDAY_OP_ENV_FILE"
     set +a
   else
     log "Skipping 1Password materialize (credentials missing); local overrides only"
-    rm -f "$DUST_OP_ENV_FILE"
+    rm -f "$UDAY_OP_ENV_FILE"
   fi
 
   # Base64 secrets from 1Password → JSON | PEM paths clients actually read.
@@ -373,16 +373,16 @@ materialize_dev_environment() {
 }
 
 load_op_environment() {
-  if [ ! -f "$DUST_SHELL_ENV_FILE" ]; then
+  if [ ! -f "$UDAY_SHELL_ENV_FILE" ]; then
     materialize_dev_environment || return 1
   fi
   # shellcheck disable=SC1090
-  source "$DUST_SHELL_ENV_FILE"
+  source "$UDAY_SHELL_ENV_FILE"
   return 0
 }
 
 # If env was already materialized, pull it into any script that sources common.sh.
-if [ -f "${DUST_SHELL_ENV_FILE:-/tmp/dust-shell-env.sh}" ] && [ -z "${DUST_SHELL_ENV_LOADING:-}" ] && [ -z "${DUST_COMMON_SKIP_SHELL_ENV:-}" ]; then
+if [ -f "${UDAY_SHELL_ENV_FILE:-/tmp/uday-shell-env.sh}" ] && [ -z "${UDAY_SHELL_ENV_LOADING:-}" ] && [ -z "${UDAY_COMMON_SKIP_SHELL_ENV:-}" ]; then
   # shellcheck disable=SC1090
-  source "${DUST_SHELL_ENV_FILE:-/tmp/dust-shell-env.sh}"
+  source "${UDAY_SHELL_ENV_FILE:-/tmp/uday-shell-env.sh}"
 fi

@@ -6,6 +6,8 @@ import { isUpgraded } from "@app/lib/plans/plan_codes";
 import type { PlanType } from "@app/types/plan";
 import type { WorkspaceType } from "@app/types/user";
 import type { WorkspaceDomain } from "@app/types/workspace";
+import { plural } from "@lingui/core/macro";
+import { Trans, useLingui } from "@lingui/react/macro";
 import {
   Button,
   Dialog,
@@ -16,9 +18,7 @@ import {
   DialogTitle,
   Page,
   SettingsList,
-} from "@dust-tt/sparkle";
-import { plural } from "@lingui/core/macro";
-import { Trans, useLingui } from "@lingui/react/macro";
+} from "@uday-tt/sparkle";
 import type { Organization } from "@workos-inc/node";
 import { useState } from "react";
 
@@ -48,12 +48,12 @@ function DomainAutoJoinModal({
     .map((d) => `"@${d.domain}"`)
     .join(", ");
   const description = domainAutoJoinEnabled ? (
-    t`New members will need to be invited in order to gain access to your Dust workspace.`
+    t`New members will need to be invited in order to gain access to your Uday workspace.`
   ) : (
     <span>
       <Trans>
         Anyone with a <span className="font-bold">{domainList}</span> email will
-        have access to your Dust workspace.
+        have access to your Uday workspace.
       </Trans>
     </span>
   );
@@ -179,10 +179,10 @@ export function AutoJoinToggle({
             description={
               domainCount > 0
                 ? t`${plural(domainCount, {
-                    one: `Allow your team members to access your Dust workspace when they authenticate with ${domainList} account.`,
-                    other: `Allow your team members to access your Dust workspace when they authenticate with ${domainList} accounts.`,
+                    one: `Allow your team members to access your Uday workspace when they authenticate with ${domainList} account.`,
+                    other: `Allow your team members to access your Uday workspace when they authenticate with ${domainList} accounts.`,
                   })}`
-                : t`Allow your team members to access your Dust workspace when they authenticate with verified accounts.`
+                : t`Allow your team members to access your Uday workspace when they authenticate with verified accounts.`
             }
             className="max-sm:flex-col max-sm:items-start"
             action={

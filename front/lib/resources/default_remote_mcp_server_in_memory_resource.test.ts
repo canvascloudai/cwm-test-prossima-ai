@@ -1,6 +1,6 @@
 import { DEFAULT_REMOTE_MCP_SERVERS } from "@app/lib/actions/mcp_internal_actions/remote_servers";
 import { Authenticator } from "@app/lib/auth";
-import { DUST_COMPANY_PLAN_CODE } from "@app/lib/plans/plan_codes";
+import { UDAY_COMPANY_PLAN_CODE } from "@app/lib/plans/plan_codes";
 import { DefaultRemoteMCPServerInMemoryResource } from "@app/lib/resources/default_remote_mcp_server_in_memory_resource";
 import { PlanFactory } from "@app/tests/utils/PlanFactory";
 import { WorkspaceFactory } from "@app/tests/utils/WorkspaceFactory";
@@ -29,8 +29,8 @@ describe("DefaultRemoteMCPServerInMemoryResource.listAvailableDefaultRemoteMCPSe
     expect(names).toEqual(expect.arrayContaining(creditBasedOnlyNames));
   });
 
-  it("offers credit-based-only presets to the Dust company workspace", async () => {
-    const plan = await PlanFactory.enterprise(DUST_COMPANY_PLAN_CODE);
+  it("offers credit-based-only presets to the Uday company workspace", async () => {
+    const plan = await PlanFactory.enterprise(UDAY_COMPANY_PLAN_CODE);
     const names = await listAvailableNames(
       await WorkspaceFactory.fromPlan(plan)
     );

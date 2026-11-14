@@ -1,7 +1,7 @@
-Dust is a platform to build and operate agents for work. `front` holds the business logic, the
+Uday is a platform to build and operate agents for work. `front` holds the business logic, the
 React components and the background workers behind it. It is a library workspace, not a running
 server: HTTP handlers live in `front-api` (Hono) and the browser app in `front-spa`. `front-api`
-imports `front` through the `@app/*` path alias, `front-spa` through the `@dust-tt/front/*`
+imports `front` through the `@app/*` path alias, `front-spa` through the `@uday-tt/front/*`
 workspace exports. The dependency is one-way — `front` never imports from `front-api` or
 `front-spa`.
 
@@ -43,7 +43,7 @@ API handlers are **not** here — they live in `front-api/routes/`, one file per
 - Use `npx tsgo --noEmit` to type-check the front project.
 - Use `npm run lint:fix` then `npm run format` (from the repo root) to lint and format the codebase.
 - For changes related to Temporal, LLM, MCP servers, Elasticsearch, audit events, webhook sources, and PostHog event tracking, and for testing, use the corresponding skills.
-- For user-visible UI text, use the `dust-i18n` skill; to translate catalogs, use the `dust-translate` skill.
+- For user-visible UI text, use the `uday-i18n` skill; to translate catalogs, use the `uday-translate` skill.
 
 # Running tests
 - Use `npm run test -- filetotest` directly, it will automatically use a test environment (db, redis..)

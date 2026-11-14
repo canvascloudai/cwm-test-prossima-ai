@@ -4,12 +4,12 @@ import { FileResource } from "@app/lib/resources/file_resource";
 import { rateLimiter } from "@app/lib/utils/rate_limiter";
 import logger from "@app/logger/logger";
 import { isPubliclySupportedUseCase } from "@app/types/files";
-import type { FileUploadRequestResponseType } from "@dust-tt/client";
-import { FileUploadUrlRequestSchema } from "@dust-tt/client";
 import { publicApiApp } from "@front-api/middlewares/ctx";
 import type { HandlerResult } from "@front-api/middlewares/utils";
 import { apiError } from "@front-api/middlewares/utils";
 import { validate } from "@front-api/middlewares/validator";
+import type { FileUploadRequestResponseType } from "@uday-tt/client";
+import { FileUploadUrlRequestSchema } from "@uday-tt/client";
 
 import fileIdApp from "./[fileId]";
 

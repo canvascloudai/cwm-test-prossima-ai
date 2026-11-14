@@ -6,28 +6,28 @@
 
 import type { DfsWireMessage } from "@app/lib/dfs/proto";
 import type {
-  DfsOperationBatch,
   DfsAttr,
+  DfsAttrBatch,
+  DfsAttrResult,
+  DfsEntryPage,
   DfsErrorCode,
   DfsExtendedMetadata,
   DfsFileResult,
+  DfsFilesBatch,
   DfsGrant,
   DfsGrantPage,
   DfsObjectId,
   DfsObjectKind,
   DfsObjectRef,
   DfsOperation,
+  DfsOperationBatch,
   DfsOperationResult,
-  DfsEntryPage,
-  DfsFilesBatch,
   DfsReadData,
-  DfsSearchField,
   DfsSearchAttr,
+  DfsSearchField,
   DfsSearchRequest,
   DfsSearchResults,
   DfsSession,
-  DfsAttrBatch,
-  DfsAttrResult,
   DfsTenant,
 } from "@app/types/dfs";
 import { DfsError, isDfsObjectId } from "@app/types/dfs";
@@ -207,11 +207,13 @@ const WireExtendedMetadataSchema = z
     mimeType: z.string().optional(),
     xattrs: z.record(WireBytesSchema).optional(),
   })
-  .transform((m): DfsExtendedMetadata => ({
-    createdMs: m.created,
-    mimeType: m.mimeType,
-    xattrs: m.xattrs ?? {},
-  }));
+  .transform(
+    (m): DfsExtendedMetadata => ({
+      createdMs: m.created,
+      mimeType: m.mimeType,
+      xattrs: m.xattrs ?? {},
+    })
+  );
 
 export const WireAttrSchema = z
   .object({
@@ -229,21 +231,23 @@ export const WireAttrSchema = z
     storeVersion: WireBigInt64Schema,
     metadata: WireExtendedMetadataSchema.optional(),
   })
-  .transform((a): DfsAttr => ({
-    id: a.id,
-    name: a.name,
-    kind: a.kind,
-    size: a.size,
-    mode: a.mode,
-    atimeMs: a.atime,
-    mtimeMs: a.mtime,
-    ctimeMs: a.ctime,
-    attrVersion: a.attrVersion,
-    contentVersion: a.contentVersion,
-    grantsVersion: a.grantsVersion,
-    storeVersion: a.storeVersion,
-    metadata: a.metadata,
-  }));
+  .transform(
+    (a): DfsAttr => ({
+      id: a.id,
+      name: a.name,
+      kind: a.kind,
+      size: a.size,
+      mode: a.mode,
+      atimeMs: a.atime,
+      mtimeMs: a.mtime,
+      ctimeMs: a.ctime,
+      attrVersion: a.attrVersion,
+      contentVersion: a.contentVersion,
+      grantsVersion: a.grantsVersion,
+      storeVersion: a.storeVersion,
+      metadata: a.metadata,
+    })
+  );
 
 // Grants.
 
@@ -304,13 +308,15 @@ export const WireSessionSchema = z
     sessionKey: z.string(),
     expiresAt: WireNumberUint64Schema,
   })
-  .transform((s): DfsSession => ({
-    id: s.id,
-    tenantId: s.tenantId,
-    subjects: s.subjects,
-    sessionKey: s.sessionKey,
-    expiresAtMs: s.expiresAt,
-  }));
+  .transform(
+    (s): DfsSession => ({
+      id: s.id,
+      tenantId: s.tenantId,
+      subjects: s.subjects,
+      sessionKey: s.sessionKey,
+      expiresAtMs: s.expiresAt,
+    })
+  );
 
 export const WireEmptySchema = z.object({}).transform(() => undefined);
 
@@ -526,16 +532,18 @@ const WireSearchAttrSchema = z
     ctime: WireNumberUint64Schema.optional(),
     metadata: WireExtendedMetadataSchema.optional(),
   })
-  .transform((a): DfsSearchAttr => ({
-    id: a.id,
-    name: a.name,
-    kind: a.kind,
-    size: a.size,
-    atimeMs: a.atime,
-    mtimeMs: a.mtime,
-    ctimeMs: a.ctime,
-    metadata: a.metadata,
-  }));
+  .transform(
+    (a): DfsSearchAttr => ({
+      id: a.id,
+      name: a.name,
+      kind: a.kind,
+      size: a.size,
+      atimeMs: a.atime,
+      mtimeMs: a.mtime,
+      ctimeMs: a.ctime,
+      metadata: a.metadata,
+    })
+  );
 
 export const WireSearchResultsSchema = z
   .object({

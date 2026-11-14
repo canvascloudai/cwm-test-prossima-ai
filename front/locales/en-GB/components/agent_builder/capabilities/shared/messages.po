@@ -126,11 +126,11 @@ msgid "Disable in-conversation filtering"
 msgstr ""
 
 #: front/components/agent_builder/capabilities/shared/DustAppSection.tsx
-msgid "Select a Dust app"
+msgid "Select a Uday app"
 msgstr ""
 
 #: front/components/agent_builder/capabilities/shared/DustAppSection.tsx
-msgid "The agent will execute a <0>Dust Application</0> of your design before replying. The output of the app (last block) is injected in context for the model to generate an answer."
+msgid "The agent will execute a <0>Uday Application</0> of your design before replying. The output of the app (last block) is injected in context for the model to generate an answer."
 msgstr ""
 
 #: front/components/agent_builder/capabilities/shared/DustAppSection.tsx
@@ -146,7 +146,7 @@ msgid "Edit selection"
 msgstr ""
 
 #: front/components/agent_builder/capabilities/shared/DustAppSection.tsx
-msgid "No Dust apps available for this space"
+msgid "No Uday apps available for this space"
 msgstr ""
 
 #: front/components/agent_builder/capabilities/shared/DustAppSection.tsx

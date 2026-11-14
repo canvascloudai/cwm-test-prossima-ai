@@ -5,12 +5,18 @@ import {
   SkillLastEditedCell,
 } from "@app/components/skills/SkillTableCells";
 import { EntityTooltipCard } from "@app/components/workspace/analytics/creditsTableCells";
-import { getSkillDisplayDescription } from "@app/lib/dust_provided_descriptions";
 import { formatNumber } from "@app/lib/i18n/format";
-import { getSkillAvatarIcon, isDustProvidedSkill } from "@app/lib/skill";
+import { getSkillAvatarIcon, isUdayProvidedSkill } from "@app/lib/skill";
+import { getSkillDisplayDescription } from "@app/lib/uday_provided_descriptions";
 import type { SkillListItemType } from "@app/types/assistant/skill_configuration";
 import { assertNeverAndIgnore } from "@app/types/shared/utils/assert_never";
 import type { LightWorkspaceType } from "@app/types/user";
+import { useLingui } from "@lingui/react/macro";
+import type {
+  ColumnDef,
+  PaginationState,
+  SortingState,
+} from "@tanstack/react-table";
 import {
   AvatarCellSkeleton,
   Checkbox,
@@ -21,13 +27,7 @@ import {
   LoadingBlock,
   TextCellSkeleton,
   Tooltip,
-} from "@dust-tt/sparkle";
-import { useLingui } from "@lingui/react/macro";
-import type {
-  ColumnDef,
-  PaginationState,
-  SortingState,
-} from "@tanstack/react-table";
+} from "@uday-tt/sparkle";
 import { useMemo } from "react";
 
 /**
@@ -253,7 +253,7 @@ export function SkillSearchTable({
           header: t`Editors`,
           cell: ({ row: { original: skill } }) => (
             <SkillEditorsCell
-              editors={isDustProvidedSkill(skill) ? null : skill.editors}
+              editors={isUdayProvidedSkill(skill) ? null : skill.editors}
             />
           ),
           meta: { className: "hidden w-32 pl-6 @sm:table-cell" },

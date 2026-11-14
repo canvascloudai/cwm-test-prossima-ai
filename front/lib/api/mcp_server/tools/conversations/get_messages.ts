@@ -1,7 +1,7 @@
 import { getLightConversation } from "@app/lib/api/assistant/conversation/fetch";
 import { getConversationApiError } from "@app/lib/api/assistant/conversation/helper";
 import { renderConversationAsText } from "@app/lib/api/assistant/conversation/render_as_text";
-import { registerDustMcpTool } from "@app/lib/api/mcp_server/tools/register";
+import { registerUdayMcpTool } from "@app/lib/api/mcp_server/tools/register";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { mcpJsonResponse } from "../response";
@@ -22,7 +22,7 @@ const inputSchema = {
 };
 
 export function registerConversationsGetMessagesTool(server: McpServer) {
-  registerDustMcpTool(
+  registerUdayMcpTool(
     server,
     "get_conversation_messages",
     {
@@ -31,7 +31,7 @@ export function registerConversationsGetMessagesTool(server: McpServer) {
       inputSchema,
     },
     async (auth, { conversationId, lastValue }) => {
-      // oxlint-disable-next-line dust/noExpensiveConversationFetch -- intentional full conversation load
+      // oxlint-disable-next-line uday/noExpensiveConversationFetch -- intentional full conversation load
       const conversationRes = await getLightConversation(
         auth,
         conversationId,

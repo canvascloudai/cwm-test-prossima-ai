@@ -1,11 +1,11 @@
 import { TriggerResource } from "@app/lib/resources/trigger_resource";
-import type { GetTriggerResponseType } from "@dust-tt/client";
 import { publicApiApp } from "@front-api/middlewares/ctx";
 import { ensureIsAdmin } from "@front-api/middlewares/ensure_role";
 import { publicApiAuth } from "@front-api/middlewares/public_api_auth";
 import type { HandlerResult } from "@front-api/middlewares/utils";
 import { apiError } from "@front-api/middlewares/utils";
 import { validate } from "@front-api/middlewares/validator";
+import type { GetTriggerResponseType } from "@uday-tt/client";
 import { z } from "zod";
 
 import { serializeTriggersForPublicApi } from "../serialize";

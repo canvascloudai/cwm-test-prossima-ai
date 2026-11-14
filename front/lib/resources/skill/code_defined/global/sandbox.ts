@@ -1,4 +1,4 @@
-import { isDustLikeAgent } from "@app/lib/api/assistant/global_agents/prompt_context";
+import { isUdayLikeAgent } from "@app/lib/api/assistant/global_agents/prompt_context";
 import { readWorkspacePolicy } from "@app/lib/api/sandbox/egress_policy";
 import {
   createToolManifest,
@@ -39,7 +39,7 @@ function buildSandboxInstructionProse({
 
   if (hasFramesV2Functions) {
     instructions.push(
-      "The `dsbx tools` CLI is for the Computer (this bash session) only. Inside Frame function source, call Dust tools with `tools.call` from `@dust/pod` — see the Create Frames skill. Do not shell out to `dsbx tools` from a Frame function's `fetch()`."
+      "The `dsbx tools` CLI is for the Computer (this bash session) only. Inside Frame function source, call Uday tools with `tools.call` from `@Uday/pod` — see the Create Frames skill. Do not shell out to `dsbx tools` from a Frame function's `fetch()`."
     );
   } else if (!hasFramesV2) {
     instructions.push(
@@ -367,9 +367,9 @@ async function buildSandboxInstructions(
 
   const manifest = createToolManifest(toolsResult.value);
   const compactManifest = toolManifestToCompactText(manifest);
-  const dustToolDetailsSection = buildToolDetailsSection(
-    "Dust",
-    toolsResult.value.filter((tool) => tool.isDustTool)
+  const udayToolDetailsSection = buildToolDetailsSection(
+    "Uday",
+    toolsResult.value.filter((tool) => tool.isUdayTool)
   );
 
   return `${sandboxInstructions}
@@ -387,9 +387,9 @@ ${compactManifest}
 Versions are shown when pinned. Installing packages in the sandbox is NOT
 possible. Call \`describe_toolset\` for full descriptions and usage metadata.
 System tools include standard preinstalled command-line utilities and
-non-standard helpers provided by Dust.
+non-standard helpers provided by Uday.
 
-${dustToolDetailsSection}Run \`<command> --help\` for detailed modes and flags. Use ONLY the tools listed
+${udayToolDetailsSection}Run \`<command> --help\` for detailed modes and flags. Use ONLY the tools listed
 above, NOTHING ELSE.
 
 `;
@@ -433,15 +433,15 @@ export const sandboxSkill = {
   warmsConversationSandbox: async () => true,
   version: 2,
   icon: "TerminalSquareIcon",
-  // Auto-enabled for dust-like agents, which are heavy users of it.
+  // Auto-enabled for uday-like agents, which are heavy users of it.
   // This allows adding the bash tool eagerly, as it's used for a wide variety of use cases and deferring it would
   // increase significantly the number of tool searches ran overall.
-  // Auto-equipped for every other agent except dust-lean, but not enabled until the agent decides
+  // Auto-equipped for every other agent except uday-lean, but not enabled until the agent decides
   // to use it.
   getAutoEnabledOrEquippedForAgentLoop: ({ agentConfiguration }) => {
-    if (agentConfiguration.sId === GLOBAL_AGENTS_SID.DUST_LEAN) {
+    if (agentConfiguration.sId === GLOBAL_AGENTS_SID.UDAY_LEAN) {
       return undefined;
     }
-    return isDustLikeAgent(agentConfiguration.sId) ? "enabled" : "equipped";
+    return isUdayLikeAgent(agentConfiguration.sId) ? "enabled" : "equipped";
   },
 } as const satisfies GlobalSkillDefinition;

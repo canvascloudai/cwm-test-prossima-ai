@@ -14,8 +14,8 @@ import {
   useSelfImprovingCapSetting,
 } from "@app/lib/swr/useSelfImprovingSkillsSettings";
 import type { LightWorkspaceType } from "@app/types/user";
-import { ContextItem, InputWithSave, Page } from "@dust-tt/sparkle";
 import { useLingui } from "@lingui/react/macro";
+import { ContextItem, InputWithSave, Page } from "@uday-tt/sparkle";
 import { useState } from "react";
 
 interface SelfImprovingSkillsCapsSectionProps {

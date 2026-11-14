@@ -1,7 +1,7 @@
 # Cached write evaluation
 
 Measured 2026-09-30 with a native macOS debug server, a Linux Docker FUSE client, and real GCS
-(`dust-dev-dfs-poc-spolu-20260930`, isolated test prefixes). Client entry/attribute TTLs remain zero,
+(`uday-dev-dfs-poc-spolu-20260930`, isolated test prefixes). Client entry/attribute TTLs remain zero,
 direct I/O is enabled, and kernel writeback is disabled. Each run uses fresh workspaces and two
 sessions/mounts; extracted files are checked for size and SHA-256 through the second mount.
 These are individual development-machine runs, not production capacity or latency guarantees.
@@ -91,8 +91,8 @@ Run these commands from `x/spolu/dfs/v0`:
 
 ```sh
 RUSTC_WRAPPER= cargo build --locked -p dfs-server --bin dfs-server --example local_server
-python3 tests/fuse_e2e.py --bucket dust-dev-dfs-poc-spolu-20260930
-python3 tests/fuse_e2e.py --write-mode cached --bucket dust-dev-dfs-poc-spolu-20260930
+python3 tests/fuse_e2e.py --bucket uday-dev-dfs-poc-spolu-20260930
+python3 tests/fuse_e2e.py --write-mode cached --bucket uday-dev-dfs-poc-spolu-20260930
 python3 bench/cache.py --write-mode cached
 python3 ../bench/generate.py --files 1000
 python3 bench/cache.py --archive ../bench/corpus-1000.tar.gz
