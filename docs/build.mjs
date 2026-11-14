@@ -361,15 +361,20 @@ function build() {
     const next = idx >= 0 && idx < flatOrder.length - 1 ? flatOrder[idx + 1] : null;
     const activeUrl = pageUrl(page);
 
-    // HTML page at <slug>/index.html (clean URL).
-    const htmlDir = page.slug === "" ? DIST_DIR : path.join(DIST_DIR, page.slug);
+    // HTML page at <clean-url>/index.html. A section hub authored as
+    // <section>/index.md must land at <section>/index.html (its canonical
+    // URL is <section>/), NOT <section>/index/index.html.
+    const fileSlug = page.slug.endsWith("/index")
+      ? page.slug.slice(0, -"/index".length)
+      : page.slug;
+    const htmlDir = page.slug === "" ? DIST_DIR : path.join(DIST_DIR, fileSlug);
     fs.mkdirSync(htmlDir, { recursive: true });
     fs.writeFileSync(
       path.join(htmlDir, "index.html"),
       renderLayout({ page, nav, activeUrl, prev, next, bodyHtml })
     );
 
-    // .md copy at <slug>.md — the machine-readable export. Relative links
+    // .md copy at <clean-url>.md — the machine-readable export. Relative links
     // gain a .md suffix so fetchers chain through markdown space.
     const mdOut = page.body.replace(/(?<!\!)(\]\()([^)\s]+)(\))/g, (all, open, target, close) => {
       if (/^[a-z]+:\/\//.test(target) || target.startsWith("mailto:") || target.startsWith("#")) {
@@ -379,7 +384,7 @@ function build() {
     });
     const hasH1 = /^#\s/m.test(page.body);
     fs.writeFileSync(
-      path.join(DIST_DIR, `${page.slug === "" ? "index" : page.slug}.md`),
+      path.join(DIST_DIR, `${page.slug === "" ? "index" : fileSlug}.md`),
       `${hasH1 ? "" : `# ${page.title}\n\n`}${mdOut.trim()}\n`
     );
 
